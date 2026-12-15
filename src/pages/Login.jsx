@@ -6,6 +6,8 @@ import { ref, push, set, get } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast, { Toaster } from 'react-hot-toast';
 import logoIcon from '../assets/logo-icon.jpg';
+import rayoAisLogo from '../assets/rayo-ais-logo.jpg';
+import { APP_INFO } from '../config/appConfig';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -140,6 +142,14 @@ export default function Login() {
           </div>
         </div>
 
+      </div>
+
+      <div className="mt-5 flex items-center justify-center gap-2.5 text-xs text-gray-500">
+        <span>Desarrollado por</span>
+        <img src={rayoAisLogo} alt={APP_INFO.companyName} className="h-5 w-auto object-contain rounded bg-white px-1.5 py-0.5 border border-gray-200 shadow-2xs" />
+        <span className="font-bold text-gray-700">{APP_INFO.copyrightText}</span>
+        <span className="text-gray-300">•</span>
+        <span className="font-mono text-[11px]">v{APP_INFO.version}</span>
       </div>
     </div>
   );

@@ -29,6 +29,7 @@ import {
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
 import { deleteProductCleanly } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
+import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 
 export const canSellNegative = (product, globalPoliticas) => {
   if (!product) return false;
@@ -96,6 +97,7 @@ export default function Inventario() {
   const [categorias, setCategorias] = useState([]);
   const [ubicaciones, setUbicaciones] = useState([]);
   const [modelosMoto, setModelosMoto] = useState([]);
+  const [unidadesMedidaDb, setUnidadesMedidaDb] = useState([]);
   const [serviciosList, setServiciosList] = useState([]);
   
   // Imagen Ampliada y Escáner de Código de Barras
@@ -114,7 +116,7 @@ export default function Inventario() {
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
 
   const [formData, setFormData] = useState({
-    codigo_visible: '', name: '', price: '', cost: '', cat: '', stock_actual: 0, stock_minimo: 0, ubicacion: '', compatibilidad: [], image: '', images: [],
+    codigo_visible: '', name: '', price: '', cost: '', cat: '', unidad_medida: 'Unidad', stock_actual: 0, stock_minimo: 0, ubicacion: '', compatibilidad: [], image: '', images: [],
     permitir_negativo: 'heredar', permite_descuento: true, descuento_maximo: 15,
     aplica_mano_obra: false, id_servicio_asociado: '', nombre_mano_obra: '', precio_mano_obra: '',
     venta_granel: false, unidad_granel: 'Litro',
@@ -122,11 +124,19 @@ export default function Inventario() {
     sucursales_destino: ['SUC-01']
   });
 
+  // Lista unificada de Unidades de Medida (desde RTDB o catálogo estándar)
+  const unidadesMedida = React.useMemo(() => {
+    const base = unidadesMedidaDb.length > 0 ? unidadesMedidaDb : DEFAULT_UNIDADES_MEDIDA;
+    const extras = [formData.unidad_medida, formData.unidad_granel]
+      .filter(u => u && !base.some(b => b.toLowerCase() === u.toLowerCase()));
+    return [...base, ...extras];
+  }, [unidadesMedidaDb, formData.unidad_medida, formData.unidad_granel]);
+
   // Modal State para Ajustes
   const [isAjusteModalOpen, setIsAjusteModalOpen] = useState(false);
   const [ajusteForm, setAjusteForm] = useState({ id_producto: null, nuevo_stock: '', motivo: '' });
 
-  // Modal State para Agregar Rápidamente (Categorías, Modelos, Ubicaciones) sin salir del formulario
+  // Modal State para Agregar Rápidamente (Categorías, Unidades de Medida, Modelos, Ubicaciones) sin salir del formulario
   const [quickAddModal, setQuickAddModal] = useState({ isOpen: false, type: 'categoria', value: '', desc: '' });
 
   const handleQuickAddSave = async (e) => {
@@ -140,6 +150,32 @@ export default function Inventario() {
         await push(ref(rtdb, 'catalogos/categorias'), { nombre: name, descripcion: desc });
         setFormData(prev => ({ ...prev, cat: name }));
         toast.success(`Categoría "${name}" agregada y seleccionada`);
+      } else if (quickAddModal.type === 'unidad_medida') {
+        const existingMatch = unidadesMedida.find(u => u.toLowerCase() === name.toLowerCase());
+        if (existingMatch) {
+          setFormData(prev => ({
+            ...prev,
+            unidad_medida: existingMatch,
+            unidad_granel: existingMatch
+          }));
+          toast(`La unidad "${existingMatch}" ya existe; seleccionada en el producto.`, { icon: 'ℹ️' });
+        } else {
+          if (unidadesMedidaDb.length === 0) {
+            const newKey = push(ref(rtdb, 'catalogos/unidades_medida')).key;
+            await update(ref(rtdb, 'catalogos/unidades_medida'), {
+              ...DEFAULT_UNIDADES_CATALOG,
+              [newKey]: { nombre: name, descripcion: desc }
+            });
+          } else {
+            await push(ref(rtdb, 'catalogos/unidades_medida'), { nombre: name, descripcion: desc });
+          }
+          setFormData(prev => ({
+            ...prev,
+            unidad_medida: name,
+            unidad_granel: name
+          }));
+          toast.success(`Unidad de medida "${name}" agregada y seleccionada`);
+        }
       } else if (quickAddModal.type === 'modelo') {
         await push(ref(rtdb, 'catalogos/modelos'), { nombre: name, descripcion: desc });
         setFormData(prev => ({ ...prev, compatibilidad: [...(prev.compatibilidad || []), name] }));
@@ -163,6 +199,7 @@ export default function Inventario() {
     const catRef = ref(rtdb, 'catalogos/categorias');
     const ubiRef = ref(rtdb, 'catalogos/ubicaciones');
     const modRef = ref(rtdb, 'catalogos/modelos');
+    const uniRef = ref(rtdb, 'catalogos/unidades_medida');
     const ajustesRef = ref(rtdb, `ajustes_inventario/${sucursal}`);
     const consRef = ref(rtdb, 'configuracion/consecutivos');
     const sucursalesRef = ref(rtdb, 'configuracion/sucursales');
@@ -237,6 +274,14 @@ export default function Inventario() {
       if (snapshot.exists()) setModelosMoto(Object.values(snapshot.val()).map(m => m.nombre));
     });
 
+    const unsubUni = onValue(uniRef, (snapshot) => {
+      if (snapshot.exists()) {
+        setUnidadesMedidaDb(Object.values(snapshot.val()).map(u => u.nombre).filter(Boolean));
+      } else {
+        setUnidadesMedidaDb([]);
+      }
+    });
+
     const unsubAjustes = onValue(ajustesRef, (snapshot) => {
       if (snapshot.exists()) {
         const list = Object.keys(snapshot.val()).map(k => ({ id: k, ...snapshot.val()[k] }));
@@ -254,7 +299,7 @@ export default function Inventario() {
 
     return () => {
       clearTimeout(safetyTimer);
-      unsubProds(); unsubImgs(); unsubInv(); unsubAllInv(); unsubPoliticas(); unsubCat(); unsubUbi(); unsubMod(); unsubAjustes(); unsubCons(); unsubSucursales(); unsubServ(); unsubPendientes();
+      unsubProds(); unsubImgs(); unsubInv(); unsubAllInv(); unsubPoliticas(); unsubCat(); unsubUbi(); unsubMod(); unsubUni(); unsubAjustes(); unsubCons(); unsubSucursales(); unsubServ(); unsubPendientes();
     };
   }, [sucursal]);
 
@@ -324,7 +369,7 @@ export default function Inventario() {
 
   const searchTerms = search.toLowerCase().split(' ').filter(t => t.trim() !== '');
   const filtered = products.filter(p => {
-    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''}`.toLowerCase();
+    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''} ${p.unidad_medida || ''}`.toLowerCase();
     return searchTerms.every(term => textToSearch.includes(term));
   });
 
@@ -424,6 +469,7 @@ export default function Inventario() {
         price: prod.price,
         cost: prod.cost || 0,
         cat: prod.cat || '',
+        unidad_medida: prod.unidad_medida || (prod.venta_granel ? (prod.unidad_granel || 'Litro') : ''),
         stock_actual: invData.stock_actual || 0,
         stock_minimo: invData.stock_minimo || 0,
         ubicacion: invData.ubicacion || '',
@@ -440,7 +486,7 @@ export default function Inventario() {
         nombre_mano_obra: prod.nombre_mano_obra || '',
         precio_mano_obra: prod.precio_mano_obra !== undefined && prod.precio_mano_obra !== null ? prod.precio_mano_obra : '',
         venta_granel: Boolean(prod.venta_granel),
-        unidad_granel: prod.unidad_granel || 'Litro'
+        unidad_granel: prod.unidad_granel || prod.unidad_medida || 'Litro'
       });
 
       // Si el producto tiene un paquete en Cloudflare R2 (bundle_url), cargar las fotos en el formulario
@@ -470,7 +516,7 @@ export default function Inventario() {
       const suggestedCode = formatConsecutive(prodCfg, nextNum);
       setFormData({ 
         codigo_visible: suggestedCode,
-        name: '', price: '', cost: '', cat: '', stock_actual: 0, stock_minimo: 0, ubicacion: '', compatibilidad: [], image: '', images: [],
+        name: '', price: '', cost: '', cat: '', unidad_medida: 'Unidad', stock_actual: 0, stock_minimo: 0, ubicacion: '', compatibilidad: [], image: '', images: [],
         permitir_negativo: 'heredar', permite_descuento: true, descuento_maximo: 15,
         aplica_mano_obra: false, id_servicio_asociado: '', nombre_mano_obra: '', precio_mano_obra: '',
         venta_granel: false, unidad_granel: 'Litro',
@@ -675,6 +721,7 @@ export default function Inventario() {
         price: Number(formData.price),
         cost: Number(formData.cost) || 0,
         cat: formData.cat || '',
+        unidad_medida: formData.unidad_medida || '',
         compatibilidad: formData.compatibilidad || [],
         has_image: imgMeta.has_image,
         image_url: imgMeta.image_url || '',
@@ -689,7 +736,7 @@ export default function Inventario() {
         nombre_mano_obra: formData.aplica_mano_obra ? (formData.nombre_mano_obra?.trim() || '') : '',
         precio_mano_obra: formData.aplica_mano_obra ? (Number(formData.precio_mano_obra) || 0) : 0,
         venta_granel: Boolean(formData.venta_granel),
-        unidad_granel: formData.venta_granel ? (formData.unidad_granel || 'Litro') : '',
+        unidad_granel: formData.venta_granel ? (formData.unidad_granel || formData.unidad_medida || 'Litro') : '',
         fecha_actualizacion: new Date().toISOString()
       });
 
@@ -882,7 +929,7 @@ export default function Inventario() {
           <ShieldCheck size={16} /> Políticas y Condiciones (Gerencia)
         </button>
         <button onClick={() => setActiveTab('tablas_catalogos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-          <Layers size={16} /> Categorías, Marcas y Ubicaciones
+          <Layers size={16} /> Categorías, Unidades, Marcas y Ubicaciones
         </button>
       </div>
 
@@ -1053,6 +1100,11 @@ export default function Inventario() {
                         <td className="px-2.5 py-2.5 sm:px-3 min-w-[200px] max-w-[340px] whitespace-normal break-words">
                           <p className="font-bold text-gray-800 leading-snug">{prod.name}</p>
                           <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {prod.unidad_medida && (
+                              <span className="bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Unidad de medida / presentación">
+                                📏 {prod.unidad_medida}
+                              </span>
+                            )}
                             {prod.venta_granel && (
                               <span className="bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Habilitado para venta fraccionada/granel">
                                 🧪 Granel ({prod.unidad_granel || 'Litro'})
@@ -1097,7 +1149,12 @@ export default function Inventario() {
                           <span className="bg-gray-100 px-2 py-1 rounded text-xs">{prod.cat || 'N/A'}</span>
                         </td>
                         <td className="px-2.5 py-2.5 sm:px-3 text-right font-bold text-emerald-600 whitespace-nowrap">
-                          C$ {prod.price}
+                          <span>C$ {prod.price}</span>
+                          {prod.unidad_medida && (
+                            <span className="block text-[10px] font-medium text-gray-400">
+                              / {prod.unidad_medida}
+                            </span>
+                          )}
                         </td>
                         <td className="px-2.5 py-2.5 sm:px-3 text-center whitespace-nowrap">
                           <div className="flex flex-col items-center gap-1">
@@ -1701,7 +1758,7 @@ export default function Inventario() {
                       <span className="bg-blue-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">Multisucursal</span>
                     </div>
                     <p className="text-slate-600 text-[11px] mt-1 leading-relaxed">
-                      El código visible, nombre, categoría, fotos HD en Cloudflare R2, precio de venta, costo y mano de obra aplican de forma automática y unificada en <strong>todas las sucursales</strong> ({sucursalesList.length} activas).
+                      El código visible, nombre, categoría, unidad de medida, fotos HD en Cloudflare R2, precio de venta, costo y mano de obra aplican de forma automática y unificada en <strong>todas las sucursales</strong> ({sucursalesList.length} activas).
                     </p>
                   </div>
                 </div>
@@ -1772,7 +1829,35 @@ export default function Inventario() {
                         classNamePrefix="react-select"
                       />
                     </div>
-                    <div className="hidden sm:block"></div>
+                    <div>
+                      <div className="flex justify-between items-center mb-1">
+                        <label className="block text-xs font-bold text-gray-700 uppercase">Unidad de Medida</label>
+                        <button
+                          type="button"
+                          onClick={() => setQuickAddModal({ isOpen: true, type: 'unidad_medida', value: '', desc: '' })}
+                          className="text-[11px] font-bold text-teal-700 hover:text-teal-900 flex items-center gap-1 bg-teal-50 hover:bg-teal-100 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                          title="Crear nueva unidad de medida sin salir del formulario"
+                        >
+                          <Plus size={12} /> Nueva
+                        </button>
+                      </div>
+                      <Select
+                        options={unidadesMedida.map(u => ({ value: u, label: u }))}
+                        value={formData.unidad_medida ? { value: formData.unidad_medida, label: formData.unidad_medida } : null}
+                        onChange={(selected) => {
+                          const val = selected ? selected.value : '';
+                          setFormData(prev => ({
+                            ...prev,
+                            unidad_medida: val,
+                            unidad_granel: val || prev.unidad_granel
+                          }));
+                        }}
+                        placeholder="Ej: Unidad, Litro, Galón..."
+                        isClearable
+                        className="react-select-container text-sm"
+                        classNamePrefix="react-select"
+                      />
+                    </div>
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Costo (Compra)</label>
                       <input type="number" step="0.01" min="0" value={formData.cost} onChange={e => setFormData({...formData, cost: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:border-blue-500 text-sm font-bold" placeholder="0.00" />
@@ -2226,7 +2311,7 @@ export default function Inventario() {
                         onChange={(e) => setFormData(prev => ({
                           ...prev,
                           venta_granel: e.target.checked,
-                          unidad_granel: prev.unidad_granel || 'Litro'
+                          unidad_granel: prev.unidad_medida || prev.unidad_granel || 'Litro'
                         }))}
                         className="sr-only peer"
                       />
@@ -2237,21 +2322,29 @@ export default function Inventario() {
                   {formData.venta_granel ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in duration-150">
                       <div>
-                        <label className="block text-xs font-bold text-indigo-950 mb-1 uppercase">
-                          Unidad de Medida Base
-                        </label>
+                        <div className="flex justify-between items-center mb-1">
+                          <label className="block text-xs font-bold text-indigo-950 uppercase">
+                            Unidad de Medida Base
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setQuickAddModal({ isOpen: true, type: 'unidad_medida', value: '', desc: '' })}
+                            className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-1 bg-white hover:bg-indigo-100 border border-indigo-200 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                            title="Crear nueva unidad de medida sin salir del formulario"
+                          >
+                            <Plus size={12} /> Nueva
+                          </button>
+                        </div>
                         <select
-                          value={formData.unidad_granel || 'Litro'}
+                          value={formData.unidad_granel || formData.unidad_medida || 'Litro'}
                           onChange={(e) => setFormData(prev => ({ ...prev, unidad_granel: e.target.value }))}
                           className="w-full border border-indigo-300 bg-white p-2.5 rounded-xl outline-none focus:border-indigo-500 text-xs sm:text-sm font-bold text-indigo-950"
                         >
-                          <option value="Litro">Litro (1 L = precio catálogo)</option>
-                          <option value="Galón">Galón</option>
-                          <option value="Cuarto">Cuarto</option>
-                          <option value="Metro">Metro</option>
-                          <option value="Libra">Libra</option>
-                          <option value="Kg">Kilogramo (Kg)</option>
-                          <option value="Unidad">Unidad</option>
+                          {unidadesMedida.map(u => (
+                            <option key={u} value={u}>
+                              {u}{u === 'Litro' ? ' (1 L = precio catálogo)' : ''}
+                            </option>
+                          ))}
                         </select>
                       </div>
                       <div className="bg-white/80 border border-indigo-200 rounded-xl p-2.5 text-[11px] text-indigo-900 flex items-center leading-snug">
@@ -2565,6 +2658,7 @@ export default function Inventario() {
               <h3 className="font-bold text-sm text-gray-800 flex items-center gap-2">
                 <Plus size={16} className="text-blue-600" />
                 {quickAddModal.type === 'categoria' && 'Nueva Categoría de Producto'}
+                {quickAddModal.type === 'unidad_medida' && 'Nueva Unidad de Medida'}
                 {quickAddModal.type === 'modelo' && 'Nuevo Modelo de Moto'}
                 {quickAddModal.type === 'ubicacion' && 'Nueva Ubicación en Bodega'}
               </h3>
@@ -2588,6 +2682,7 @@ export default function Inventario() {
                   onChange={e => setQuickAddModal({ ...quickAddModal, value: e.target.value })}
                   placeholder={
                     quickAddModal.type === 'categoria' ? 'Ej: Baterías, Filtros...' :
+                    quickAddModal.type === 'unidad_medida' ? 'Ej: Litro, 800 ml, 1/4 Galón, Par, Juego...' :
                     quickAddModal.type === 'modelo' ? 'Ej: Pulsar NS 200, GN 125...' :
                     'Ej: Estante C3, Vitrina 2...'
                   }

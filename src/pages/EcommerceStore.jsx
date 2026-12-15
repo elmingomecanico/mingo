@@ -311,6 +311,7 @@ export default function EcommerceStore() {
           item.name || item.nombre || '',
           item.codigo_visible || '',
           item.cat || '',
+          item.unidad_medida || '',
           item.descripcion || '',
           ...(item.compatibilidad || [])
         ].join(' ').toLowerCase();
@@ -1045,6 +1046,11 @@ export default function EcommerceStore() {
                         <span className="text-[11px] font-bold text-blue-700 uppercase tracking-wide">
                           {item.cat || 'Repuestos'}
                         </span>
+                        {item.unidad_medida && (
+                          <span className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded">
+                            {item.unidad_medida}
+                          </span>
+                        )}
                       </div>
 
                       <h3
@@ -1101,6 +1107,9 @@ export default function EcommerceStore() {
                             </span>
                             <span className="text-lg sm:text-xl font-black text-blue-950">
                               C$ {Number(item.price || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              {item.unidad_medida && (
+                                <span className="text-xs font-semibold text-slate-400"> / {item.unidad_medida}</span>
+                              )}
                             </span>
                           </div>
                         ) : (
@@ -1716,9 +1725,16 @@ export default function EcommerceStore() {
               )}
 
               <div>
-                <span className="text-xs font-black uppercase text-blue-600">
-                  {detailModalItem.cat || 'Repuestos'}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-black uppercase text-blue-600">
+                    {detailModalItem.cat || 'Repuestos'}
+                  </span>
+                  {detailModalItem.unidad_medida && (
+                    <span className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full">
+                      📏 Presentación: {detailModalItem.unidad_medida}
+                    </span>
+                  )}
+                </div>
                 <h3 className="text-xl font-black text-slate-900 mt-0.5">
                   {detailModalItem.name || detailModalItem.nombre}
                 </h3>
@@ -1796,6 +1812,9 @@ export default function EcommerceStore() {
                     </span>
                     <span className="text-2xl font-black text-blue-950">
                       C$ {(Number(detailModalItem.price || 0) + (modalIncluyeInstalacion ? Number(detailModalItem.precio_mano_obra || 0) : 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {!modalIncluyeInstalacion && detailModalItem.unidad_medida && (
+                        <span className="text-xs font-semibold text-slate-400"> / {detailModalItem.unidad_medida}</span>
+                      )}
                     </span>
                   </div>
                 ) : (

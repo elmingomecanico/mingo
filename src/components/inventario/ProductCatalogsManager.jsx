@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, set, push, remove } from 'firebase/database';
+import { ref, onValue, set, push, remove, update } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { 
   Layers, Tag, MapPin, Plus, Trash2, Edit2, Search, 
-  Sparkles, CheckCircle2, AlertCircle 
+  Sparkles, CheckCircle2, AlertCircle, Ruler 
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../ConfirmModal';
+import { DEFAULT_UNIDADES_CATALOG } from '../../config/appConfig';
 
 export default function ProductCatalogsManager() {
   const [activeCatalog, setActiveCatalog] = useState('categorias');
@@ -51,6 +52,14 @@ export default function ProductCatalogsManager() {
       icon: <MapPin size={18} />, 
       color: 'emerald',
       desc: 'Estantes, anaqueles y pasillos para localizar físicamente el producto.'
+    },
+    { 
+      id: 'unidades_medida', 
+      name: 'Unidades de Medida', 
+      short: 'Unidades',
+      icon: <Ruler size={18} />, 
+      color: 'teal',
+      desc: 'Presentaciones y medidas de venta (ej: Unidad, Litro, Galón, Par, Juego, 800 ml).'
     }
   ];
 
@@ -148,15 +157,25 @@ export default function ProductCatalogsManager() {
         "m5": { nombre: "Suzuki GN 125", descripcion: "Suzuki" },
         "m6": { nombre: "Universal / Varios", descripcion: "Aplica a múltiples marcas" }
       });
-      await set(ref(rtdb, 'catalogos/ubicaciones'), {
+      await update(ref(rtdb, 'catalogos/ubicaciones'), {
         "u1": { nombre: "Bodega Principal - Estante A1", descripcion: "Área de lubricantes pesados" },
         "u2": { nombre: "Bodega Principal - Estante B2", descripcion: "Repuestos pequeños y partes eléctricas" },
         "u3": { nombre: "Mostrador Frontal - Vitrina 1", descripcion: "Accesorios de alta rotación" },
         "u4": { nombre: "Área de Llantas - Rack 1", descripcion: "Llantas y cámaras" }
       });
+      await update(ref(rtdb, 'catalogos/unidades_medida'), DEFAULT_UNIDADES_CATALOG);
       toast.success("Catálogos iniciales cargados con éxito");
     } catch (e) {
       toast.error("Error al cargar datos muestra: " + e.message);
+    }
+  };
+
+  const seedDefaultUnits = async () => {
+    try {
+      await update(ref(rtdb, 'catalogos/unidades_medida'), DEFAULT_UNIDADES_CATALOG);
+      toast.success('Unidades estándar cargadas al catálogo');
+    } catch (e) {
+      toast.error('Error al cargar unidades: ' + e.message);
     }
   };
 
@@ -196,7 +215,7 @@ export default function ProductCatalogsManager() {
       </div>
 
       {/* Tabs Switcher */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {catalogOptions.map(cat => {
           const isSelected = activeCatalog === cat.id;
           return (
@@ -250,14 +269,26 @@ export default function ProductCatalogsManager() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => handleOpenModal()}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-blue-200 transition-all active:scale-95"
-          >
-            <Plus size={16} />
-            Nueva {activeCatalog === 'categorias' ? 'Categoría' : activeCatalog === 'modelos' ? 'Marca / Modelo' : 'Ubicación'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeCatalog === 'unidades_medida' && data.length === 0 && (
+              <button
+                type="button"
+                onClick={seedDefaultUnits}
+                className="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Sparkles size={15} />
+                Cargar Unidades Estándar
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleOpenModal()}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-blue-200 transition-all active:scale-95 cursor-pointer"
+            >
+              <Plus size={16} />
+              Nueva {activeCatalog === 'categorias' ? 'Categoría' : activeCatalog === 'modelos' ? 'Marca / Modelo' : activeCatalog === 'unidades_medida' ? 'Unidad de Medida' : 'Ubicación'}
+            </button>
+          </div>
         </div>
 
         {/* Tabla */}
@@ -353,6 +384,7 @@ export default function ProductCatalogsManager() {
                     placeholder={
                       activeCatalog === 'categorias' ? 'Ej: Frenos, Lubricantes...' :
                       activeCatalog === 'modelos' ? 'Ej: Pulsar 200, YBR 125...' :
+                      activeCatalog === 'unidades_medida' ? 'Ej: Litro, Galón, 800 ml, Par, Kit...' :
                       'Ej: Estante A1, Vitrina Central...'
                     }
                     className="w-full border-2 border-gray-200 p-2.5 rounded-xl outline-none focus:border-blue-500 text-sm font-bold text-gray-800"

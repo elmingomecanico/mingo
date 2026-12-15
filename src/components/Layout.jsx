@@ -222,7 +222,7 @@ export default function Layout({ children }) {
             onClick={() => setIsMobileMenuOpen(false)}
             className="flex items-center justify-between px-3 py-1.5 rounded-lg text-[11px] text-blue-300 hover:text-white hover:bg-blue-800/50 transition-colors"
           >
-            <span className="font-semibold">{APP_INFO.shortName}</span>
+            <span className="font-semibold">{APP_INFO.companyName} © {APP_INFO.copyrightYear}</span>
             <span className="font-mono font-bold bg-blue-800/70 px-1.5 py-0.5 rounded text-blue-100">
               v{APP_INFO.version}
             </span>

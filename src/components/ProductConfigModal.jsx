@@ -89,7 +89,8 @@ export default function ProductConfigModal({
   const { product, isEditing, existingCartItemId } = config;
   const isService = product.type === 'servicio';
   const isGranel = !isService && Boolean(product.venta_granel);
-  const unidadGranel = product.unidad_granel || 'Litro';
+  const unidadBase = !isService ? (product.unidad_medida || (isGranel ? (product.unidad_granel || 'Litro') : '')) : '';
+  const unidadGranel = product.unidad_granel || product.unidad_medida || 'Litro';
   const unitPrice = Number(product.price) || 0;
 
   // Evaluar política de venta en negativo (prioridad: regla individual > regla global)
@@ -257,6 +258,7 @@ export default function ProductConfigModal({
       existingCartItemId,
       isNegativeSale: !isService && (stockInSelected <= 0 || finalQty > stockInSelected),
       es_venta_granel: isGranel,
+      unidad_medida: unidadBase,
       unidad_granel: isGranel ? unidadGranel : '',
       ajuste_granel: isGranel ? ajusteGranel : 0,
       subtotal_granel: isGranel ? Number(subtotalBruto.toFixed(2)) : null
@@ -326,6 +328,11 @@ export default function ProductConfigModal({
                     {product.cat || 'Repuesto'}
                   </span>
                 )}
+                {!isService && unidadBase && (
+                  <span className="text-[11px] font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded-lg">
+                    📏 {unidadBase}
+                  </span>
+                )}
                 {isGranel && (
                   <span className="text-[11px] font-bold text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded-lg">
                     🧪 Venta a Granel ({unidadGranel})
@@ -344,7 +351,7 @@ export default function ProductConfigModal({
               )}
 
               <div className="mt-2 text-blue-900 font-black text-lg">
-                C$ {unitPrice.toFixed(2)} <span className="text-xs text-gray-400 font-semibold">/ {isGranel ? unidadGranel : 'unidad'}</span>
+                C$ {unitPrice.toFixed(2)} <span className="text-xs text-gray-400 font-semibold">/ {isGranel ? unidadGranel : (unidadBase || 'unidad')}</span>
               </div>
             </div>
           </div>
@@ -685,7 +692,7 @@ export default function ProductConfigModal({
           <div className="bg-gray-900 text-white p-4 rounded-2xl space-y-2">
             <div className="flex justify-between text-xs text-gray-400">
               <span>
-                Subtotal ({numericQty} {isGranel ? unidadGranel : (numericQty === 1 ? 'unidad' : 'unidades')}):
+                Subtotal ({numericQty} {isGranel ? unidadGranel : (unidadBase || (numericQty === 1 ? 'unidad' : 'unidades'))}):
               </span>
               <span className="font-semibold text-gray-200">C$ {subtotalBruto.toFixed(2)}</span>
             </div>

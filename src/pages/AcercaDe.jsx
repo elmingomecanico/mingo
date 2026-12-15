@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import {
   Info, ShieldCheck, Mail, MessageCircle, Clock, Copy, Check,
-  Cpu, Globe, Award, FileText, Phone
+  Cpu, Globe, Award, FileText, Phone, User, Building2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { APP_INFO } from '../config/appConfig';
 import logoIcon from '../assets/logo-icon.jpg';
+import rayoAisLogo from '../assets/rayo-ais-logo.jpg';
 
 export default function AcercaDe() {
   const { user, sucursalActiva } = useAuth();
@@ -15,6 +16,8 @@ export default function AcercaDe() {
   const handleCopyDiag = () => {
     const diagText = [
       `${APP_INFO.appName} v${APP_INFO.version} (${APP_INFO.releaseDate})`,
+      `Copyright: ${APP_INFO.copyrightText}`,
+      `Soporte: ${APP_INFO.supportContact} (${APP_INFO.supportPhone} / ${APP_INFO.supportEmail})`,
       `Régimen: ${APP_INFO.regime}`,
       `Usuario: ${user?.nombre_completo || user?.usuario || 'N/A'} (${user?.rol || 'N/A'})`,
       `Sucursal Activa: ${sucursalActiva || user?.id_sucursal || 'N/A'}`,
@@ -59,6 +62,19 @@ export default function AcercaDe() {
               Plataforma integral en la nube para gestión de inventario multisucursal, facturación POS,
               órdenes de trabajo de taller, compras, kardex, contabilidad, recursos humanos y tienda en línea.
             </p>
+
+            <div className="pt-1 flex justify-center sm:justify-start">
+              <div className="inline-flex items-center gap-2.5 bg-white text-slate-900 px-3.5 py-1.5 rounded-xl shadow-md">
+                <img
+                  src={rayoAisLogo}
+                  alt={APP_INFO.companyName}
+                  className="h-6 w-auto object-contain"
+                />
+                <span className="text-xs font-black tracking-wide text-slate-800 border-l border-slate-200 pl-2.5">
+                  Desarrollado por {APP_INFO.companyName}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -74,17 +90,26 @@ export default function AcercaDe() {
               </div>
               <div>
                 <h2 className="font-black text-gray-900 text-base">Derechos de Autor y Licencia</h2>
-                <p className="text-xs text-gray-500">Propiedad comercial e integridad del software</p>
+                <p className="text-xs text-gray-500">Propiedad intelectual y licencia de uso comercial</p>
               </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-center shadow-2xs">
+              <img
+                src={rayoAisLogo}
+                alt={APP_INFO.companyName}
+                className="h-16 sm:h-20 w-auto object-contain"
+              />
             </div>
 
             <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 space-y-2">
               <p className="text-sm font-black text-slate-900">
-                © {APP_INFO.copyrightYear} {APP_INFO.copyrightOwner}.
+                {APP_INFO.copyrightText}
               </p>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Todos los derechos reservados. Software empresarial licenciado para uso comercial exclusivo
-                de <strong>{APP_INFO.copyrightOwner}</strong> en sus sucursales autorizadas.
+                Todos los derechos reservados. Software empresarial desarrollado por{' '}
+                <strong>{APP_INFO.companyName}</strong> y licenciado para uso comercial de{' '}
+                <strong>{APP_INFO.licensedTo}</strong> en sus sucursales autorizadas.
               </p>
             </div>
 
@@ -117,20 +142,30 @@ export default function AcercaDe() {
               </div>
               <div>
                 <h2 className="font-black text-gray-900 text-base">Soporte Técnico</h2>
-                <p className="text-xs text-gray-500">{APP_INFO.supportName}</p>
+                <p className="text-xs text-gray-500">{APP_INFO.companyName} • Atención y Mantenimiento</p>
               </div>
             </div>
 
             <div className="space-y-2.5 text-xs sm:text-sm">
               <div className="flex items-center gap-2.5 text-gray-700">
+                <Building2 size={16} className="text-indigo-600 shrink-0" />
+                <span className="font-black text-slate-900">{APP_INFO.companyName}</span>
+              </div>
+              <div className="flex items-center gap-2.5 text-gray-700">
+                <User size={16} className="text-blue-700 shrink-0" />
+                <span>Especialista: <strong className="text-slate-900">{APP_INFO.supportContact}</strong></span>
+              </div>
+              <div className="flex items-center gap-2.5 text-gray-700">
+                <Phone size={16} className="text-emerald-600 shrink-0" />
+                <a href={`tel:+${APP_INFO.supportWhatsapp}`} className="font-bold text-slate-900 hover:text-emerald-700 hover:underline">
+                  {APP_INFO.supportPhone}
+                </a>
+              </div>
+              <div className="flex items-center gap-2.5 text-gray-700">
                 <Mail size={16} className="text-blue-600 shrink-0" />
                 <a href={`mailto:${APP_INFO.supportEmail}`} className="font-bold text-blue-700 hover:underline break-all">
                   {APP_INFO.supportEmail}
                 </a>
-              </div>
-              <div className="flex items-center gap-2.5 text-gray-700">
-                <Phone size={16} className="text-emerald-600 shrink-0" />
-                <span className="font-bold">{APP_INFO.supportPhone}</span>
               </div>
               <div className="flex items-center gap-2.5 text-gray-600">
                 <Clock size={16} className="text-amber-600 shrink-0" />
@@ -147,7 +182,7 @@ export default function AcercaDe() {
 
           <div className="pt-3 border-t border-gray-100 flex flex-wrap gap-2.5">
             <a
-              href={`https://wa.me/${APP_INFO.supportWhatsapp}?text=${encodeURIComponent(`Hola Soporte Técnico, consulto desde ${APP_INFO.shortName} v${APP_INFO.version} (Sede: ${sucursalActiva || user?.id_sucursal || 'N/A'}).`)}`}
+              href={`https://wa.me/${APP_INFO.supportWhatsapp}?text=${encodeURIComponent(`Hola ${APP_INFO.supportContact} (Soporte Técnico ${APP_INFO.companyName}), consulto desde ${APP_INFO.shortName} v${APP_INFO.version} (Sede: ${sucursalActiva || user?.id_sucursal || 'N/A'}).`)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all"

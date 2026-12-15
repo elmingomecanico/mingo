@@ -17,6 +17,7 @@ import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { subscribeProductImages, resolveProductImage } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
 import { reverseAndDeletePurchase } from '../utils/integrityService';
+import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 
 export default function Compras() {
   const [activeTab, setActiveTab] = useState('nueva'); // 'nueva' | 'historial' | 'sugerencias'
@@ -30,6 +31,7 @@ export default function Compras() {
   const [inventario, setInventario] = useState({});
   const [categorias, setCategorias] = useState([]);
   const [ubicaciones, setUbicaciones] = useState([]);
+  const [unidadesMedidaDb, setUnidadesMedidaDb] = useState([]);
   const { sucursalActiva } = useAuth();
   const [sucursal, setSucursal] = useState(sucursalActiva || 'SUC-01');
   
@@ -71,6 +73,7 @@ export default function Compras() {
     price: '',
     cost: '',
     cat: '',
+    unidad_medida: 'Unidad',
     stock_minimo: 5,
     ubicacion: '',
     image: '',
@@ -83,10 +86,56 @@ export default function Compras() {
   const [editProductForm, setEditProductForm] = useState({
     name: '',
     cat: '',
+    unidad_medida: 'Unidad',
     ubicacion: '',
     compatibilidadText: '',
     image: ''
   });
+
+  // Modal rápido para agregar Unidad de Medida desde Compras
+  const [quickUnitModal, setQuickUnitModal] = useState({ isOpen: false, target: 'new', value: '', desc: '' });
+
+  const unidadesMedida = useMemo(() => {
+    const base = unidadesMedidaDb.length > 0 ? unidadesMedidaDb : DEFAULT_UNIDADES_MEDIDA;
+    const extras = [newProductForm.unidad_medida, editProductForm.unidad_medida]
+      .filter(u => u && !base.some(b => b.toLowerCase() === u.toLowerCase()));
+    return [...base, ...extras];
+  }, [unidadesMedidaDb, newProductForm.unidad_medida, editProductForm.unidad_medida]);
+
+  const handleSaveQuickUnit = async (e) => {
+    e?.preventDefault();
+    const name = quickUnitModal.value.trim();
+    if (!name) return toast.error('El nombre de la unidad es requerido');
+    const desc = quickUnitModal.desc?.trim() || '';
+
+    try {
+      const existingMatch = unidadesMedida.find(u => u.toLowerCase() === name.toLowerCase());
+      const finalUnit = existingMatch || name;
+      if (!existingMatch) {
+        if (unidadesMedidaDb.length === 0) {
+          const newKey = push(ref(rtdb, 'catalogos/unidades_medida')).key;
+          await update(ref(rtdb, 'catalogos/unidades_medida'), {
+            ...DEFAULT_UNIDADES_CATALOG,
+            [newKey]: { nombre: name, descripcion: desc }
+          });
+        } else {
+          await push(ref(rtdb, 'catalogos/unidades_medida'), { nombre: name, descripcion: desc });
+        }
+        toast.success(`Unidad "${name}" agregada y seleccionada`);
+      } else {
+        toast(`La unidad "${existingMatch}" ya existe; seleccionada.`, { icon: 'ℹ️' });
+      }
+
+      if (quickUnitModal.target === 'edit') {
+        setEditProductForm(prev => ({ ...prev, unidad_medida: finalUnit }));
+      } else {
+        setNewProductForm(prev => ({ ...prev, unidad_medida: finalUnit }));
+      }
+      setQuickUnitModal({ isOpen: false, target: 'new', value: '', desc: '' });
+    } catch (err) {
+      toast.error('Error al registrar unidad: ' + err.message);
+    }
+  };
 
   // Modal Crear Nuevo Proveedor
   const [isNewProvModalOpen, setIsNewProvModalOpen] = useState(false);
@@ -106,6 +155,7 @@ export default function Compras() {
     const compRef = ref(rtdb, 'compras');
     const catRef = ref(rtdb, 'catalogos/categorias');
     const ubiRef = ref(rtdb, 'catalogos/ubicaciones');
+    const uniRef = ref(rtdb, 'catalogos/unidades_medida');
     const pendientesRef = ref(rtdb, 'pendientes_entrega');
 
     const unsubPendientes = onValue(pendientesRef, (snapshot) => {
@@ -163,9 +213,17 @@ export default function Compras() {
       }
     });
 
+    const unsubUni = onValue(uniRef, (snapshot) => {
+      if (snapshot.exists()) {
+        setUnidadesMedidaDb(Object.values(snapshot.val()).map(u => u.nombre).filter(Boolean));
+      } else {
+        setUnidadesMedidaDb([]);
+      }
+    });
+
     return () => { 
       clearTimeout(safetyTimer);
-      unsubProv(); unsubProd(); unsubImages(); unsubInv(); unsubComp(); unsubCat(); unsubUbi(); unsubPendientes(); 
+      unsubProv(); unsubProd(); unsubImages(); unsubInv(); unsubComp(); unsubCat(); unsubUbi(); unsubUni(); unsubPendientes(); 
     };
   }, [sucursal]);
 
@@ -221,7 +279,7 @@ export default function Compras() {
   const searchTerms = searchProd.toLowerCase().split(' ').filter(t => t.trim() !== '');
   const filteredSearch = productos.filter(p => {
     const compatText = (p.compatibilidad || []).join(' ');
-    const textToSearch = `${p.name} ${p.id} ${p.cat || ''} ${compatText}`.toLowerCase();
+    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''} ${p.unidad_medida || ''} ${compatText}`.toLowerCase();
     return searchTerms.every(term => textToSearch.includes(term));
   });
 
@@ -404,6 +462,7 @@ export default function Compras() {
     setEditProductForm({
       name: prod.name || '',
       cat: prod.cat || categorias[0] || 'Repuestos',
+      unidad_medida: prod.unidad_medida || 'Unidad',
       ubicacion: prod.ubicacion || '',
       compatibilidadText: (prod.compatibilidad || []).join(', '),
       image: prod.image || ''
@@ -426,6 +485,7 @@ export default function Compras() {
       const updates = {
         name: editProductForm.name.trim(),
         cat: editProductForm.cat,
+        unidad_medida: editProductForm.unidad_medida || '',
         ubicacion: editProductForm.ubicacion,
         compatibilidad: compatList
       };
@@ -457,18 +517,16 @@ export default function Compras() {
 
     setIsSubmitting(true);
     try {
-      const internalUuid = typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `uuid-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-
-      let prodId = newProductForm.id.trim().toUpperCase();
-      if (!prodId) {
-        prodId = await consumeNextConsecutiveAtomic('productos');
+      const prodId = push(ref(rtdb, 'productos')).key;
+      let codigoFinal = newProductForm.id.trim().toUpperCase();
+      if (!codigoFinal) {
+        const consumed = await consumeNextConsecutiveAtomic('productos');
+        codigoFinal = consumed.codigoFormateado;
       }
 
-      const isDup = await checkDuplicateCodigoVisible('productos', prodId);
-      if (isDup) {
-        toast.error(`Ya existe un producto con el código "${prodId}".`);
+      const dupCheck = await checkDuplicateCodigoVisible('productos', codigoFinal);
+      if (dupCheck.isDuplicate) {
+        toast.error(`Ya existe un producto con el código "${codigoFinal}".`);
         setIsSubmitting(false);
         return;
       }
@@ -477,16 +535,18 @@ export default function Compras() {
       const priceNum = Number(newProductForm.price) || (costNum > 0 ? Number((costNum * 1.35).toFixed(2)) : 0);
 
       const newProdData = {
-        uuid: internalUuid,
-        codigo_visible: prodId,
+        id: prodId,
+        codigo_visible: codigoFinal,
         name: newProductForm.name.trim(),
         cost: costNum,
         price: priceNum,
         cat: newProductForm.cat || categorias[0] || 'Repuestos',
+        unidad_medida: newProductForm.unidad_medida || 'Unidad',
         stock_minimo: Number(newProductForm.stock_minimo) || 5,
         ubicacion: newProductForm.ubicacion || '',
         has_image: false,
-        compatibilidad: newProductForm.compatibilidad || []
+        compatibilidad: newProductForm.compatibilidad || [],
+        fecha_actualizacion: new Date().toISOString()
       };
 
       const atomicNewProd = {};
@@ -499,13 +559,13 @@ export default function Compras() {
 
       await update(ref(rtdb), atomicNewProd);
 
-      handleAddToCart({ id: prodId, ...newProdData });
+      handleAddToCart(newProdData);
 
       toast.success(`✨ "${newProdData.name}" creado y añadido a la factura`);
       setIsNewProductModalOpen(false);
       setSearchProd('');
       setNewProductForm({
-        name: '', id: '', price: '', cost: '', cat: '', stock_minimo: 5, ubicacion: '', image: '', compatibilidad: []
+        name: '', id: '', price: '', cost: '', cat: '', unidad_medida: 'Unidad', stock_minimo: 5, ubicacion: '', image: '', compatibilidad: []
       });
     } catch (err) {
       toast.error('Error al crear producto: ' + err.message);
@@ -961,6 +1021,7 @@ export default function Compras() {
                         price: '',
                         cost: '',
                         cat: categorias[0] || 'Repuestos',
+                        unidad_medida: 'Unidad',
                         stock_minimo: 5,
                         ubicacion: ubicaciones[0] || '',
                         image: '',
@@ -992,6 +1053,7 @@ export default function Compras() {
                               price: '',
                               cost: '',
                               cat: categorias[0] || 'Repuestos',
+                              unidad_medida: 'Unidad',
                               stock_minimo: 5,
                               ubicacion: ubicaciones[0] || '',
                               image: '',
@@ -1048,8 +1110,13 @@ export default function Compras() {
                                   </span>
                                   <p className="font-bold text-gray-800 text-sm break-words">{p.name}</p>
                                 </div>
-                                <div className="flex items-center gap-2 mt-0.5 text-[11px] text-gray-500">
+                                <div className="flex items-center gap-2 mt-0.5 text-[11px] text-gray-500 flex-wrap">
                                   {p.cat && <span className="text-gray-600 font-medium">{p.cat}</span>}
+                                  {p.unidad_medida && (
+                                    <span className="bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.2 rounded font-bold text-[10px]">
+                                      📏 {p.unidad_medida}
+                                    </span>
+                                  )}
                                   <span>• Stock actual: <strong className={stock <= 0 ? 'text-red-600' : 'text-gray-700'}>{stock}</strong></span>
                                   {custodiaPorProducto[p.id] > 0 && (
                                     <span className="bg-purple-100 text-purple-800 font-bold px-1.5 py-0.5 rounded text-[10px]">
@@ -1165,7 +1232,7 @@ export default function Compras() {
                                 </button>
                               </div>
                               <p className="text-[11px] text-gray-400 mt-0.5">
-                                {item.cat || 'Repuestos'} • Ubicación: {item.ubicacion || 'Bodega'}
+                                {item.cat || 'Repuestos'} {item.unidad_medida ? `• ${item.unidad_medida} ` : ''}• Ubicación: {item.ubicacion || 'Bodega'}
                               </p>
 
                               {/* Indicador de Compensación de Mercancía en Custodia o Déficit */}
@@ -1719,6 +1786,28 @@ export default function Compras() {
                   </div>
 
                   <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-bold text-gray-500 uppercase">Unidad de Medida</label>
+                      <button
+                        type="button"
+                        onClick={() => setQuickUnitModal({ isOpen: true, target: 'edit', value: '', desc: '' })}
+                        className="text-[11px] font-bold text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2 py-0.5 rounded flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <Plus size={11} /> Nueva
+                      </button>
+                    </div>
+                    <select
+                      value={editProductForm.unidad_medida}
+                      onChange={e => setEditProductForm({ ...editProductForm, unidad_medida: e.target.value })}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl bg-gray-50 text-sm font-medium outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {unidadesMedida.map((u, i) => (
+                        <option key={i} value={u}>{u}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Ubicación / Estante</label>
                     <select
                       value={editProductForm.ubicacion}
@@ -1824,6 +1913,27 @@ export default function Compras() {
                     >
                       {(categorias.length > 0 ? categorias : ['Repuestos', 'Llantas', 'Aceites', 'Baterías', 'Accesorios']).map((c, i) => (
                         <option key={i} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-bold text-gray-500 uppercase">Unidad de Medida</label>
+                      <button
+                        type="button"
+                        onClick={() => setQuickUnitModal({ isOpen: true, target: 'new', value: '', desc: '' })}
+                        className="text-[11px] font-bold text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2 py-0.5 rounded flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <Plus size={11} /> Nueva
+                      </button>
+                    </div>
+                    <select
+                      value={newProductForm.unidad_medida}
+                      onChange={e => setNewProductForm({ ...newProductForm, unidad_medida: e.target.value })}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl bg-gray-50 text-sm font-medium outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {unidadesMedida.map((u, i) => (
+                        <option key={i} value={u}>{u}</option>
                       ))}
                     </select>
                   </div>
@@ -1969,6 +2079,66 @@ export default function Compras() {
         onClose={() => setPreviewProduct(null)}
         product={previewProduct}
       />
+
+      {/* MODAL RÁPIDO PARA CREAR UNIDAD DE MEDIDA */}
+      {quickUnitModal.isOpen && (
+        <div className="fixed inset-0 bg-black/70 z-[70] flex items-center justify-center p-3 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden border border-gray-100 animate-in zoom-in-95">
+            <div className="p-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
+              <h3 className="font-bold text-sm text-gray-800 flex items-center gap-2">
+                <Plus size={16} className="text-teal-600" />
+                Nueva Unidad de Medida
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQuickUnitModal({ isOpen: false, target: 'new', value: '', desc: '' })}
+                className="text-gray-400 hover:text-gray-600 font-bold text-lg leading-none"
+              >
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleSaveQuickUnit} className="p-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Nombre *</label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={quickUnitModal.value}
+                  onChange={e => setQuickUnitModal({ ...quickUnitModal, value: e.target.value })}
+                  placeholder="Ej: Litro, 800 ml, Galón, Par, Juego..."
+                  className="w-full border-2 border-gray-200 p-2.5 rounded-xl outline-none focus:border-teal-500 text-sm font-bold text-gray-800"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Descripción (Opcional)</label>
+                <input
+                  type="text"
+                  value={quickUnitModal.desc}
+                  onChange={e => setQuickUnitModal({ ...quickUnitModal, desc: e.target.value })}
+                  placeholder="Detalles breves..."
+                  className="w-full border border-gray-200 p-2 rounded-xl outline-none focus:border-teal-500 text-xs text-gray-700"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setQuickUnitModal({ isOpen: false, target: 'new', value: '', desc: '' })}
+                  className="px-3.5 py-2 rounded-xl text-gray-600 font-bold hover:bg-gray-100 text-xs"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-xl font-bold text-xs shadow-md active:scale-95 transition-all"
+                >
+                  Guardar y Seleccionar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* MODAL DE CONFIRMACIÓN DE COMPRA */}
       <ConfirmModal 

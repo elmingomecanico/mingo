@@ -512,7 +512,7 @@ export default function POS() {
   const searchTerms = searchCode.toLowerCase().split(' ').filter(t => t.trim() !== '');
   const filteredProducts = allItems.filter(p => {
     const compatText = (p.compatibilidad || []).join(' ');
-    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''} ${compatText}`.toLowerCase();
+    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''} ${p.unidad_medida || ''} ${compatText}`.toLowerCase();
     return searchTerms.every(term => textToSearch.includes(term));
   });
 
@@ -797,6 +797,7 @@ export default function POS() {
     isEditing,
     existingCartItemId,
     es_venta_granel = false,
+    unidad_medida = '',
     unidad_granel = '',
     ajuste_granel = 0,
     subtotal_granel = null
@@ -826,8 +827,9 @@ export default function POS() {
     }
 
     const bulkFields = {
+      unidad_medida: unidad_medida || product.unidad_medida || '',
       es_venta_granel: Boolean(es_venta_granel),
-      unidad_granel: es_venta_granel ? (unidad_granel || 'Litro') : '',
+      unidad_granel: es_venta_granel ? (unidad_granel || unidad_medida || product.unidad_medida || 'Litro') : '',
       ajuste_granel: es_venta_granel ? Number(ajuste_granel || 0) : 0,
       subtotal_granel: es_venta_granel && subtotal_granel !== null ? Number(subtotal_granel) : null
     };
@@ -1489,6 +1491,7 @@ export default function POS() {
                 ? Number((grossItem / item.qty).toFixed(2))
                 : item.price,
               precio_base_catalogo: Number(item.price || 0),
+              unidad_medida: item.unidad_medida || (item.es_venta_granel ? (item.unidad_granel || 'Litro') : ''),
               es_venta_granel: Boolean(item.es_venta_granel),
               unidad_granel: item.es_venta_granel ? (item.unidad_granel || 'Litro') : '',
               ajuste_granel: item.es_venta_granel ? Number(item.ajuste_granel || 0) : 0,
@@ -2384,6 +2387,11 @@ export default function POS() {
                               <p className="font-bold text-gray-800 text-sm break-words">
                                 {isService ? '🔧 ' : ''}{p.name}
                               </p>
+                              {!isService && p.unidad_medida && (
+                                <span className="text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.5 rounded">
+                                  📏 {p.unidad_medida}
+                                </span>
+                              )}
                               {!isService && p.venta_granel && (
                                 <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">
                                   🧪 Granel
@@ -2433,9 +2441,16 @@ export default function POS() {
 
                         {/* PRECIO Y BOTONES DE ACCIÓN */}
                         <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                          <span className="font-black text-blue-700 text-base min-w-[70px] text-right">
-                            C$ {p.price}
-                          </span>
+                          <div className="text-right min-w-[70px]">
+                            <span className="font-black text-blue-700 text-base block leading-tight">
+                              C$ {p.price}
+                            </span>
+                            {!isService && p.unidad_medida && (
+                              <span className="text-[10px] text-gray-400 font-semibold block">
+                                / {p.unidad_medida}
+                              </span>
+                            )}
+                          </div>
 
                           {isService ? (
                             <button 
@@ -2597,6 +2612,11 @@ export default function POS() {
                                   }`}>
                                     📍 {getBranchShort(itemBranch)} ({stockInBranch} disp.)
                                   </span>
+                                  {item.type !== 'servicio' && item.unidad_medida && !item.es_venta_granel && (
+                                    <span className="text-[11px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
+                                      📏 {item.unidad_medida}
+                                    </span>
+                                  )}
                                   {item.es_venta_granel && (
                                     <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
                                       🧪 Granel ({item.unidad_granel || 'Litro'})
@@ -2682,7 +2702,9 @@ export default function POS() {
                                     )}
                                   </>
                                 ) : (
-                                  <span>{item.qty} × C$ {item.price.toFixed(2)}</span>
+                                  <span>
+                                    {item.qty}{item.unidad_medida ? ` ${item.unidad_medida}` : ''} × C$ {item.price.toFixed(2)}
+                                  </span>
                                 )}
                                 {effectiveDiscount > 0 && (
                                   <span className="text-red-600 font-bold">(- C$ {effectiveDiscount.toFixed(2)})</span>

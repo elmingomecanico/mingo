@@ -185,7 +185,10 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
             const qty = Number(item.cantidad || item.qty) || 1;
             const pu = Number(item.precio_unitario || item.price) || 0;
             const sub = Number(item.subtotal != null ? item.subtotal : (qty * pu)) || 0;
-            const unitLabel = item.es_venta_granel && item.unidad_granel ? ` ${item.unidad_granel}` : '';
+            const displayUnit = item.es_venta_granel
+              ? (item.unidad_granel || item.unidad_medida || '')
+              : (item.unidad_medida && item.unidad_medida.toLowerCase() !== 'unidad' ? item.unidad_medida : '');
+            const unitLabel = displayUnit ? ` ${displayUnit}` : '';
 
             return (
               <div key={index} className="py-1.5 space-y-0.5">
@@ -250,7 +253,10 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
               const qty = Number(item.cantidad || item.qty) || 1;
               const pu = Number(item.precio_unitario || item.price) || 0;
               const sub = Number(item.subtotal != null ? item.subtotal : (qty * pu)) || 0;
-              const unitLabel = item.es_venta_granel && item.unidad_granel ? ` ${item.unidad_granel}` : '';
+              const displayUnit = item.es_venta_granel
+                ? (item.unidad_granel || item.unidad_medida || '')
+                : (item.unidad_medida && item.unidad_medida.toLowerCase() !== 'unidad' ? item.unidad_medida : '');
+              const unitLabel = displayUnit ? ` ${displayUnit}` : '';
 
               return (
                 <tr key={index} className="py-1">
@@ -300,7 +306,10 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
             const qty = Number(item.cantidad || item.qty) || 1;
             const pu = Number(item.precio_unitario || item.price) || 0;
             const sub = Number(item.subtotal != null ? item.subtotal : (qty * pu)) || 0;
-            const unitLabel = item.es_venta_granel && item.unidad_granel ? ` ${item.unidad_granel}` : '';
+            const displayUnit = item.es_venta_granel
+              ? (item.unidad_granel || item.unidad_medida || '')
+              : (item.unidad_medida && item.unidad_medida.toLowerCase() !== 'unidad' ? item.unidad_medida : '');
+            const unitLabel = displayUnit ? ` ${displayUnit}` : '';
 
             return (
               <div key={index} className="py-1 text-[10px]">
