@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   Plus, 
@@ -54,6 +54,18 @@ export default function ProductConfigModal({
     return config?.discount || 0;
   });
 
+  // Precio editable para Servicios (abierto/sugerido en POS)
+  const servicePriceInputRef = useRef(null);
+  const [customServicePrice, setCustomServicePrice] = useState(() => {
+    const raw = config?.customPrice !== undefined && config?.customPrice !== null
+      ? config.customPrice
+      : (config?.product?.price ?? 0);
+    if (config?.product?.type === 'servicio' && !config?.isEditing && Number(raw) === 0) {
+      return '';
+    }
+    return raw;
+  });
+
   // Precio editable para Venta a Granel (proporcional con opción +/-)
   const [bulkFinalPrice, setBulkFinalPrice] = useState(() => {
     if (config?.subtotal_granel !== undefined && config?.subtotal_granel !== null) {
@@ -77,6 +89,21 @@ export default function ProductConfigModal({
       setDiscountVal(config.discount !== undefined && config.discount !== null ? config.discount : 0);
     }
     const basePrice = Number(config.product.price) || 0;
+    const initialSvcPrice = config.customPrice !== undefined && config.customPrice !== null
+      ? Number(config.customPrice)
+      : basePrice;
+    if (config.product.type === 'servicio') {
+      if (!config.isEditing && initialSvcPrice === 0) {
+        setCustomServicePrice('');
+      } else {
+        setCustomServicePrice(initialSvcPrice);
+      }
+      if (initialSvcPrice === 0) {
+        setTimeout(() => {
+          servicePriceInputRef.current?.focus();
+        }, 60);
+      }
+    }
     if (config.subtotal_granel !== undefined && config.subtotal_granel !== null) {
       setBulkFinalPrice(Number(config.subtotal_granel));
     } else {
@@ -92,7 +119,11 @@ export default function ProductConfigModal({
   const isGranel = !isService && Boolean(product.venta_granel);
   const unidadBase = !isService ? (product.unidad_medida || (isGranel ? (product.unidad_granel || 'Litro') : '')) : '';
   const unidadGranel = product.unidad_granel || product.unidad_medida || 'Litro';
-  const unitPrice = Number(product.price) || 0;
+  const catalogSuggestedPrice = Number(product.precio_sugerido ?? product.price) || 0;
+  const parsedServicePrice = parseFloat(customServicePrice);
+  const unitPrice = isService
+    ? (isNaN(parsedServicePrice) ? 0 : Math.max(0, parsedServicePrice))
+    : (Number(product.price) || 0);
 
   // Evaluar política de venta en negativo (prioridad: regla individual > regla global)
   const allowNegative = isService || (
@@ -238,6 +269,19 @@ export default function ProductConfigModal({
       return;
     }
 
+    if (isService) {
+      if (customServicePrice === '' || isNaN(parsedServicePrice) || parsedServicePrice < 0) {
+        toast.error('Ingrese un monto válido para el servicio');
+        servicePriceInputRef.current?.focus();
+        return;
+      }
+      if (catalogSuggestedPrice === 0 && parsedServicePrice <= 0) {
+        toast.error('Ingrese el monto a cobrar para este servicio (mayor a C$ 0.00)');
+        servicePriceInputRef.current?.focus();
+        return;
+      }
+    }
+
     if (!isService && !allowNegative && stockInSelected <= 0) {
       toast.error(`La sucursal seleccionada no tiene existencias y la venta en negativo no está autorizada.`);
       return;
@@ -257,6 +301,7 @@ export default function ProductConfigModal({
       discountMode,
       isEditing,
       existingCartItemId,
+      customPrice: isService ? Number(parsedServicePrice.toFixed(2)) : null,
       isNegativeSale: !isService && (stockInSelected <= 0 || finalQty > stockInSelected),
       es_venta_granel: isGranel,
       unidad_medida: unidadBase,
@@ -362,10 +407,64 @@ export default function ProductConfigModal({
               )}
 
               <div className="mt-2 text-blue-900 font-black text-lg">
-                C$ {unitPrice.toFixed(2)} <span className="text-xs text-gray-400 font-semibold">/ {isGranel ? unidadGranel : (unidadBase || 'unidad')}</span>
+                C$ {unitPrice.toFixed(2)} <span className="text-xs text-gray-400 font-semibold">/ {isService ? 'servicio' : (isGranel ? unidadGranel : (unidadBase || 'unidad'))}</span>
               </div>
             </div>
           </div>
+
+          {/* PRECIO EDITABLE PARA SERVICIOS (SUGERIDO O VARIABLE/ABIERTO) */}
+          {isService && (
+            <div className={`space-y-2 p-4 rounded-2xl border ${
+              isNoMechanicService
+                ? 'bg-sky-50/70 border-sky-200'
+                : 'bg-purple-50/70 border-purple-200'
+            }`}>
+              <div className="flex items-center justify-between flex-wrap gap-1">
+                <label className="text-xs font-black uppercase text-slate-900 tracking-wider">
+                  Precio / Monto del Servicio (C$) *
+                </label>
+                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                  catalogSuggestedPrice > 0
+                    ? 'bg-white/90 text-purple-800 border border-purple-200'
+                    : 'bg-amber-100 text-amber-900 border border-amber-300'
+                }`}>
+                  {catalogSuggestedPrice > 0
+                    ? `Sugerido: C$ ${catalogSuggestedPrice.toFixed(2)}`
+                    : 'Precio variable (abierto)'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="relative flex-1 min-w-[160px]">
+                  <span className="absolute left-3.5 top-3 text-sm font-black text-slate-500">C$</span>
+                  <input
+                    ref={servicePriceInputRef}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={customServicePrice}
+                    onChange={(e) => setCustomServicePrice(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full pl-10 pr-3 py-2.5 text-xl font-black text-blue-950 bg-white border-2 border-blue-300 rounded-xl outline-none focus:border-blue-600 shadow-inner"
+                  />
+                </div>
+                {catalogSuggestedPrice > 0 && Number(unitPrice.toFixed(2)) !== Number(catalogSuggestedPrice.toFixed(2)) && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomServicePrice(catalogSuggestedPrice)}
+                    className="px-3 py-2.5 rounded-xl bg-white hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    Restaurar sugerido (C$ {catalogSuggestedPrice.toFixed(2)})
+                  </button>
+                )}
+              </div>
+
+              <p className="text-[11px] text-slate-600 leading-snug">
+                Precio abierto: puedes modificar libremente el monto según el servicio o recibo del cliente.
+              </p>
+            </div>
+          )}
 
           {/* SELECTOR DE SUCURSAL DE ORIGEN (MULTISUCURSAL) */}
           {!isService && (

@@ -240,7 +240,12 @@ export default function Servicios() {
                       {serv.descripcion || 'Sin descripción'}
                     </td>
                     <td className="p-4 text-right font-bold text-emerald-600">
-                      C$ {serv.precio.toFixed(2)}
+                      <span>C$ {Number(serv.precio || 0).toFixed(2)}</span>
+                      {Number(serv.precio || 0) === 0 && (
+                        <span className="block text-[10px] font-bold text-sky-700">
+                          Monto variable en Caja
+                        </span>
+                      )}
                     </td>
                     <td className="p-4 text-center flex justify-center gap-2">
                       <button onClick={() => handleOpenModal(serv)} className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors">
@@ -314,6 +319,9 @@ export default function Servicios() {
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Precio Sugerido (C$) *</label>
                   <input required type="number" step="0.01" min="0" value={formData.precio} onChange={e => setFormData({...formData, precio: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-purple-500 text-sm font-bold" placeholder="0.00" />
+                  <p className="text-[11px] text-gray-500 mt-1 leading-tight">
+                    Puedes dejarlo en 0 para servicios de monto variable (agua, luz, recargas); en Caja POS siempre se podrá ajustar el precio al facturar.
+                  </p>
                 </div>
 
                 <div className={`p-3.5 rounded-2xl border transition-all ${

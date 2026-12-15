@@ -407,7 +407,8 @@ export default function POS() {
           type: 'servicio',
           name: data[key].nombre,
           descripcion: data[key].descripcion || '',
-          price: data[key].precio || 0,
+          price: Number(data[key].precio) || 0,
+          precio_sugerido: Number(data[key].precio) || 0,
           cat: 'Servicio',
           requiere_mecanico: data[key].requiere_mecanico !== false
         }));
@@ -780,6 +781,7 @@ export default function POS() {
       discountMode: initialDiscountMode,
       isEditing,
       existingCartItemId: existingCartItem ? getItemKey(existingCartItem) : null,
+      customPrice: existingCartItem ? existingCartItem.price : undefined,
       subtotal_granel: existingCartItem?.subtotal_granel,
       ajuste_granel: existingCartItem?.ajuste_granel,
       es_venta_granel: existingCartItem?.es_venta_granel,
@@ -799,6 +801,7 @@ export default function POS() {
     discountMode,
     isEditing,
     existingCartItemId,
+    customPrice = null,
     es_venta_granel = false,
     unidad_medida = '',
     unidad_granel = '',
@@ -810,6 +813,12 @@ export default function POS() {
     const stockDisponible = product.type === 'servicio' ? 999999 : getStock(product.id, finalSucursal);
     const allowsNeg = canSellNegative(product, politicasInventario);
     const roundedQty = Math.round((Number(qty) || 0) * 1000) / 1000;
+    const effectivePrice = (product.type === 'servicio' && customPrice !== null && !isNaN(Number(customPrice)))
+      ? Math.max(0, Number(customPrice))
+      : (Number(product.price) || 0);
+    const suggestedCatalogPrice = product.precio_sugerido !== undefined
+      ? product.precio_sugerido
+      : (Number(product.price) || 0);
 
     if (product.type !== 'servicio' && !allowsNeg && roundedQty > stockDisponible) {
       toast.error(`Stock insuficiente en ${getBranchName(finalSucursal)}. Solo quedan ${stockDisponible} unidades disponibles.`);
@@ -842,10 +851,12 @@ export default function POS() {
         // Cambió de sucursal
         const remaining = cart.filter(c => getItemKey(c) !== existingCartItemId);
         const alreadyInNew = remaining.find(c => getItemKey(c) === targetCartId);
-        if (alreadyInNew) {
+        if (alreadyInNew && product.type !== 'servicio') {
           setCart(remaining.map(c => getItemKey(c) === targetCartId ? {
             ...c,
             qty: roundedQty,
+            price: effectivePrice,
+            precio_sugerido: suggestedCatalogPrice,
             discount,
             discountPercent,
             discountMode,
@@ -854,9 +865,11 @@ export default function POS() {
         } else {
           setCart([...remaining, {
             ...product,
-            cartItemId: targetCartId,
+            cartItemId: alreadyInNew ? `${targetCartId}__${Date.now()}` : targetCartId,
             sucursal: finalSucursal,
             qty: roundedQty,
+            price: effectivePrice,
+            precio_sugerido: suggestedCatalogPrice,
             discount,
             discountPercent,
             discountMode,
@@ -867,6 +880,8 @@ export default function POS() {
         setCart(cart.map(c => getItemKey(c) === existingCartItemId ? {
           ...c,
           qty: roundedQty,
+          price: effectivePrice,
+          precio_sugerido: suggestedCatalogPrice,
           discount,
           discountPercent,
           discountMode,
@@ -877,21 +892,24 @@ export default function POS() {
     } else {
       // Nuevo artículo agregado
       const existing = cart.find(item => getItemKey(item) === targetCartId);
-      if (existing) {
+      const isDifferentServicePrice = product.type === 'servicio' && existing && Number(existing.price) !== effectivePrice;
+      if (existing && !isDifferentServicePrice) {
         const newTotal = Math.round(((Number(existing.qty) || 0) + roundedQty) * 1000) / 1000;
         if (product.type !== 'servicio' && !allowsNeg && newTotal > stockDisponible) {
           toast.error(`Supera el stock disponible en ${getBranchName(finalSucursal)} (${stockDisponible}).`);
           return;
         }
         const combinedBulkSubtotal = bulkFields.es_venta_granel
-          ? Number(((Number(existing.subtotal_granel ?? (existing.price * existing.qty))) + (bulkFields.subtotal_granel ?? (product.price * roundedQty))).toFixed(2))
+          ? Number(((Number(existing.subtotal_granel ?? (existing.price * existing.qty))) + (bulkFields.subtotal_granel ?? (effectivePrice * roundedQty))).toFixed(2))
           : null;
         const combinedBulkAjuste = bulkFields.es_venta_granel
-          ? Number((combinedBulkSubtotal - (Number(product.price) * newTotal)).toFixed(2))
+          ? Number((combinedBulkSubtotal - (effectivePrice * newTotal)).toFixed(2))
           : 0;
         setCart(cart.map(item => getItemKey(item) === targetCartId ? {
           ...item,
           qty: newTotal,
+          price: effectivePrice,
+          precio_sugerido: suggestedCatalogPrice,
           discount: discount || item.discount,
           discountPercent: discountPercent || item.discountPercent,
           discountMode: discountMode || item.discountMode,
@@ -906,9 +924,11 @@ export default function POS() {
       } else {
         setCart([...cart, {
           ...product,
-          cartItemId: targetCartId,
+          cartItemId: isDifferentServicePrice ? `${targetCartId}__${Date.now()}` : targetCartId,
           sucursal: finalSucursal,
           qty: roundedQty,
+          price: effectivePrice,
+          precio_sugerido: suggestedCatalogPrice,
           discount,
           discountPercent,
           discountMode,
@@ -2460,11 +2480,15 @@ export default function POS() {
                             <span className="font-black text-blue-700 text-base block leading-tight">
                               C$ {p.price}
                             </span>
-                            {!isService && p.unidad_medida && (
+                            {isService && Number(p.price || 0) === 0 ? (
+                              <span className="text-[10px] text-sky-700 font-bold block">
+                                Monto variable
+                              </span>
+                            ) : !isService && p.unidad_medida ? (
                               <span className="text-[10px] text-gray-400 font-semibold block">
                                 / {p.unidad_medida}
                               </span>
-                            )}
+                            ) : null}
                           </div>
 
                           {isService ? (
