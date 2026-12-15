@@ -1250,7 +1250,7 @@ export default function EcommerceStore() {
                     {showServicePrices && (
                       <div className="mb-3">
                         <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                          Mano de Obra (Referencial)
+                          {srv.requiere_mecanico === false ? 'Servicio Disponible' : 'Mano de Obra (Referencial)'}
                         </span>
                         <span className="text-xl font-black text-blue-950">
                           C$ {Number(srv.precio || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1261,13 +1261,15 @@ export default function EcommerceStore() {
                     <div className="grid grid-cols-1 gap-2">
                       <a
                         href={`https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent(
-                          `Hola Taller El Mingo, deseo cotizar y agendar el servicio de: *${srv.nombre}*${showServicePrices ? ` (Ref. C$ ${Number(srv.precio || 0).toFixed(2)})` : ''}. ¿Tienen disponibilidad de mecánico?`
+                          srv.requiere_mecanico === false
+                            ? `Hola Taller El Mingo, deseo consultar sobre el servicio: *${srv.nombre}*${showServicePrices ? ` (Ref. C$ ${Number(srv.precio || 0).toFixed(2)})` : ''}.`
+                            : `Hola Taller El Mingo, deseo cotizar y agendar el servicio de: *${srv.nombre}*${showServicePrices ? ` (Ref. C$ ${Number(srv.precio || 0).toFixed(2)})` : ''}. ¿Tienen disponibilidad de mecánico?`
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black text-xs py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
                       >
-                        <MessageCircle size={15} /> Agendar por WhatsApp
+                        <MessageCircle size={15} /> {srv.requiere_mecanico === false ? 'Consultar por WhatsApp' : 'Agendar por WhatsApp'}
                       </a>
                     </div>
                   </div>

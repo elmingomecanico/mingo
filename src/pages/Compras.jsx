@@ -18,6 +18,7 @@ import { subscribeProductImages, resolveProductImage } from '../utils/storageSer
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
 import { reverseAndDeletePurchase } from '../utils/integrityService';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
+import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 
 export default function Compras() {
   const [activeTab, setActiveTab] = useState('nueva'); // 'nueva' | 'historial' | 'sugerencias'
@@ -276,12 +277,7 @@ export default function Compras() {
   }, [productos, inventario, custodiaPorProducto]);
 
   // Búsqueda inteligente
-  const searchTerms = searchProd.toLowerCase().split(' ').filter(t => t.trim() !== '');
-  const filteredSearch = productos.filter(p => {
-    const compatText = (p.compatibilidad || []).join(' ');
-    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''} ${p.unidad_medida || ''} ${compatText}`.toLowerCase();
-    return searchTerms.every(term => textToSearch.includes(term));
-  });
+  const filteredSearch = productos.filter(p => matchesProductSearch(p, searchProd));
 
   // ================= CÁLCULOS MATEMÁTICOS DE FACTURA Y COSTOS =================
   // Cálculo detallado por línea de artículo
@@ -425,33 +421,20 @@ export default function Compras() {
 
   // Lector de código de barras
   const handleBarcodeInput = (code) => {
-    if (!code || !code.trim()) return;
-    const cleanCode = code.trim().toLowerCase();
-    
-    let match = productos.find(p => 
-      p.id?.toLowerCase() === cleanCode || 
-      (p.barcode && p.barcode.toString().toLowerCase() === cleanCode) ||
-      (p.codigo_barra && p.codigo_barra.toString().toLowerCase() === cleanCode)
-    );
+    const cleaned = sanitizeBarcode(code);
+    if (!cleaned) return;
 
-    if (!match) {
-      const candidates = productos.filter(p => {
-        const textToSearch = `${p.name} ${p.id} ${p.cat || ''}`.toLowerCase();
-        return textToSearch.includes(cleanCode);
-      });
-      if (candidates.length === 1) match = candidates[0];
-    }
-
+    const match = findItemByBarcode(productos, cleaned);
     if (match) {
       handleAddToCart(match);
       setSearchProd('');
       toast.success(`⚡ Escaneado: ${match.name}`, { icon: '📦' });
     } else {
-      toast.error(`No se encontró ningún producto con código: "${code.trim()}".`);
+      toast.error(`No se encontró ningún producto con código: "${cleaned}".`);
       setNewProductForm(prev => ({
         ...prev,
-        id: code.trim().toUpperCase(),
-        name: searchProd.trim()
+        id: cleaned.toUpperCase(),
+        name: sanitizeBarcode(searchProd)
       }));
     }
   };
@@ -977,12 +960,16 @@ export default function Compras() {
                   <div className="relative flex-1">
                     <input 
                       type="text" 
+                      autoComplete="off"
+                      autoCorrect="off"
+                      spellCheck={false}
                       value={searchProd}
-                      onChange={(e) => setSearchProd(e.target.value)}
+                      onChange={(e) => setSearchProd(stripControlChars(e.target.value))}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          if (searchProd.trim()) handleBarcodeInput(searchProd);
+                          const cleaned = sanitizeBarcode(e.currentTarget.value);
+                          if (cleaned) handleBarcodeInput(cleaned);
                         }
                       }}
                       placeholder="Escribe código, nombre o escanea con lector USB/Bluetooth..." 

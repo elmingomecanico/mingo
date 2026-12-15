@@ -22,6 +22,7 @@ import { DEFAULT_CONSECUTIVOS } from './catalogos/ConsecutivosManager';
 import { subscribeProductImages, resolveProductImage } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic } from '../utils/consecutivosService';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
+import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 
 // Catálogo maestro de sucursales con nombres amigables (sincronizado reactivamente con RTDB)
 export let SUCURSALES = DEFAULT_SUCURSALES;
@@ -168,6 +169,7 @@ export default function POS() {
   // ================= END TAB SYSTEM =================
 
   const [searchCode, setSearchCode] = useState('');
+  const searchInputRef = React.useRef(null);
   const [rawProducts, setRawProducts] = useState([]);
   const [productImagesMap, setProductImagesMap] = useState({});
   const [servicios, setServicios] = useState([]);
@@ -401,10 +403,13 @@ export default function POS() {
       if (data) {
         const servList = Object.keys(data).map(key => ({
           id: key,
+          codigo_visible: data[key].codigo_visible || key,
           type: 'servicio',
           name: data[key].nombre,
+          descripcion: data[key].descripcion || '',
           price: data[key].precio || 0,
-          cat: 'Servicio'
+          cat: 'Servicio',
+          requiere_mecanico: data[key].requiere_mecanico !== false
         }));
         setServicios(servList);
       } else {
@@ -509,12 +514,10 @@ export default function POS() {
   }, [sucursal, user?.id]);
 
   const allItems = [...products, ...servicios];
-  const searchTerms = searchCode.toLowerCase().split(' ').filter(t => t.trim() !== '');
-  const filteredProducts = allItems.filter(p => {
-    const compatText = (p.compatibilidad || []).join(' ');
-    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''} ${p.unidad_medida || ''} ${compatText}`.toLowerCase();
-    return searchTerms.every(term => textToSearch.includes(term));
-  });
+  const filteredProducts = allItems.filter(p => matchesProductSearch(p, searchCode));
+
+  const itemRequiresMechanic = (item) => item?.type === 'servicio' && item?.requiere_mecanico !== false;
+  const hasMechanicServiceInCart = cart.some(itemRequiresMechanic);
 
   // Opciones con búsqueda tokenizada inteligente para Clientes
   const clientOptions = [
@@ -936,6 +939,7 @@ export default function POS() {
       price: laborPrice,
       cost: 0,
       type: 'servicio',
+      requiere_mecanico: true,
       qty: 1,
       sucursal: productItem.sucursal || sucursal,
       discount: 0,
@@ -956,34 +960,20 @@ export default function POS() {
   };
 
   const handleBarcodeInput = (code) => {
-    if (!code || !code.trim()) return;
-    const cleanCode = code.trim().toLowerCase();
-    
-    // 1. Buscar coincidencia exacta por ID, código visible o código de barras
-    let match = allItems.find(p => 
-      p.id?.toLowerCase() === cleanCode || 
-      (p.codigo_visible && p.codigo_visible.toString().toLowerCase() === cleanCode) ||
-      (p.barcode && p.barcode.toString().toLowerCase() === cleanCode) ||
-      (p.codigo_barra && p.codigo_barra.toString().toLowerCase() === cleanCode)
-    );
+    const cleaned = sanitizeBarcode(code);
+    if (!cleaned) return;
 
-    // 2. Si no es exacto, buscar si hay una coincidencia parcial única
-    if (!match) {
-      const candidates = allItems.filter(p => {
-        const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''}`.toLowerCase();
-        return textToSearch.includes(cleanCode);
-      });
-      if (candidates.length === 1) {
-        match = candidates[0];
-      }
-    }
-
+    const match = findItemByBarcode(allItems, cleaned);
     if (match) {
       const existingInCart = cart.find(i => i.id === match.id);
       openProductModal(match, null, existingInCart);
       toast.success(`⚡ Escaneado: ${match.name}`, { icon: '📦' });
     } else {
-      toast.error(`No se encontró ningún producto con código: "${code.trim()}"`);
+      toast.error(`No se encontró ningún producto con código: "${cleaned}"`);
+      if (searchInputRef.current) {
+        searchInputRef.current.focus();
+        searchInputRef.current.select();
+      }
     }
   };
 
@@ -1260,8 +1250,8 @@ export default function POS() {
 
     if (cart.length === 0) return toast.error('El carrito está vacío');
     if (!selectedCliente) return toast.error('Seleccione un cliente');
-    if (cart.some(item => item.type === 'servicio') && !selectedMecanico) {
-      return toast.error('Debe asignar un mecánico para la mano de obra');
+    if (hasMechanicServiceInCart && !selectedMecanico) {
+      return toast.error('Debe asignar un mecánico para los servicios de taller');
     }
 
     // Si es crédito empleado
@@ -1296,8 +1286,8 @@ export default function POS() {
 
     if (cart.length === 0) return toast.error('El carrito está vacío');
     if (!selectedCliente) return toast.error('Seleccione un cliente');
-    if (cart.some(item => item.type === 'servicio') && !selectedMecanico) {
-      return toast.error('Debe asignar un mecánico para la mano de obra');
+    if (hasMechanicServiceInCart && !selectedMecanico) {
+      return toast.error('Debe asignar un mecánico para los servicios de taller');
     }
 
     // Si es crédito empleado
@@ -1370,6 +1360,9 @@ export default function POS() {
           .reduce((sum, item) => sum + (getItemGrossSubtotal(item) - getItemDiscount(item)), 0);
         const branchSubtotalServicios = branchItems
           .filter(i => i.type === 'servicio')
+          .reduce((sum, item) => sum + (getItemGrossSubtotal(item) - getItemDiscount(item)), 0);
+        const serviciosConMecanico = branchItems.filter(itemRequiresMechanic);
+        const branchSubtotalServiciosTaller = serviciosConMecanico
           .reduce((sum, item) => sum + (getItemGrossSubtotal(item) - getItemDiscount(item)), 0);
 
         // PASO 1: Descontar stock atómicamente verificando concurrencia y política de venta negativa ANTES de emitir factura
@@ -1446,14 +1439,15 @@ export default function POS() {
           pago_en_dolares: cashPaymentDetails ? Boolean(cashPaymentDetails.pagoEnDolares) : false,
           monto_recibido_usd: cashPaymentDetails ? cashPaymentDetails.montoRecibidoUsd : null,
           regimen_fiscal: 'Cuota Fija (Exento de IVA a consumidor final)',
-          id_mecanico: selectedMecanico ? selectedMecanico.value : null,
-          nombre_mecanico: selectedMecanico ? selectedMecanico.label : null,
+          id_mecanico: serviciosConMecanico.length > 0 && selectedMecanico ? selectedMecanico.value : null,
+          nombre_mecanico: serviciosConMecanico.length > 0 && selectedMecanico ? selectedMecanico.label : null,
           empleado_deudor: selectedEmpleadoDeudor ? selectedEmpleadoDeudor.value : null,
           subtotal_bruto: branchSubtotal,
           descuento_total: branchDescuento,
           total: branchTotal,
           total_productos: branchSubtotalProductos,
           total_servicios: branchSubtotalServicios,
+          total_servicios_taller: branchSubtotalServiciosTaller,
           regalia: (!descuentoEval.aplica && descuentoEval.regalia) ? descuentoEval.regalia : null,
           multisucursal_id: multiVentaId,
           multisucursal_total_operacion: total,
@@ -1484,6 +1478,7 @@ export default function POS() {
             return {
               id_producto: item.id,
               type: item.type || 'producto',
+              requiere_mecanico: item.type === 'servicio' ? item.requiere_mecanico !== false : false,
               name: item.name,
               codigo_visible: item.codigo_visible || item.sku || null,
               cantidad: item.qty,
@@ -1651,11 +1646,10 @@ export default function POS() {
           };
         }
 
-        // PASO 6: Si hay servicios en esta sucursal, incluir Orden de Trabajo en el paquete atómico
-        const serviciosEnEstaSuc = branchItems.filter(item => item.type === 'servicio');
-        if (serviciosEnEstaSuc.length > 0 && selectedMecanico) {
+        // PASO 6: Si hay servicios que requieren mecánico en esta sucursal, incluir Orden de Trabajo en el paquete atómico
+        if (serviciosConMecanico.length > 0 && selectedMecanico) {
           const otKey = push(ref(rtdb, 'ordenes_trabajo')).key;
-          const totalServicios = serviciosEnEstaSuc.reduce((sum, item) => sum + (getItemGrossSubtotal(item) - getItemDiscount(item)), 0);
+          const totalServicios = branchSubtotalServiciosTaller;
           const repuestosOT = isMulti
             ? cart.filter(item => item.type !== 'servicio').map(r => ({
                 id_producto: r.id,
@@ -1683,7 +1677,7 @@ export default function POS() {
             nombre_mecanico: selectedMecanico.label,
             sucursal: branchId,
             estado: 'Pendiente',
-            servicios: serviciosEnEstaSuc.map(s => ({
+            servicios: serviciosConMecanico.map(s => ({
               id_servicio: s.id,
               nombre: s.name,
               cantidad: s.qty,
@@ -2268,9 +2262,9 @@ export default function POS() {
                 </div>
               )}
 
-              {cart.some(item => item.type === 'servicio') && (
+              {hasMechanicServiceInCart && (
                 <div className="col-span-1 md:col-span-2">
-                  <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Mecánico Asignado a los Servicios</label>
+                  <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Mecánico Asignado a los Servicios de Taller</label>
                   <TokenizedSearchSelect
                     options={mecanicoOptions}
                     value={selectedMecanico?.value || selectedMecanico?.id}
@@ -2289,14 +2283,31 @@ export default function POS() {
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <input 
+                    ref={searchInputRef}
                     type="text" 
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={searchCode}
-                    onChange={(e) => setSearchCode(e.target.value)}
+                    onChange={(e) => setSearchCode(stripControlChars(e.target.value))}
                     onKeyDown={(e) => {
+                      const liveVal = e.currentTarget.value;
                       if (e.key === 'Enter') {
                         e.preventDefault();
-                        if (searchCode.trim()) {
-                          handleBarcodeInput(searchCode);
+                        const cleaned = sanitizeBarcode(liveVal);
+                        if (cleaned) {
+                          setSearchCode(cleaned);
+                          handleBarcodeInput(cleaned);
+                        }
+                      } else if (e.key === 'Tab') {
+                        const cleaned = sanitizeBarcode(liveVal);
+                        if (cleaned.length >= 4) {
+                          const exactMatch = findItemByBarcode(allItems, cleaned, { exactOnly: true });
+                          if (exactMatch) {
+                            e.preventDefault();
+                            setSearchCode(cleaned);
+                            handleBarcodeInput(cleaned);
+                          }
                         }
                       }
                     }}
@@ -2431,6 +2442,10 @@ export default function POS() {
                                   </span>
                                 )}
                               </div>
+                            ) : p.requiere_mecanico === false ? (
+                              <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full inline-block mt-0.5">
+                                ⚡ Servicio General • Sin Mecánico / Sin Comisión
+                              </span>
                             ) : (
                               <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full inline-block mt-0.5">
                                 Servicio de Taller • Mano de obra
@@ -2600,9 +2615,15 @@ export default function POS() {
                                     {item.codigo_visible || item.sku || (item.id && !item.id.startsWith('-') ? item.id : 'PROD')}
                                   </span>
                                   {item.type === 'servicio' && (
-                                    <span className="text-purple-700 font-bold text-[11px] bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
-                                      Servicio
-                                    </span>
+                                    item.requiere_mecanico === false ? (
+                                      <span className="text-sky-700 font-bold text-[11px] bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200">
+                                        ⚡ Servicio General (Sin Mecánico)
+                                      </span>
+                                    ) : (
+                                      <span className="text-purple-700 font-bold text-[11px] bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
+                                        Servicio
+                                      </span>
+                                    )
                                   )}
                                   {/* Badge de Sucursal de Despacho */}
                                   <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${

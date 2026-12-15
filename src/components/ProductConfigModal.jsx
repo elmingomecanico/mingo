@@ -88,6 +88,7 @@ export default function ProductConfigModal({
 
   const { product, isEditing, existingCartItemId } = config;
   const isService = product.type === 'servicio';
+  const isNoMechanicService = isService && product.requiere_mecanico === false;
   const isGranel = !isService && Boolean(product.venta_granel);
   const unidadBase = !isService ? (product.unidad_medida || (isGranel ? (product.unidad_granel || 'Litro') : '')) : '';
   const unidadGranel = product.unidad_granel || product.unidad_medida || 'Litro';
@@ -285,7 +286,11 @@ export default function ProductConfigModal({
                 {isEditing ? 'Modificar Artículo' : 'Agregar a la Factura'}
               </h3>
               <p className="text-xs text-blue-200">
-                {isService ? 'Configuración de mano de obra' : 'Detalles de producto e inventario'}
+                {isNoMechanicService
+                  ? 'Servicio general (sin mecánico ni comisión)'
+                  : isService
+                  ? 'Configuración de mano de obra'
+                  : 'Detalles de producto e inventario'}
               </p>
             </div>
           </div>
@@ -320,9 +325,15 @@ export default function ProductConfigModal({
                   {product.codigo_visible || product.id}
                 </span>
                 {isService ? (
-                  <span className="text-[11px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-lg">
-                    Servicio
-                  </span>
+                  isNoMechanicService ? (
+                    <span className="text-[11px] font-bold text-sky-700 bg-sky-100 px-2 py-0.5 rounded-lg">
+                      ⚡ Servicio (Sin Mecánico)
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-lg">
+                      Servicio
+                    </span>
+                  )
                 ) : (
                   <span className="text-[11px] font-bold text-gray-600 bg-gray-200/70 px-2 py-0.5 rounded-lg">
                     {product.cat || 'Repuesto'}

@@ -19,7 +19,7 @@ export default function Servicios() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
-    codigo_visible: '', nombre: '', descripcion: '', precio: ''
+    codigo_visible: '', nombre: '', descripcion: '', precio: '', requiere_mecanico: true
   });
 
   useEffect(() => {
@@ -57,7 +57,8 @@ export default function Servicios() {
         codigo_visible: item.codigo_visible || item.id,
         nombre: item.nombre || '', 
         descripcion: item.descripcion || '', 
-        precio: item.precio || ''
+        precio: item.precio || '',
+        requiere_mecanico: item.requiere_mecanico !== false
       });
     } else {
       setEditingId(null);
@@ -68,7 +69,8 @@ export default function Servicios() {
         codigo_visible: suggestedCode,
         nombre: '', 
         descripcion: '', 
-        precio: '' 
+        precio: '',
+        requiere_mecanico: true
       });
     }
     setIsModalOpen(true);
@@ -119,7 +121,8 @@ export default function Servicios() {
         codigo_visible: codigoFinal,
         nombre: formData.nombre.trim(),
         descripcion: formData.descripcion.trim(),
-        precio: Number(formData.precio) || 0
+        precio: Number(formData.precio) || 0,
+        requiere_mecanico: formData.requiere_mecanico !== false
       };
 
       await set(itemRef, payload);
@@ -219,7 +222,20 @@ export default function Servicios() {
                         </span>
                       </div>
                     </td>
-                    <td className="p-4 font-bold text-gray-800">{serv.nombre}</td>
+                    <td className="p-4">
+                      <p className="font-bold text-gray-800">{serv.nombre}</p>
+                      <div className="mt-1">
+                        {serv.requiere_mecanico !== false ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full">
+                            🔧 Requiere Mecánico (Comisión / OT)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 rounded-full">
+                            ⚡ Sin Mecánico (Sin Comisión)
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="p-4 text-gray-500 break-words max-w-[300px]">
                       {serv.descripcion || 'Sin descripción'}
                     </td>
@@ -298,6 +314,34 @@ export default function Servicios() {
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Precio Sugerido (C$) *</label>
                   <input required type="number" step="0.01" min="0" value={formData.precio} onChange={e => setFormData({...formData, precio: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-purple-500 text-sm font-bold" placeholder="0.00" />
+                </div>
+
+                <div className={`p-3.5 rounded-2xl border transition-all ${
+                  formData.requiere_mecanico !== false
+                    ? 'bg-purple-50/60 border-purple-200'
+                    : 'bg-sky-50/70 border-sky-200'
+                }`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1">
+                      <p className="text-xs font-black uppercase text-gray-800">
+                        Requiere Mecánico (Comisión y Orden de Taller)
+                      </p>
+                      <p className="text-[11px] text-gray-600 mt-1 leading-snug">
+                        {formData.requiere_mecanico !== false
+                          ? 'Activado: al facturar en Caja POS exigirá seleccionar mecánico, generará Orden de Trabajo y calculará comisión.'
+                          : 'Desactivado: no pedirá mecánico en factura, no creará Orden de Trabajo ni pagará comisión (ideal para recargas electrónicas u otros servicios generales).'}
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={formData.requiere_mecanico !== false}
+                        onChange={(e) => setFormData({ ...formData, requiere_mecanico: e.target.checked })}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
+                    </label>
+                  </div>
                 </div>
 
                 <div>

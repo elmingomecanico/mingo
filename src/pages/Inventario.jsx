@@ -30,6 +30,7 @@ import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../ut
 import { deleteProductCleanly } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
+import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 
 export const canSellNegative = (product, globalPoliticas) => {
   if (!product) return false;
@@ -367,11 +368,7 @@ export default function Inventario() {
     }
   };
 
-  const searchTerms = search.toLowerCase().split(' ').filter(t => t.trim() !== '');
-  const filtered = products.filter(p => {
-    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''} ${p.unidad_medida || ''}`.toLowerCase();
-    return searchTerms.every(term => textToSearch.includes(term));
-  });
+  const filtered = products.filter(p => matchesProductSearch(p, search));
 
   // Mapeo reactivo de custodia por producto y métricas globales para la sucursal seleccionada
   const { custodiaPorProducto, totalUnidadesCustodia, totalOrdenesCustodia } = React.useMemo(() => {
@@ -435,17 +432,14 @@ export default function Inventario() {
   }, [products, inventory, custodiaPorProducto]);
 
   const handleBarcodeInput = (code) => {
-    if (!code || !code.trim()) return;
-    const clean = code.trim().toLowerCase();
-    setSearch(code.trim());
-    const match = products.find(p => 
-      p.id?.toLowerCase() === clean || 
-      (p.codigo_visible && p.codigo_visible.toString().toLowerCase() === clean) ||
-      (p.barcode && p.barcode.toString().toLowerCase() === clean) ||
-      (p.codigo_barra && p.codigo_barra.toString().toLowerCase() === clean)
-    );
+    const cleaned = sanitizeBarcode(code);
+    if (!cleaned) return;
+    setSearch(cleaned);
+    const match = findItemByBarcode(products, cleaned);
     if (match) {
       toast.success(`Producto encontrado: ${match.name}`, { icon: '📦' });
+    } else {
+      toast.error(`No se encontró ningún producto con código: "${cleaned}"`);
     }
   };
 
@@ -1001,13 +995,17 @@ export default function Inventario() {
               <div className="relative flex-1">
                 <input 
                   type="text" 
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder="Buscar por código, nombre o categoría..."
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => setSearch(stripControlChars(e.target.value))}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      if (search.trim()) handleBarcodeInput(search);
+                      const cleaned = sanitizeBarcode(e.currentTarget.value);
+                      if (cleaned) handleBarcodeInput(cleaned);
                     }
                   }}
                   className="w-full pl-10 pr-10 py-2 border border-gray-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm"
