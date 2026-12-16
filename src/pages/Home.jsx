@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  ShoppingBag, TrendingUp, AlertTriangle, Wallet, CreditCard, Activity, ArrowRight, Building2
+  ShoppingBag, TrendingUp, AlertTriangle, Wallet, CreditCard, Activity, ArrowRight, Building2, Calendar
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ref, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
-
-const getDocBranch = (doc) => doc?.id_sucursal || doc?.sucursal || 'SUC-01';
+import {
+  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel
+} from '../utils/dateUtils';
 
 export default function Home() {
   const { user, sucursalActiva } = useAuth();
@@ -16,6 +16,10 @@ export default function Home() {
   const [filtroSucursal, setFiltroSucursal] = useState(
     () => sucursalActiva || user?.id_sucursal || 'Todas'
   );
+  const [filtroPeriodo, setFiltroPeriodo] = useState('hoy'); // 'hoy' | 'ayer' | 'fecha' | 'rango' | 'semana' | 'mes' | 'año' | 'todo'
+  const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
+  const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
+  const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
 
   const [ventasList, setVentasList] = useState([]);
   const [productosList, setProductosList] = useState([]);
@@ -114,7 +118,12 @@ export default function Home() {
     };
   }, []);
 
-  const todayKey = getLocalDateKey();
+  const dateFilterParams = useMemo(() => ({
+    periodo: filtroPeriodo,
+    fechaEspecifica,
+    fechaDesde,
+    fechaHasta
+  }), [filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta]);
 
   const ventasHoyStats = useMemo(() => {
     let count = 0;
@@ -124,7 +133,7 @@ export default function Home() {
 
     ventasList.forEach((venta) => {
       if (!venta || venta.estado === 'Anulada') return;
-      if (getLocalDateKey(venta.fecha) !== todayKey) return;
+      if (!matchesDateFilter(venta.fecha, dateFilterParams)) return;
       if (filtroSucursal !== 'Todas' && getDocBranch(venta) !== filtroSucursal) return;
 
       const breakdown = getSaleBreakdown(venta);
@@ -135,7 +144,7 @@ export default function Home() {
     });
 
     return { count, monto, repuestos, servicios };
-  }, [ventasList, todayKey, filtroSucursal]);
+  }, [ventasList, dateFilterParams, filtroSucursal]);
 
   const cxcStats = useMemo(() => {
     let count = 0;
@@ -207,7 +216,7 @@ export default function Home() {
 
       ventasList.forEach((v) => {
         if (!v || v.estado === 'Anulada') return;
-        if (getLocalDateKey(v.fecha) !== todayKey) return;
+        if (!matchesDateFilter(v.fecha, dateFilterParams)) return;
         if (getDocBranch(v) !== id) return;
         const b = getSaleBreakdown(v);
         ventasCount += 1;
@@ -240,7 +249,7 @@ export default function Home() {
         alertasCount
       };
     });
-  }, [sucursalesList, allInventory, ventasList, cxcList, productosList, todayKey]);
+  }, [sucursalesList, allInventory, ventasList, cxcList, productosList, dateFilterParams]);
 
   const getBranchShortBadge = (branchId) => {
     const found = sucursalesList.find((s) => s.id === branchId);
@@ -250,10 +259,11 @@ export default function Home() {
 
   const firstName = user?.nombre_completo?.split(' ')[0] || 'Usuario';
   const scopeLabel = formatSucursalLabel(filtroSucursal, sucursalesList);
+  const periodLabel = getPeriodLabel(dateFilterParams);
 
   const stats = [
     {
-      label: 'Ventas de Hoy',
+      label: `Ventas (${periodLabel})`,
       value: `C$ ${ventasHoyStats.monto.toFixed(2)}`,
       sub: `${ventasHoyStats.count} facturas emitidas`,
       extra: ventasHoyStats.monto > 0
@@ -302,20 +312,20 @@ export default function Home() {
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
 
-      {/* Header con Selector de Sucursal */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      {/* Header con Selector de Sucursal y Período */}
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-black text-gray-800 tracking-tight">Bienvenido de vuelta, {firstName} 👋</h1>
           <p className="text-gray-500 mt-2 text-base sm:text-lg">
             {filtroSucursal === 'Todas'
-              ? 'Resumen consolidado de todas las sucursales hoy.'
-              : <>Resumen de lo que está pasando en <strong className="text-blue-700">{scopeLabel}</strong> hoy.</>}
+              ? <>Resumen consolidado de todas las sucursales • <strong className="text-blue-700">{periodLabel}</strong>.</>
+              : <>Resumen de <strong className="text-blue-700">{scopeLabel}</strong> • <strong className="text-blue-700">{periodLabel}</strong>.</>}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 bg-white border border-gray-200 rounded-2xl p-2 shadow-xs">
-          <div className="flex items-center gap-2 pl-2 text-blue-600">
-            <Building2 size={18} />
+          <div className="flex items-center gap-1.5 pl-2 text-blue-600">
+            <Building2 size={17} />
             <span className="text-xs font-bold text-gray-500 uppercase tracking-wide hidden sm:inline">Sucursal:</span>
           </div>
           <select
@@ -331,6 +341,55 @@ export default function Home() {
               </option>
             ))}
           </select>
+
+          <div className="flex items-center gap-1.5 pl-1 text-emerald-600">
+            <Calendar size={16} />
+          </div>
+          <select
+            value={filtroPeriodo}
+            onChange={(e) => setFiltroPeriodo(e.target.value)}
+            aria-label="Filtrar dashboard por período"
+            className="bg-gray-50 border border-gray-200 text-gray-700 font-bold text-xs sm:text-sm rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="hoy">Hoy ({getLocalDateKey()})</option>
+            <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+            <option value="fecha">Fecha Específica</option>
+            <option value="rango">Rango Desde - Hasta</option>
+            <option value="semana">Últimos 7 días</option>
+            <option value="mes">Este Mes</option>
+            <option value="año">Este Año</option>
+            <option value="todo">Todo el Histórico</option>
+          </select>
+
+          {filtroPeriodo === 'fecha' && (
+            <input
+              type="date"
+              value={fechaEspecifica}
+              onChange={(e) => setFechaEspecifica(e.target.value)}
+              className="border border-gray-200 bg-gray-50 px-2.5 py-1.5 rounded-xl text-xs font-bold text-gray-700 outline-none"
+            />
+          )}
+
+          {filtroPeriodo === 'rango' && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={fechaDesde}
+                onChange={(e) => setFechaDesde(e.target.value)}
+                title="Fecha desde"
+                className="border border-gray-200 bg-gray-50 px-2.5 py-1.5 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              />
+              <span className="text-xs font-bold text-gray-400">a</span>
+              <input
+                type="date"
+                value={fechaHasta}
+                onChange={(e) => setFechaHasta(e.target.value)}
+                title="Fecha hasta"
+                className="border border-gray-200 bg-gray-50 px-2.5 py-1.5 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              />
+            </div>
+          )}
+
           {filtroSucursal !== 'Todas' && (
             <button
               type="button"
@@ -380,7 +439,7 @@ export default function Home() {
           <div className="flex items-center justify-between">
             <h2 className="text-base sm:text-lg font-black text-gray-800 flex items-center gap-2">
               <Building2 size={18} className="text-blue-600" />
-              Resumen de Hoy por Sucursal
+              Resumen por Sucursal ({periodLabel})
             </h2>
             <span className="text-xs text-gray-400 font-medium">Clic en una sede para filtrar</span>
           </div>

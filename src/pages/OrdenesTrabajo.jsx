@@ -1,20 +1,29 @@
 import React, { useState, useEffect } from 'react';
 import { ref, onValue, update, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Wrench, Clock, CheckCircle2, AlertCircle, User, FileText, DollarSign, Award, Sparkles, Trash2, Package } from 'lucide-react';
+import { Wrench, Clock, CheckCircle2, User, FileText, DollarSign, Award, Trash2, Package, Building2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
+import {
+  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel
+} from '../utils/dateUtils';
 
 export default function OrdenesTrabajo() {
   const { confirm } = useConfirm();
   const { user } = useAuth();
   const [ordenes, setOrdenes] = useState([]);
+  const [sucursalesList, setSucursalesList] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filtros
   const [estadoFilter, setEstadoFilter] = useState('Todas');
   const [mecanicoFilter, setMecanicoFilter] = useState('Todos');
+  const [filtroSucursal, setFiltroSucursal] = useState('Todas');
+  const [filtroPeriodo, setFiltroPeriodo] = useState('todo');
+  const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
+  const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
+  const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
 
   // Catálogo de usuarios mecánicos para filtrar (solo útil para Admins)
   const [mecanicosDb, setMecanicosDb] = useState([]);
@@ -53,9 +62,20 @@ export default function OrdenesTrabajo() {
       }
     });
 
+    const sucRef = ref(rtdb, 'configuracion/sucursales');
+    const unsubSuc = onValue(sucRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const val = snapshot.val();
+        setSucursalesList(Object.keys(val).map(key => ({ id: key, ...val[key] })));
+      } else {
+        setSucursalesList([]);
+      }
+    });
+
     return () => {
       unsub();
       unsubUsers();
+      unsubSuc();
     };
   }, []);
 
@@ -101,12 +121,27 @@ export default function OrdenesTrabajo() {
     }
   };
 
+  const dateFilterParams = {
+    periodo: filtroPeriodo,
+    fechaEspecifica,
+    fechaDesde,
+    fechaHasta
+  };
+
   // Filtrado final
   const ordenesFiltradas = ordenes.filter(ot => {
     const matchEstado = estadoFilter === 'Todas' || ot.estado === estadoFilter;
     const matchMecanico = mecanicoFilter === 'Todos' || ot.id_mecanico === mecanicoFilter;
-    return matchEstado && matchMecanico;
+    const matchSucursal = filtroSucursal === 'Todas' || getDocBranch(ot) === filtroSucursal;
+    const matchFecha = matchesDateFilter(ot.fecha_creacion, dateFilterParams);
+    return matchEstado && matchMecanico && matchSucursal && matchFecha;
   });
+
+  const getBranchBadge = (branchId) => {
+    const found = sucursalesList.find(s => s.id === branchId);
+    if (!found) return branchId;
+    return found.codigo_visible ? `[${found.codigo_visible}] ${found.short || found.nombre || ''}` : (found.nombre || branchId);
+  };
 
   // Métricas agregadas
   const kpiPendientes = ordenesFiltradas.filter(o => o.estado === 'Pendiente').length;
@@ -192,8 +227,22 @@ export default function OrdenesTrabajo() {
       </div>
 
       {/* Filtros */}
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row gap-4">
-        <div className="flex-1">
+      <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-wrap gap-3 items-end">
+        <div className="flex-1 min-w-[150px]">
+          <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Sucursal</label>
+          <select
+            value={filtroSucursal}
+            onChange={e => setFiltroSucursal(e.target.value)}
+            className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+          >
+            <option value="Todas">Todas las Sucursales</option>
+            {sucursalesList.map(s => (
+              <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex-1 min-w-[150px]">
           <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Estado</label>
           <select 
             value={estadoFilter} 
@@ -209,7 +258,7 @@ export default function OrdenesTrabajo() {
 
         {/* Solo administradores o super admins pueden ver trabajos de otros mecánicos */}
         {(user.rol === 'SuperAdmin' || user.permisos?.includes('VER_REPORTES')) && (
-          <div className="flex-1">
+          <div className="flex-1 min-w-[160px]">
             <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Mecánico</label>
             <select 
               value={mecanicoFilter} 
@@ -221,6 +270,59 @@ export default function OrdenesTrabajo() {
                 <option key={m.id} value={m.id}>{m.nombre_completo}</option>
               ))}
             </select>
+          </div>
+        )}
+
+        <div className="flex-1 min-w-[160px]">
+          <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Período</label>
+          <select
+            value={filtroPeriodo}
+            onChange={e => setFiltroPeriodo(e.target.value)}
+            className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+          >
+            <option value="todo">Todas las Fechas</option>
+            <option value="hoy">Hoy ({getLocalDateKey()})</option>
+            <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+            <option value="fecha">Fecha Específica</option>
+            <option value="rango">Rango Desde - Hasta</option>
+            <option value="semana">Últimos 7 días</option>
+            <option value="mes">Este Mes</option>
+            <option value="año">Este Año</option>
+          </select>
+        </div>
+
+        {filtroPeriodo === 'fecha' && (
+          <div>
+            <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Fecha</label>
+            <input
+              type="date"
+              value={fechaEspecifica}
+              onChange={e => setFechaEspecifica(e.target.value)}
+              className="border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+            />
+          </div>
+        )}
+
+        {filtroPeriodo === 'rango' && (
+          <div className="flex items-end gap-2">
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Desde</label>
+              <input
+                type="date"
+                value={fechaDesde}
+                onChange={e => setFechaDesde(e.target.value)}
+                className="border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Hasta</label>
+              <input
+                type="date"
+                value={fechaHasta}
+                onChange={e => setFechaHasta(e.target.value)}
+                className="border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+              />
+            </div>
           </div>
         )}
       </div>
@@ -244,10 +346,22 @@ export default function OrdenesTrabajo() {
 
             return (
               <div key={ot.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 flex flex-col transition-shadow hover:shadow-md">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="flex items-center gap-2">
-                    <FileText className="text-gray-400" size={18} />
-                    <span className="font-bold text-gray-800">{ot.numero_factura}</span>
+                <div className="flex justify-between items-start mb-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <FileText className="text-gray-400 shrink-0" size={18} />
+                      <span className="font-bold text-gray-800">{ot.numero_factura}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-100 px-2 py-0.5 rounded-full">
+                        <Building2 size={10} /> {getBranchBadge(getDocBranch(ot))}
+                      </span>
+                      {ot.fecha_creacion && (
+                        <span className="text-[10px] text-gray-400 font-medium">
+                          {new Date(ot.fecha_creacion).toLocaleDateString('es-NI')}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${getStatusColor(ot.estado)}`}>

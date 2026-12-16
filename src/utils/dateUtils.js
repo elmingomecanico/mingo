@@ -1,7 +1,9 @@
 /**
- * Utilidades compartidas de fecha local (evita el desfase UTC después de las 6:00 PM en Nicaragua)
- * y desglose preciso de facturas entre Repuestos, Servicios de Taller y Otros Servicios.
+ * Utilidades compartidas de fecha local (evita el desfase UTC después de las 6:00 PM en Nicaragua),
+ * filtrado por sucursal/período y desglose preciso de facturas entre Repuestos, Servicios de Taller y Otros Servicios.
  */
+
+export const getDocBranch = (doc) => doc?.id_sucursal || doc?.sucursal || 'SUC-01';
 
 export const getLocalDateKey = (dateInput = new Date()) => {
   if (!dateInput) return '';
@@ -11,6 +13,67 @@ export const getLocalDateKey = (dateInput = new Date()) => {
   const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-CA');
+};
+
+export const getOffsetDateKey = (daysOffset = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + Number(daysOffset || 0));
+  return getLocalDateKey(d);
+};
+
+export const matchesDateFilter = (
+  dateInput,
+  { periodo = 'todo', fechaEspecifica = '', fechaDesde = '', fechaHasta = '' } = {}
+) => {
+  if (!periodo || periodo === 'todo' || periodo === 'todas') return true;
+  const dk = getLocalDateKey(dateInput);
+  if (!dk) return false;
+
+  const today = getLocalDateKey();
+  if (periodo === 'hoy') return dk === today;
+  if (periodo === 'ayer') return dk === getOffsetDateKey(-1);
+  if (periodo === 'fecha') return !fechaEspecifica || dk === fechaEspecifica;
+  if (periodo === 'rango') {
+    if (fechaDesde && dk < fechaDesde) return false;
+    if (fechaHasta && dk > fechaHasta) return false;
+    return true;
+  }
+  if (periodo === 'semana') {
+    return dk >= getOffsetDateKey(-6) && dk <= today;
+  }
+  if (periodo === 'mes') return dk.slice(0, 7) === today.slice(0, 7);
+  if (periodo === 'año') return dk.slice(0, 4) === today.slice(0, 4);
+  return true;
+};
+
+export const getPeriodLabel = ({
+  periodo = 'todo',
+  fechaEspecifica = '',
+  fechaDesde = '',
+  fechaHasta = ''
+} = {}) => {
+  switch (periodo) {
+    case 'hoy':
+      return 'Hoy';
+    case 'ayer':
+      return 'Ayer';
+    case 'fecha':
+      return fechaEspecifica ? `Fecha: ${fechaEspecifica}` : 'Fecha específica';
+    case 'rango': {
+      if (fechaDesde && fechaHasta) return `Del ${fechaDesde} al ${fechaHasta}`;
+      if (fechaDesde) return `Desde ${fechaDesde}`;
+      if (fechaHasta) return `Hasta ${fechaHasta}`;
+      return 'Rango de fechas';
+    }
+    case 'semana':
+      return 'Últimos 7 días';
+    case 'mes':
+      return 'Este Mes';
+    case 'año':
+      return 'Este Año';
+    default:
+      return 'Todo el Histórico';
+  }
 };
 
 export const getSaleBreakdown = (venta) => {

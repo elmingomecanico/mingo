@@ -14,7 +14,7 @@ import Select from 'react-select';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BancosManager from '../components/contabilidad/BancosManager';
 import AsientoApertura from '../components/contabilidad/AsientoApertura';
-import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
 
 const CATEGORIAS_GASTOS_DEFAULT = [
   'Servicios Básicos (Luz, Agua, Internet)',
@@ -65,8 +65,10 @@ export default function Contabilidad() {
 
   // Filtros
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
-  const [filtroPeriodo, setFiltroPeriodo] = useState('mes'); // 'hoy' | 'fecha' | 'semana' | 'mes' | 'año' | 'todo'
+  const [filtroPeriodo, setFiltroPeriodo] = useState('mes'); // 'hoy' | 'ayer' | 'fecha' | 'rango' | 'semana' | 'mes' | 'año' | 'todo'
   const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
+  const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
+  const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
   const [filtroTipo, setFiltroTipo] = useState('Todos'); // 'Todos' | 'Ingreso' | 'Egreso'
   const [filtroMetodo, setFiltroMetodo] = useState('Todos');
   const [searchTerm, setSearchTerm] = useState('');
@@ -408,29 +410,14 @@ export default function Contabilidad() {
   const allTransactions = getConsolidatedTransactions();
 
   // Filtrado por fecha (local, sin desfase UTC)
-  const now = new Date();
   const matchesPeriod = (isoString) => {
     if (!isoString) return true;
-    const f = new Date(isoString);
-    if (isNaN(f.getTime())) return true;
-    if (filtroPeriodo === 'hoy') {
-      return getLocalDateKey(isoString) === getLocalDateKey(now);
-    }
-    if (filtroPeriodo === 'fecha') {
-      return getLocalDateKey(isoString) === fechaEspecifica;
-    }
-    if (filtroPeriodo === 'semana') {
-      const unaSemanaAtras = new Date();
-      unaSemanaAtras.setDate(now.getDate() - 7);
-      return f >= unaSemanaAtras;
-    }
-    if (filtroPeriodo === 'mes') {
-      return f.getMonth() === now.getMonth() && f.getFullYear() === now.getFullYear();
-    }
-    if (filtroPeriodo === 'año') {
-      return f.getFullYear() === now.getFullYear();
-    }
-    return true;
+    return matchesDateFilter(isoString, {
+      periodo: filtroPeriodo,
+      fechaEspecifica,
+      fechaDesde,
+      fechaHasta
+    });
   };
 
   const transactionsInScope = allTransactions.filter(item => {
@@ -871,7 +858,9 @@ export default function Contabilidad() {
             className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
           >
             <option value="hoy">Hoy ({getLocalDateKey()})</option>
+            <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
             <option value="fecha">Fecha Específica</option>
+            <option value="rango">Rango Desde - Hasta</option>
             <option value="semana">Últimos 7 días</option>
             <option value="mes">Este Mes</option>
             <option value="año">Este Año</option>
@@ -885,6 +874,24 @@ export default function Contabilidad() {
               onChange={e => setFechaEspecifica(e.target.value)}
               className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
             />
+          )}
+
+          {filtroPeriodo === 'rango' && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={fechaDesde}
+                onChange={e => setFechaDesde(e.target.value)}
+                className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              />
+              <span className="text-xs font-bold text-gray-400">a</span>
+              <input
+                type="date"
+                value={fechaHasta}
+                onChange={e => setFechaHasta(e.target.value)}
+                className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              />
+            </div>
           )}
         </div>
       </div>
@@ -1139,7 +1146,14 @@ export default function Contabilidad() {
       )}
 
       {/* ================= TAB 2: CUENTAS POR PAGAR (CxP) ================= */}
-      {activeTab === 'cxp' && (
+      {activeTab === 'cxp' && (() => {
+        const cxpTabList = cxpList.filter(item => {
+          if (filtroSucursal !== 'Todas' && getDocBranch(item) !== filtroSucursal) return false;
+          if (filtroPeriodo !== 'todo' && !matchesPeriod(item.fecha_emision)) return false;
+          return true;
+        });
+
+        return (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
             <div>
@@ -1148,7 +1162,7 @@ export default function Contabilidad() {
                 Gestión de Cuentas por Pagar a Proveedores
               </h2>
               <p className="text-xs text-gray-500">
-                Registra compras a crédito, facturas por pagar y abonos con impacto directo en caja.
+                Mostrando {cxpTabList.length} factura(s) • <strong className="text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</strong> • {getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta })}
               </p>
             </div>
             <button
@@ -1161,11 +1175,12 @@ export default function Contabilidad() {
 
           {/* TABLA DE CxP */}
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto custom-scrollbar">
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100 text-xs uppercase">
                   <tr>
                     <th className="p-3.5">Proveedor</th>
+                    <th className="p-3.5">Sucursal</th>
                     <th className="p-3.5">Factura #</th>
                     <th className="p-3.5">Emisión</th>
                     <th className="p-3.5">Vencimiento</th>
@@ -1176,23 +1191,30 @@ export default function Contabilidad() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {cxpList.length === 0 ? (
+                  {cxpTabList.length === 0 ? (
                     <tr>
-                      <td colSpan="8" className="p-8 text-center text-gray-400">
-                        No hay cuentas por pagar registradas.
+                      <td colSpan="9" className="p-8 text-center text-gray-400">
+                        No hay cuentas por pagar registradas para esta sucursal y período.
                       </td>
                     </tr>
                   ) : (
-                    cxpList.map(item => {
+                    cxpTabList.map(item => {
                       const nombreProv = proveedoresMap[item.id_proveedor] || 'Proveedor Desconocido';
                       const isPendiente = item.estado === 'Pendiente';
                       const fechaVenc = item.fecha_vencimiento ? new Date(item.fecha_vencimiento) : null;
                       const isVencida = isPendiente && fechaVenc && fechaVenc < new Date();
+                      const branchObj = sucursalesList.find(s => s.id === getDocBranch(item));
+                      const branchTag = branchObj ? `[${branchObj.codigo_visible || branchObj.id}] ${branchObj.short || branchObj.nombre || ''}` : getDocBranch(item);
 
                       return (
                         <tr key={item.id} className="hover:bg-gray-50 transition-colors">
                           <td className="p-3.5 font-bold text-gray-800">
                             {nombreProv}
+                          </td>
+                          <td className="p-3.5">
+                            <span className="bg-gray-100 text-gray-700 font-semibold px-2 py-0.5 rounded text-xs">
+                              {branchTag}
+                            </span>
                           </td>
                           <td className="p-3.5 font-mono text-xs text-blue-600 font-bold">
                             {item.numero_factura}
@@ -1244,7 +1266,8 @@ export default function Contabilidad() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ================= TAB 3: ESTADO DE RESULTADOS ================= */}
       {activeTab === 'resultados' && (() => {
@@ -1288,7 +1311,7 @@ export default function Contabilidad() {
                   Estado de Resultados y Rendimiento Operativo
                 </h2>
                 <p className="text-xs text-gray-500 mt-1">
-                  Período: <span className="font-bold text-gray-700 capitalize">{filtroPeriodo === 'fecha' ? fechaEspecifica : filtroPeriodo}</span> • Sucursal: <span className="font-bold text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</span>
+                  Período: <span className="font-bold text-gray-700">{getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta })}</span> • Sucursal: <span className="font-bold text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</span>
                 </p>
               </div>
               {filtroSucursal !== 'Todas' && (

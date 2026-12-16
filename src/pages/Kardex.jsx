@@ -4,6 +4,7 @@ import { rtdb } from '../firebase';
 import { 
   Activity, ArrowDownRight, ArrowUpRight, Search, ArrowRightLeft
 } from 'lucide-react';
+import { getLocalDateKey, getOffsetDateKey, matchesDateFilter, getPeriodLabel } from '../utils/dateUtils';
 
 export default function Kardex() {
   const [movimientos, setMovimientos] = useState([]);
@@ -13,6 +14,10 @@ export default function Kardex() {
   const [search, setSearch] = useState('');
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
   const [filtroTipo, setFiltroTipo] = useState('Todos');
+  const [filtroPeriodo, setFiltroPeriodo] = useState('todo');
+  const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
+  const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
+  const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
 
   useEffect(() => {
     // 0. Cargar sucursales para nombres y códigos visibles
@@ -202,10 +207,20 @@ export default function Kardex() {
   const getCodigoVisible = (mov) =>
     productos[mov.id_producto]?.codigo_visible || mov.codigo_visible || mov.id_producto || 'N/A';
 
+  const dateFilterParams = {
+    periodo: filtroPeriodo,
+    fechaEspecifica,
+    fechaDesde,
+    fechaHasta
+  };
+
   // Filtros interactivos
   const filtered = movimientos.filter(m => {
     // Filtro por sucursal
     if (filtroSucursal !== 'Todas' && m.id_sucursal !== filtroSucursal) return false;
+
+    // Filtro por fecha / período
+    if (!matchesDateFilter(m.fecha, dateFilterParams)) return false;
 
     // Filtro por tipo
     if (filtroTipo === 'Entradas' && !m.isEntrada) return false;
@@ -238,9 +253,10 @@ export default function Kardex() {
     .reduce((acc, m) => acc + (Number(m.cantidad) || 0), 0);
 
   const selectedSuc = filtroSucursal !== 'Todas' ? sucursalesMap[filtroSucursal] : null;
-  const scopeLabel = filtroSucursal === 'Todas'
+  const branchScopeLabel = filtroSucursal === 'Todas'
     ? 'Todas las sucursales'
     : `[${selectedSuc?.codigo_visible || filtroSucursal}] ${selectedSuc?.short || selectedSuc?.nombre || filtroSucursal}`;
+  const scopeLabel = `${branchScopeLabel} • ${getPeriodLabel(dateFilterParams)}`;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto pb-12">
@@ -327,7 +343,7 @@ export default function Kardex() {
             )}
           </div>
 
-          <div className="flex items-center gap-3 w-full md:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto justify-end">
             <select
               value={filtroSucursal}
               onChange={(e) => setFiltroSucursal(e.target.value)}
@@ -355,6 +371,48 @@ export default function Kardex() {
               <option value="Traspasos">Solo Traspasos entre Sucursales</option>
               <option value="Ajustes">Solo Ajustes de Inventario</option>
             </select>
+
+            <select
+              value={filtroPeriodo}
+              onChange={(e) => setFiltroPeriodo(e.target.value)}
+              className="border border-gray-200 p-2 rounded-xl text-xs font-bold text-gray-700 bg-white outline-none focus:ring-2 focus:ring-purple-400"
+            >
+              <option value="todo">Todas las Fechas</option>
+              <option value="hoy">Hoy ({getLocalDateKey()})</option>
+              <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+              <option value="fecha">Fecha Específica</option>
+              <option value="rango">Rango Desde - Hasta</option>
+              <option value="semana">Últimos 7 días</option>
+              <option value="mes">Este Mes</option>
+              <option value="año">Este Año</option>
+            </select>
+
+            {filtroPeriodo === 'fecha' && (
+              <input
+                type="date"
+                value={fechaEspecifica}
+                onChange={(e) => setFechaEspecifica(e.target.value)}
+                className="border border-gray-200 p-2 rounded-xl text-xs font-bold text-gray-700 bg-white outline-none"
+              />
+            )}
+
+            {filtroPeriodo === 'rango' && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={fechaDesde}
+                  onChange={(e) => setFechaDesde(e.target.value)}
+                  className="border border-gray-200 p-2 rounded-xl text-xs font-bold text-gray-700 bg-white outline-none"
+                />
+                <span className="text-xs font-bold text-gray-400">a</span>
+                <input
+                  type="date"
+                  value={fechaHasta}
+                  onChange={(e) => setFechaHasta(e.target.value)}
+                  className="border border-gray-200 p-2 rounded-xl text-xs font-bold text-gray-700 bg-white outline-none"
+                />
+              </div>
+            )}
           </div>
         </div>
 

@@ -5,6 +5,9 @@ import {
   Store, Calendar, User, Search, Filter, Clock, MapPin, 
   Building2, ShieldCheck, ArrowRightLeft, Sparkles, CheckCircle2 
 } from 'lucide-react';
+import {
+  getLocalDateKey, getOffsetDateKey, matchesDateFilter, getPeriodLabel, formatSucursalLabel
+} from '../../utils/dateUtils';
 
 export default function BitacoraAccesosSucursales() {
   const [accesos, setAccesos] = useState([]);
@@ -12,8 +15,11 @@ export default function BitacoraAccesosSucursales() {
   const [loading, setLoading] = useState(true);
 
   // Filtros
-  const hoyStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const hoyStr = getLocalDateKey();
+  const [filtroPeriodo, setFiltroPeriodo] = useState('hoy'); // 'hoy' | 'ayer' | 'fecha' | 'rango' | 'semana' | 'mes' | 'todo'
   const [filtroFecha, setFiltroFecha] = useState(hoyStr);
+  const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
+  const [fechaHasta, setFechaHasta] = useState(hoyStr);
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
   const [filtroUsuario, setFiltroUsuario] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('Todos');
@@ -59,10 +65,17 @@ export default function BitacoraAccesosSucursales() {
     return map;
   }, [sucursales]);
 
+  const dateFilterParams = {
+    periodo: filtroPeriodo,
+    fechaEspecifica: filtroFecha,
+    fechaDesde,
+    fechaHasta
+  };
+
   // Filtrado reactivo
   const accesosFiltrados = useMemo(() => {
     return accesos.filter(item => {
-      if (filtroFecha && item.fecha !== filtroFecha) {
+      if (!matchesDateFilter(item.timestamp || item.fecha, dateFilterParams)) {
         return false;
       }
       if (filtroSucursal !== 'Todas' && item.id_sucursal !== filtroSucursal) {
@@ -80,60 +93,60 @@ export default function BitacoraAccesosSucursales() {
       }
       return true;
     });
-  }, [accesos, filtroFecha, filtroSucursal, filtroTipo, filtroUsuario]);
+  }, [accesos, filtroPeriodo, filtroFecha, fechaDesde, fechaHasta, filtroSucursal, filtroTipo, filtroUsuario]);
 
-  // Resumen del día de hoy
-  const estadisticasHoy = useMemo(() => {
-    const deHoy = accesos.filter(a => a.fecha === hoyStr);
-    const usuariosUnicos = new Set(deHoy.map(a => a.id_usuario || a.usuario));
-    
-    // Conteo por sucursal
+  // Resumen dinámico según sucursal y período filtrados
+  const estadisticasScope = useMemo(() => {
+    const usuariosUnicos = new Set(accesosFiltrados.map(a => a.id_usuario || a.usuario));
+
     const porSede = {};
-    deHoy.forEach(a => {
+    accesosFiltrados.forEach(a => {
       const sId = a.id_sucursal || 'Sin Sede';
       porSede[sId] = (porSede[sId] || 0) + 1;
     });
 
     return {
-      totalHoy: deHoy.length,
-      colaboradoresHoy: usuariosUnicos.size,
+      totalFiltrado: accesosFiltrados.length,
+      colaboradoresUnicos: usuariosUnicos.size,
       porSede
     };
-  }, [accesos, hoyStr]);
+  }, [accesosFiltrados]);
+
+  const activeScopeText = `${formatSucursalLabel(filtroSucursal, sucursales)} • ${getPeriodLabel(dateFilterParams)}`;
 
   return (
     <div className="space-y-6">
-      {/* TARJETAS DE CONTROL DIARIO */}
+      {/* TARJETAS DE CONTROL */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-gradient-to-br from-blue-600 to-blue-800 text-white p-5 rounded-2xl shadow-sm border border-blue-500/20">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-blue-200 uppercase tracking-wider">Colaboradores Hoy</span>
+            <span className="text-xs font-bold text-blue-200 uppercase tracking-wider">Colaboradores Activos</span>
             <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center">
               <User size={18} />
             </div>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black">{estadisticasHoy.colaboradoresHoy}</span>
-            <span className="text-xs text-blue-200 font-medium">en operaciones hoy</span>
+            <span className="text-3xl font-black">{estadisticasScope.colaboradoresUnicos}</span>
+            <span className="text-xs text-blue-200 font-medium">en el alcance</span>
           </div>
-          <p className="text-[11px] text-blue-200/80 mt-1">
-            Personal que ha seleccionado sede de trabajo hoy ({hoyStr}).
+          <p className="text-[11px] text-blue-200/80 mt-1 truncate" title={activeScopeText}>
+            {activeScopeText}
           </p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Total de Accesos Hoy</span>
+            <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Accesos en Período</span>
             <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <CheckCircle2 size={18} />
             </div>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-gray-800">{estadisticasHoy.totalHoy}</span>
+            <span className="text-3xl font-black text-gray-800">{estadisticasScope.totalFiltrado}</span>
             <span className="text-xs text-emerald-600 font-bold">registros</span>
           </div>
           <p className="text-[11px] text-gray-400 mt-1">
-            Inicios de sesión y cambios de sede registrados.
+            Inicios de sesión y cambios de sede filtrados.
           </p>
         </div>
 
@@ -161,43 +174,74 @@ export default function BitacoraAccesosSucursales() {
             <Filter size={16} className="text-blue-600" />
             Filtros de Auditoría
           </h3>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setFiltroFecha(hoyStr)}
-              className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                filtroFecha === hoyStr 
-                  ? 'bg-blue-600 text-white' 
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              Hoy
-            </button>
-            <button
-              type="button"
-              onClick={() => setFiltroFecha('')}
-              className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                filtroFecha === '' 
-                  ? 'bg-blue-600 text-white' 
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              Ver Todas las Fechas
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'hoy', label: 'Hoy' },
+              { id: 'ayer', label: 'Ayer' },
+              { id: 'semana', label: '7 días' },
+              { id: 'mes', label: 'Este Mes' },
+              { id: 'todo', label: 'Todo' }
+            ].map(p => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setFiltroPeriodo(p.id)}
+                className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                  filtroPeriodo === p.id
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
-            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Fecha</label>
-            <div className="relative">
+            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Período / Fecha</label>
+            <select
+              value={filtroPeriodo}
+              onChange={(e) => setFiltroPeriodo(e.target.value)}
+              className="w-full border border-gray-200 p-2 rounded-xl text-xs sm:text-sm font-semibold outline-none focus:border-blue-500 bg-gray-50 cursor-pointer"
+            >
+              <option value="hoy">Hoy ({hoyStr})</option>
+              <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+              <option value="fecha">Fecha Específica</option>
+              <option value="rango">Rango Desde - Hasta</option>
+              <option value="semana">Últimos 7 días</option>
+              <option value="mes">Este Mes</option>
+              <option value="año">Este Año</option>
+              <option value="todo">Ver Todas las Fechas</option>
+            </select>
+
+            {filtroPeriodo === 'fecha' && (
               <input
                 type="date"
                 value={filtroFecha}
                 onChange={(e) => setFiltroFecha(e.target.value)}
-                className="w-full border border-gray-200 p-2 rounded-xl text-xs sm:text-sm font-semibold outline-none focus:border-blue-500 bg-gray-50"
+                className="mt-2 w-full border border-gray-200 p-2 rounded-xl text-xs sm:text-sm font-semibold outline-none focus:border-blue-500 bg-gray-50"
               />
-            </div>
+            )}
+
+            {filtroPeriodo === 'rango' && (
+              <div className="mt-2 flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={fechaDesde}
+                  onChange={(e) => setFechaDesde(e.target.value)}
+                  className="w-full border border-gray-200 p-1.5 rounded-xl text-xs font-semibold outline-none focus:border-blue-500 bg-gray-50"
+                />
+                <span className="text-xs font-bold text-gray-400">a</span>
+                <input
+                  type="date"
+                  value={fechaHasta}
+                  onChange={(e) => setFechaHasta(e.target.value)}
+                  className="w-full border border-gray-200 p-1.5 rounded-xl text-xs font-semibold outline-none focus:border-blue-500 bg-gray-50"
+                />
+              </div>
+            )}
           </div>
 
           <div>

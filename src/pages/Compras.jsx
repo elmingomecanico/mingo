@@ -19,12 +19,25 @@ import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../ut
 import { reverseAndDeletePurchase } from '../utils/integrityService';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
+import {
+  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel
+} from '../utils/dateUtils';
 
 export default function Compras() {
   const [activeTab, setActiveTab] = useState('nueva'); // 'nueva' | 'historial' | 'sugerencias'
   
   const [compras, setCompras] = useState([]);
   const [sugerencias, setSugerencias] = useState([]);
+  const [sucursalesList, setSucursalesList] = useState([]);
+
+  // Filtros de Historial de Compras
+  const [histSearch, setHistSearch] = useState('');
+  const [histSucursal, setHistSucursal] = useState('Todas');
+  const [histMetodo, setHistMetodo] = useState('Todos');
+  const [histPeriodo, setHistPeriodo] = useState('todo');
+  const [histFechaEspecifica, setHistFechaEspecifica] = useState(() => getLocalDateKey());
+  const [histFechaDesde, setHistFechaDesde] = useState(() => getOffsetDateKey(-6));
+  const [histFechaHasta, setHistFechaHasta] = useState(() => getLocalDateKey());
   
   const [proveedores, setProveedores] = useState([]);
   const [rawProductos, setRawProductos] = useState([]);
@@ -162,6 +175,16 @@ export default function Compras() {
     const ubiRef = ref(rtdb, 'catalogos/ubicaciones');
     const uniRef = ref(rtdb, 'catalogos/unidades_medida');
     const pendientesRef = ref(rtdb, 'pendientes_entrega');
+    const sucRef = ref(rtdb, 'configuracion/sucursales');
+
+    const unsubSuc = onValue(sucRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const val = snapshot.val();
+        setSucursalesList(Object.keys(val).map(key => ({ id: key, ...val[key] })).filter(s => s.estado !== 'Inactiva'));
+      } else {
+        setSucursalesList([]);
+      }
+    });
 
     const unsubPendientes = onValue(pendientesRef, (snapshot) => {
       if (snapshot.exists()) {
@@ -228,7 +251,7 @@ export default function Compras() {
 
     return () => { 
       clearTimeout(safetyTimer);
-      unsubProv(); unsubProd(); unsubImages(); unsubInv(); unsubComp(); unsubCat(); unsubUbi(); unsubUni(); unsubPendientes(); 
+      unsubProv(); unsubProd(); unsubImages(); unsubInv(); unsubComp(); unsubCat(); unsubUbi(); unsubUni(); unsubPendientes(); unsubSuc();
     };
   }, [sucursal]);
 
@@ -825,8 +848,16 @@ export default function Compras() {
             onChange={(e) => setSucursal(e.target.value)}
             className="border-gray-200 bg-gray-50 border p-2 rounded-xl font-bold text-xs text-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
           >
-            <option value="SUC-01">Sucursal Principal (SUC-01)</option>
-            <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+            {sucursalesList.length > 0 ? (
+              sucursalesList.map(s => (
+                <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+              ))
+            ) : (
+              <>
+                <option value="SUC-01">Sucursal Principal (SUC-01)</option>
+                <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+              </>
+            )}
           </select>
 
           <div className="flex bg-gray-100 p-1 rounded-xl">
@@ -1614,66 +1645,203 @@ export default function Compras() {
       )}
 
       {/* ================= TAB: HISTORIAL DE COMPRAS ================= */}
-      {activeTab === 'historial' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm whitespace-nowrap">
-              <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100 text-xs uppercase">
-                <tr>
-                  <th className="p-4">Fecha Factura</th>
-                  <th className="p-4">Proveedor</th>
-                  <th className="p-4">No. Factura</th>
-                  <th className="p-4 text-center">Condición</th>
-                  <th className="p-4 text-center">Unidades</th>
-                  <th className="p-4 text-right">Total Factura</th>
-                  <th className="p-4 text-center">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {loading ? (
-                  <tr><td colSpan="7" className="p-8 text-center text-gray-400 font-medium">Cargando compras...</td></tr>
-                ) : compras.length === 0 ? (
-                  <tr><td colSpan="7" className="p-8 text-center text-gray-400 font-medium">No hay compras registradas aún.</td></tr>
-                ) : (
-                  compras.map(comp => (
-                    <tr key={comp.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="p-4 text-gray-600 text-xs font-mono">
-                        {comp.fecha ? new Date(comp.fecha).toLocaleDateString('es-NI') : '-'}
-                      </td>
-                      <td className="p-4 font-bold text-gray-800">
-                        {comp.nombre_proveedor}
-                      </td>
-                      <td className="p-4 font-mono text-xs font-bold text-blue-600">
-                        {comp.numero_factura}
-                      </td>
-                      <td className="p-4 text-center">
-                        <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${comp.metodo_pago === 'Crédito' ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'}`}>
-                          {comp.metodo_pago}
-                        </span>
-                      </td>
-                      <td className="p-4 text-center text-xs text-gray-600 font-bold">
-                        {comp.total_unidades || (comp.items || []).reduce((s, i) => s + (i.total_unidades || i.cantidad || 0), 0)} unid.
-                      </td>
-                      <td className="p-4 text-right font-black text-gray-900 text-sm">
-                        C$ {Number(comp.total || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td className="p-4 text-center">
-                        <button
-                          onClick={() => handleDeleteCompra(comp)}
-                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Anular / Eliminar compra de prueba"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+      {activeTab === 'historial' && (() => {
+        const histDateParams = {
+          periodo: histPeriodo,
+          fechaEspecifica: histFechaEspecifica,
+          fechaDesde: histFechaDesde,
+          fechaHasta: histFechaHasta
+        };
+
+        const filteredCompras = compras.filter(comp => {
+          if (histSucursal !== 'Todas' && getDocBranch(comp) !== histSucursal) return false;
+          if (histMetodo !== 'Todos' && comp.metodo_pago !== histMetodo) return false;
+          if (!matchesDateFilter(comp.fecha, histDateParams)) return false;
+
+          if (histSearch.trim()) {
+            const q = histSearch.toLowerCase();
+            const txt = `${comp.nombre_proveedor || ''} ${comp.numero_factura || ''} ${comp.metodo_pago || ''}`.toLowerCase();
+            if (!txt.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const totalFacturasHist = filteredCompras.length;
+        const totalUnidadesHist = filteredCompras.reduce((s, c) => s + Number(c.total_unidades || (c.items || []).reduce((a, i) => a + (i.total_unidades || i.cantidad || 0), 0)), 0);
+        const totalMontoHist = filteredCompras.reduce((s, c) => s + Number(c.total || 0), 0);
+
+        const getHistBranchBadge = (branchId) => {
+          const found = sucursalesList.find(s => s.id === branchId);
+          if (!found) return branchId;
+          return found.codigo_visible ? `[${found.codigo_visible}] ${found.short || found.nombre || ''}` : (found.nombre || branchId);
+        };
+
+        return (
+          <div className="space-y-4">
+            {/* Barra de Filtros Historial Compras */}
+            <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+              <div className="relative flex-1 min-w-[220px] max-w-md">
+                <input
+                  type="text"
+                  placeholder="Buscar por proveedor o No. factura..."
+                  value={histSearch}
+                  onChange={e => setHistSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 bg-gray-50 focus:bg-white"
+                />
+                <Search size={15} className="absolute left-3 top-2.5 text-gray-400" />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 justify-end">
+                <select
+                  value={histSucursal}
+                  onChange={e => setHistSucursal(e.target.value)}
+                  className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-400"
+                >
+                  <option value="Todas">Todas las Sucursales</option>
+                  {sucursalesList.map(s => (
+                    <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                  ))}
+                </select>
+
+                <select
+                  value={histMetodo}
+                  onChange={e => setHistMetodo(e.target.value)}
+                  className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-400"
+                >
+                  <option value="Todos">Contado y Crédito</option>
+                  <option value="Contado">Solo Contado</option>
+                  <option value="Crédito">Solo Crédito</option>
+                </select>
+
+                <select
+                  value={histPeriodo}
+                  onChange={e => setHistPeriodo(e.target.value)}
+                  className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-400"
+                >
+                  <option value="todo">Todas las Fechas</option>
+                  <option value="hoy">Hoy ({getLocalDateKey()})</option>
+                  <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+                  <option value="fecha">Fecha Específica</option>
+                  <option value="rango">Rango Desde - Hasta</option>
+                  <option value="semana">Últimos 7 días</option>
+                  <option value="mes">Este Mes</option>
+                  <option value="año">Este Año</option>
+                </select>
+
+                {histPeriodo === 'fecha' && (
+                  <input
+                    type="date"
+                    value={histFechaEspecifica}
+                    onChange={e => setHistFechaEspecifica(e.target.value)}
+                    className="border border-gray-200 bg-gray-50 px-2.5 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                  />
                 )}
-              </tbody>
-            </table>
+
+                {histPeriodo === 'rango' && (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={histFechaDesde}
+                      onChange={e => setHistFechaDesde(e.target.value)}
+                      className="border border-gray-200 bg-gray-50 px-2.5 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                    />
+                    <span className="text-xs font-bold text-gray-400">a</span>
+                    <input
+                      type="date"
+                      value={histFechaHasta}
+                      onChange={e => setHistFechaHasta(e.target.value)}
+                      className="border border-gray-200 bg-gray-50 px-2.5 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Resumen del filtro */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="bg-white px-4 py-3 rounded-xl border border-gray-100 shadow-xs flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-500 uppercase">Facturas</span>
+                <span className="text-lg font-black text-gray-800">{totalFacturasHist}</span>
+              </div>
+              <div className="bg-white px-4 py-3 rounded-xl border border-gray-100 shadow-xs flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-500 uppercase">Unidades Ingresadas</span>
+                <span className="text-lg font-black text-blue-700">{totalUnidadesHist} unid.</span>
+              </div>
+              <div className="bg-white px-4 py-3 rounded-xl border border-gray-100 shadow-xs flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-500 uppercase">Total Comprado</span>
+                <span className="text-lg font-black text-emerald-700">
+                  C$ {totalMontoHist.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+              <div className="overflow-x-auto custom-scrollbar">
+                <table className="w-full text-left text-sm whitespace-nowrap">
+                  <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100 text-xs uppercase">
+                    <tr>
+                      <th className="p-4">Fecha Factura</th>
+                      <th className="p-4">Proveedor</th>
+                      <th className="p-4">Sucursal</th>
+                      <th className="p-4">No. Factura</th>
+                      <th className="p-4 text-center">Condición</th>
+                      <th className="p-4 text-center">Unidades</th>
+                      <th className="p-4 text-right">Total Factura</th>
+                      <th className="p-4 text-center">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {loading ? (
+                      <tr><td colSpan="8" className="p-8 text-center text-gray-400 font-medium">Cargando compras...</td></tr>
+                    ) : filteredCompras.length === 0 ? (
+                      <tr><td colSpan="8" className="p-8 text-center text-gray-400 font-medium">No hay compras que coincidan con los filtros seleccionados.</td></tr>
+                    ) : (
+                      filteredCompras.map(comp => (
+                        <tr key={comp.id} className="hover:bg-gray-50 transition-colors">
+                          <td className="p-4 text-gray-600 text-xs font-mono">
+                            {comp.fecha ? new Date(comp.fecha).toLocaleDateString('es-NI') : '-'}
+                          </td>
+                          <td className="p-4 font-bold text-gray-800">
+                            {comp.nombre_proveedor}
+                          </td>
+                          <td className="p-4">
+                            <span className="bg-gray-100 text-gray-700 font-semibold px-2 py-0.5 rounded text-xs">
+                              {getHistBranchBadge(getDocBranch(comp))}
+                            </span>
+                          </td>
+                          <td className="p-4 font-mono text-xs font-bold text-blue-600">
+                            {comp.numero_factura}
+                          </td>
+                          <td className="p-4 text-center">
+                            <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${comp.metodo_pago === 'Crédito' ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'}`}>
+                              {comp.metodo_pago}
+                            </span>
+                          </td>
+                          <td className="p-4 text-center text-xs text-gray-600 font-bold">
+                            {comp.total_unidades || (comp.items || []).reduce((s, i) => s + (i.total_unidades || i.cantidad || 0), 0)} unid.
+                          </td>
+                          <td className="p-4 text-right font-black text-gray-900 text-sm">
+                            C$ {Number(comp.total || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="p-4 text-center">
+                            <button
+                              onClick={() => handleDeleteCompra(comp)}
+                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              title="Anular / Eliminar compra de prueba"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ================= TAB: SUGERENCIAS DE COMPRA ================= */}
       {activeTab === 'sugerencias' && (

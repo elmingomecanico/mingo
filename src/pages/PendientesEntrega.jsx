@@ -10,6 +10,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { registrarPendienteEntrega, procesarDespachoEntrega } from '../utils/entregasService';
 import DeliveryOrderPrinter from '../components/inventario/DeliveryOrderPrinter';
+import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter } from '../utils/dateUtils';
 
 export default function PendientesEntrega() {
   const { user } = useAuth();
@@ -18,6 +19,10 @@ export default function PendientesEntrega() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos'); // 'Todos' | 'Pendiente' | 'Parcial' | 'Entregado'
   const [branchFilter, setBranchFilter] = useState('Todas');
+  const [filtroPeriodo, setFiltroPeriodo] = useState('todo');
+  const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
+  const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
+  const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
   const [expandedRecordId, setExpandedRecordId] = useState(null);
 
   // Catálogos auxiliares para registro manual
@@ -108,9 +113,17 @@ export default function PendientesEntrega() {
 
   // Filtrado de registros
   const filteredRegistros = useMemo(() => {
+    const dateFilterParams = {
+      periodo: filtroPeriodo,
+      fechaEspecifica,
+      fechaDesde,
+      fechaHasta
+    };
+
     return registros.filter(r => {
       if (statusFilter !== 'Todos' && r.estado !== statusFilter) return false;
-      if (branchFilter !== 'Todas' && r.sucursal !== branchFilter) return false;
+      if (branchFilter !== 'Todas' && getDocBranch(r) !== branchFilter) return false;
+      if (!matchesDateFilter(r.fecha_creacion, dateFilterParams)) return false;
 
       if (search.trim()) {
         const term = search.toLowerCase().trim();
@@ -128,16 +141,16 @@ export default function PendientesEntrega() {
       }
       return true;
     });
-  }, [registros, statusFilter, branchFilter, search]);
+  }, [registros, statusFilter, branchFilter, filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta, search]);
 
-  // Métricas rápidas
+  // Métricas rápidas calculadas sobre los registros filtrados
   const metrics = useMemo(() => {
     let pendientesTotal = 0;
     let parcialesTotal = 0;
     let completadosTotal = 0;
     let piezasPendientesTotal = 0;
 
-    registros.forEach(r => {
+    filteredRegistros.forEach(r => {
       if (r.estado === 'Pendiente') pendientesTotal++;
       else if (r.estado === 'Parcial') parcialesTotal++;
       else if (r.estado === 'Entregado') completadosTotal++;
@@ -148,7 +161,7 @@ export default function PendientesEntrega() {
     });
 
     return { pendientesTotal, parcialesTotal, completadosTotal, piezasPendientesTotal };
-  }, [registros]);
+  }, [filteredRegistros]);
 
   // Iniciar proceso de despacho para un registro
   const handleOpenDespacho = (record) => {
@@ -302,7 +315,8 @@ export default function PendientesEntrega() {
               <Clock size={13} /> Control de Custodia & Despachos
             </span>
             <span className="text-xs text-slate-400 font-mono font-bold">
-              {registros.length} expedientes
+              {filteredRegistros.length}
+              {filteredRegistros.length !== registros.length ? ` de ${registros.length}` : ''} expedientes
             </span>
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">
@@ -405,9 +419,54 @@ export default function PendientesEntrega() {
           >
             <option value="Todas">Todas las Sucursales</option>
             {sucursales.map(s => (
-              <option key={s.id} value={s.id}>{s.nombre}</option>
+              <option key={s.id} value={s.id}>
+                {s.codigo_visible ? `[${s.codigo_visible}] ` : ''}{s.nombre || s.id}
+              </option>
             ))}
           </select>
+
+          {/* Filtro Período */}
+          <select
+            value={filtroPeriodo}
+            onChange={(e) => setFiltroPeriodo(e.target.value)}
+            className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:border-blue-600"
+          >
+            <option value="todo">Todas las Fechas</option>
+            <option value="hoy">Hoy ({getLocalDateKey()})</option>
+            <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+            <option value="fecha">Fecha Específica</option>
+            <option value="rango">Rango Desde - Hasta</option>
+            <option value="semana">Últimos 7 días</option>
+            <option value="mes">Este Mes</option>
+            <option value="año">Este Año</option>
+          </select>
+
+          {filtroPeriodo === 'fecha' && (
+            <input
+              type="date"
+              value={fechaEspecifica}
+              onChange={(e) => setFechaEspecifica(e.target.value)}
+              className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-2.5 py-2 outline-none focus:border-blue-600"
+            />
+          )}
+
+          {filtroPeriodo === 'rango' && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={fechaDesde}
+                onChange={(e) => setFechaDesde(e.target.value)}
+                className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-2.5 py-2 outline-none focus:border-blue-600"
+              />
+              <span className="text-xs font-bold text-slate-400">a</span>
+              <input
+                type="date"
+                value={fechaHasta}
+                onChange={(e) => setFechaHasta(e.target.value)}
+                className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-2.5 py-2 outline-none focus:border-blue-600"
+              />
+            </div>
+          )}
         </div>
       </div>
 

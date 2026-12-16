@@ -9,7 +9,7 @@ import ReporteGerencialCajas from '../components/reportes/ReporteGerencialCajas'
 import { useAuth } from '../context/AuthContext';
 import { reverseAndDeleteSale } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
-import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
 
 export default function Reportes() {
   const { user } = useAuth();
@@ -21,8 +21,10 @@ export default function Reportes() {
   const [loading, setLoading] = useState(true);
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
   const [filtroCajero, setFiltroCajero] = useState('Todos');
-  const [filtroFechaModo, setFiltroFechaModo] = useState('todas'); // 'todas' | 'hoy' | 'fecha'
+  const [filtroFechaModo, setFiltroFechaModo] = useState('todas'); // 'todas' | 'hoy' | 'ayer' | 'fecha' | 'rango' | 'semana' | 'mes' | 'año'
   const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
+  const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
+  const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
   const [searchVentas, setSearchVentas] = useState('');
 
   // Para reimprimir acta de cierre
@@ -122,20 +124,32 @@ export default function Reportes() {
     };
   }, []);
 
-  const filteredVentasPorSucursal = filtroSucursal === 'Todas'
+  const filteredVentasPorSucursal = (filtroSucursal === 'Todas'
     ? ventas
-    : ventas.filter(v => v.sucursal === filtroSucursal);
+    : ventas.filter(v => getDocBranch(v) === filtroSucursal)
+  ).filter(v => v && v.estado !== 'Anulada');
 
   const cajerosDisponibles = Array.from(
-    new Set(filteredVentasPorSucursal.map(v => v.cajero).filter(Boolean))
+    new Set([
+      ...filteredVentasPorSucursal.map(v => v.cajero).filter(Boolean),
+      ...turnos
+        .filter(t => filtroSucursal === 'Todas' || getDocBranch(t) === filtroSucursal)
+        .map(t => t.cajero_nombre || t.usuario_apertura)
+        .filter(Boolean)
+    ])
   ).sort((a, b) => a.localeCompare(b));
 
   const hoy = getLocalDateKey();
+  const dateFilterParams = {
+    periodo: filtroFechaModo,
+    fechaEspecifica,
+    fechaDesde,
+    fechaHasta
+  };
 
   const filteredVentas = filteredVentasPorSucursal.filter(v => {
     if (filtroCajero !== 'Todos' && (v.cajero || 'Caja POS') !== filtroCajero) return false;
-    if (filtroFechaModo === 'hoy' && getLocalDateKey(v.fecha) !== hoy) return false;
-    if (filtroFechaModo === 'fecha' && getLocalDateKey(v.fecha) !== fechaEspecifica) return false;
+    if (!matchesDateFilter(v.fecha, dateFilterParams)) return false;
     if (searchVentas.trim()) {
       const q = searchVentas.toLowerCase();
       const itemsText = (v.items || []).map(i => `${i.name || ''} ${i.nombre || ''}`).join(' ');
@@ -145,9 +159,12 @@ export default function Reportes() {
     return true;
   });
 
-  const filteredTurnos = filtroSucursal === 'Todas'
-    ? turnos
-    : turnos.filter(t => t.sucursal === filtroSucursal);
+  const filteredTurnos = turnos.filter(t => {
+    if (filtroSucursal !== 'Todas' && getDocBranch(t) !== filtroSucursal) return false;
+    if (filtroCajero !== 'Todos' && (t.cajero_nombre || t.usuario_apertura || 'Cajero') !== filtroCajero) return false;
+    if (!matchesDateFilter(t.fecha_apertura || t.fecha_cierre, dateFilterParams)) return false;
+    return true;
+  });
 
   // Cálculos de totales
   const totalIngresos = filteredVentas.reduce((sum, v) => sum + (v.total || 0), 0);
@@ -276,7 +293,9 @@ export default function Reportes() {
 
           <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-gray-100 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow sm:col-span-2 md:col-span-1">
             <div className="flex items-center justify-between">
-              <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Total Facturado Histórico</p>
+              <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">
+                Total Facturado ({getPeriodLabel(dateFilterParams)})
+              </p>
               <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center bg-amber-50 text-amber-600 shrink-0">
                 <FileText size={22} />
               </div>
@@ -324,7 +343,12 @@ export default function Reportes() {
               >
                 <option value="todas">Todas las Fechas</option>
                 <option value="hoy">Hoy ({hoy})</option>
+                <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
                 <option value="fecha">Fecha Específica</option>
+                <option value="rango">Rango Desde - Hasta</option>
+                <option value="semana">Últimos 7 días</option>
+                <option value="mes">Este Mes</option>
+                <option value="año">Este Año</option>
               </select>
 
               {filtroFechaModo === 'fecha' && (
@@ -334,6 +358,24 @@ export default function Reportes() {
                   onChange={e => setFechaEspecifica(e.target.value)}
                   className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
                 />
+              )}
+
+              {filtroFechaModo === 'rango' && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={fechaDesde}
+                    onChange={e => setFechaDesde(e.target.value)}
+                    className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                  />
+                  <span className="text-xs font-bold text-gray-400">a</span>
+                  <input
+                    type="date"
+                    value={fechaHasta}
+                    onChange={e => setFechaHasta(e.target.value)}
+                    className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                  />
+                </div>
               )}
             </div>
 
@@ -463,14 +505,69 @@ export default function Reportes() {
       {activeTab === 'cierres' && (
         /* PESTAÑA: HISTORIAL Y AUDITORÍA DE CIERRES DE CAJA */
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-gray-100 bg-gray-50/50 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Lock size={18} className="text-amber-600" />
-              <h2 className="font-bold text-gray-700">Actas de Arqueo y Turnos de Caja Registrados</h2>
+              <h2 className="font-bold text-gray-700">Actas de Arqueo y Turnos de Caja ({formatSucursalLabel(filtroSucursal, sucursalesList)})</h2>
             </div>
-            <span className="text-xs text-gray-500 font-bold">
-              Total Turnos: {filteredTurnos.length}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={filtroCajero}
+                onChange={e => setFiltroCajero(e.target.value)}
+                className="border border-gray-200 bg-white p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              >
+                <option value="Todos">Todos los Trabajadores</option>
+                {cajerosDisponibles.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+
+              <select
+                value={filtroFechaModo}
+                onChange={e => setFiltroFechaModo(e.target.value)}
+                className="border border-gray-200 bg-white p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              >
+                <option value="todas">Todas las Fechas</option>
+                <option value="hoy">Hoy ({hoy})</option>
+                <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+                <option value="fecha">Fecha Específica</option>
+                <option value="rango">Rango Desde - Hasta</option>
+                <option value="semana">Últimos 7 días</option>
+                <option value="mes">Este Mes</option>
+                <option value="año">Este Año</option>
+              </select>
+
+              {filtroFechaModo === 'fecha' && (
+                <input
+                  type="date"
+                  value={fechaEspecifica}
+                  onChange={e => setFechaEspecifica(e.target.value)}
+                  className="border border-gray-200 bg-white p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                />
+              )}
+
+              {filtroFechaModo === 'rango' && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={fechaDesde}
+                    onChange={e => setFechaDesde(e.target.value)}
+                    className="border border-gray-200 bg-white p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                  />
+                  <span className="text-xs font-bold text-gray-400">a</span>
+                  <input
+                    type="date"
+                    value={fechaHasta}
+                    onChange={e => setFechaHasta(e.target.value)}
+                    className="border border-gray-200 bg-white p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                  />
+                </div>
+              )}
+
+              <span className="text-xs text-gray-500 font-bold">
+                Total Turnos: {filteredTurnos.length}
+              </span>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
