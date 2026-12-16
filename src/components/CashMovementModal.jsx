@@ -127,10 +127,17 @@ export default function CashMovementModal({
         sucursal: movData.sucursal,
         tipo: 'Egreso',
         categoria: tipo === 'Entrega a Gerencia' ? 'Retiro a Gerencia' : 'Caja Chica',
+        concepto: `${tipo} - ${motivo.trim()} (Turno: ${activeTurno.numero_turno || 'N/A'})`,
+        descripcion: `${tipo} - ${motivo.trim()} (Turno: ${activeTurno.numero_turno || 'N/A'})`,
         monto: montoCordobas,
-        descripcion: `${tipo} - ${motivo} (Turno: ${activeTurno.numero_turno})`,
-        referencia: movKey,
-        autorizado_por: autorizadoPor,
+        metodo_pago: 'Efectivo',
+        numero_comprobante: activeTurno.numero_turno || movKey,
+        beneficiario: recibidoPor.trim(),
+        id_referencia: movKey,
+        id_turno: activeTurno.id,
+        id_caja: activeTurno.id_caja || null,
+        cajero: cajeroName,
+        autorizado_por: autorizadoPor.trim(),
         usuario: cajeroName
       });
 

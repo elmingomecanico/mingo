@@ -66,6 +66,10 @@ export default function Inventario() {
   const [search, setSearch] = useState('');
   const { sucursalActiva } = useAuth();
   const [sucursal, setSucursal] = useState(sucursalActiva || 'SUC-01');
+
+  useEffect(() => {
+    if (sucursalActiva) setSucursal(sucursalActiva);
+  }, [sucursalActiva]);
   const [sucursalesList, setSucursalesList] = useState([
     { id: 'SUC-01', nombre: 'Sucursal Principal', codigo_visible: 'SUC-1' },
     { id: 'SUC-02', nombre: 'Sucursal Norte', codigo_visible: 'SUC-2' }

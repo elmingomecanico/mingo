@@ -35,6 +35,10 @@ export default function Compras() {
   const [unidadesMedidaDb, setUnidadesMedidaDb] = useState([]);
   const { sucursalActiva } = useAuth();
   const [sucursal, setSucursal] = useState(sucursalActiva || 'SUC-01');
+
+  useEffect(() => {
+    if (sucursalActiva) setSucursal(sucursalActiva);
+  }, [sucursalActiva]);
   
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);

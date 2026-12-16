@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ref, onValue, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2 } from 'lucide-react';
+import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search } from 'lucide-react';
 import { useReactToPrint } from 'react-to-print';
 import toast from 'react-hot-toast';
 import CashTicketPrinter from '../components/CashTicketPrinter';
@@ -9,6 +9,7 @@ import ReporteGerencialCajas from '../components/reportes/ReporteGerencialCajas'
 import { useAuth } from '../context/AuthContext';
 import { reverseAndDeleteSale } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
+import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
 
 export default function Reportes() {
   const { user } = useAuth();
@@ -16,8 +17,13 @@ export default function Reportes() {
   const [activeTab, setActiveTab] = useState('gerencial'); // 'gerencial' | 'ventas' | 'cierres'
   const [ventas, setVentas] = useState([]);
   const [turnos, setTurnos] = useState([]);
+  const [sucursalesList, setSucursalesList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
+  const [filtroCajero, setFiltroCajero] = useState('Todos');
+  const [filtroFechaModo, setFiltroFechaModo] = useState('todas'); // 'todas' | 'hoy' | 'fecha'
+  const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
+  const [searchVentas, setSearchVentas] = useState('');
 
   // Para reimprimir acta de cierre
   const [selectedTurnoPrint, setSelectedTurnoPrint] = useState(null);
@@ -69,6 +75,7 @@ export default function Reportes() {
     const safetyTimer = setTimeout(() => setLoading(false), 3000);
     const ventasRef = ref(rtdb, 'ventas');
     const turnosRef = ref(rtdb, 'turnos_caja');
+    const sucRef = ref(rtdb, 'configuracion/sucursales');
     
     const unsubVentas = onValue(ventasRef, (snapshot) => {
       if (snapshot.exists()) {
@@ -99,15 +106,44 @@ export default function Reportes() {
       }
     });
 
+    const unsubSuc = onValue(sucRef, (snapshot) => {
+      if (snapshot.exists()) {
+        setSucursalesList(Object.entries(snapshot.val()).map(([id, v]) => ({ id, ...v })).filter(s => s.estado !== 'Inactiva'));
+      } else {
+        setSucursalesList([]);
+      }
+    });
+
     return () => {
+      clearTimeout(safetyTimer);
       unsubVentas();
       unsubTurnos();
+      unsubSuc();
     };
   }, []);
 
-  const filteredVentas = filtroSucursal === 'Todas' 
-    ? ventas 
+  const filteredVentasPorSucursal = filtroSucursal === 'Todas'
+    ? ventas
     : ventas.filter(v => v.sucursal === filtroSucursal);
+
+  const cajerosDisponibles = Array.from(
+    new Set(filteredVentasPorSucursal.map(v => v.cajero).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const hoy = getLocalDateKey();
+
+  const filteredVentas = filteredVentasPorSucursal.filter(v => {
+    if (filtroCajero !== 'Todos' && (v.cajero || 'Caja POS') !== filtroCajero) return false;
+    if (filtroFechaModo === 'hoy' && getLocalDateKey(v.fecha) !== hoy) return false;
+    if (filtroFechaModo === 'fecha' && getLocalDateKey(v.fecha) !== fechaEspecifica) return false;
+    if (searchVentas.trim()) {
+      const q = searchVentas.toLowerCase();
+      const itemsText = (v.items || []).map(i => `${i.name || ''} ${i.nombre || ''}`).join(' ');
+      const txt = `${v.numero_factura || ''} ${v.nombre_cliente || ''} ${v.cajero || ''} ${v.nombre_mecanico || ''} ${itemsText}`.toLowerCase();
+      if (!txt.includes(q)) return false;
+    }
+    return true;
+  });
 
   const filteredTurnos = filtroSucursal === 'Todas'
     ? turnos
@@ -115,9 +151,10 @@ export default function Reportes() {
 
   // Cálculos de totales
   const totalIngresos = filteredVentas.reduce((sum, v) => sum + (v.total || 0), 0);
-  const totalFacturas = filteredVentas.length;
-  const hoy = new Date().toISOString().split('T')[0];
-  const ventasHoy = filteredVentas.filter(v => v.fecha && v.fecha.startsWith(hoy));
+  const totalRepuestosFiltrado = filteredVentas.reduce((sum, v) => sum + getSaleBreakdown(v).productos, 0);
+  const totalServTallerFiltrado = filteredVentas.reduce((sum, v) => sum + getSaleBreakdown(v).serviciosTaller, 0);
+  const totalServOtrosFiltrado = filteredVentas.reduce((sum, v) => sum + getSaleBreakdown(v).serviciosGenerales, 0);
+  const ventasHoy = filteredVentasPorSucursal.filter(v => getLocalDateKey(v.fecha) === hoy);
   const ingresosHoy = ventasHoy.reduce((sum, v) => sum + (v.total || 0), 0);
 
   return (
@@ -135,12 +172,23 @@ export default function Reportes() {
         
         <select 
           value={filtroSucursal}
-          onChange={(e) => setFiltroSucursal(e.target.value)}
+          onChange={(e) => {
+            setFiltroSucursal(e.target.value);
+            setFiltroCajero('Todos');
+          }}
           className="border-gray-200 bg-white border p-2.5 rounded-xl font-bold text-sm text-gray-700 shadow-sm outline-none focus:ring-2 focus:ring-amber-500"
         >
           <option value="Todas">Todas las Sucursales</option>
-          <option value="SUC-01">Sucursal Principal (SUC-01)</option>
-          <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+          {sucursalesList.length > 0 ? (
+            sucursalesList.map(s => (
+              <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+            ))
+          ) : (
+            <>
+              <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+              <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+            </>
+          )}
         </select>
       </div>
 
@@ -185,7 +233,14 @@ export default function Reportes() {
 
       {/* CONTENIDO SEGÚN LA PESTAÑA */}
       {activeTab === 'gerencial' && (
-        <ReporteGerencialCajas user={user} />
+        <ReporteGerencialCajas
+          user={user}
+          filtroSucursalProp={filtroSucursal}
+          onChangeSucursal={(val) => {
+            setFiltroSucursal(val);
+            setFiltroCajero('Todos');
+          }}
+        />
       )}
 
       {/* Tarjetas de Métricas para Historial de Ventas y Cierres */}
@@ -237,10 +292,71 @@ export default function Reportes() {
 
       {activeTab === 'ventas' && (
         /* Historial de Ventas */
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <div className="relative flex-1 min-w-[200px]">
+                <input
+                  type="text"
+                  placeholder="Buscar factura, cliente, trabajador o artículo..."
+                  value={searchVentas}
+                  onChange={e => setSearchVentas(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <Search size={15} className="absolute left-3 top-2.5 text-gray-400" />
+              </div>
+
+              <select
+                value={filtroCajero}
+                onChange={e => setFiltroCajero(e.target.value)}
+                className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              >
+                <option value="Todos">Todos los Trabajadores</option>
+                {cajerosDisponibles.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+
+              <select
+                value={filtroFechaModo}
+                onChange={e => setFiltroFechaModo(e.target.value)}
+                className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              >
+                <option value="todas">Todas las Fechas</option>
+                <option value="hoy">Hoy ({hoy})</option>
+                <option value="fecha">Fecha Específica</option>
+              </select>
+
+              {filtroFechaModo === 'fecha' && (
+                <input
+                  type="date"
+                  value={fechaEspecifica}
+                  onChange={e => setFechaEspecifica(e.target.value)}
+                  className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                />
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-lg font-bold">
+                Repuestos: C$ {totalRepuestosFiltrado.toFixed(2)}
+              </span>
+              <span className="bg-indigo-50 text-indigo-800 border border-indigo-200 px-2.5 py-1 rounded-lg font-bold">
+                Serv. Taller: C$ {totalServTallerFiltrado.toFixed(2)}
+              </span>
+              <span className="bg-sky-50 text-sky-800 border border-sky-200 px-2.5 py-1 rounded-lg font-bold">
+                Otros Serv.: C$ {totalServOtrosFiltrado.toFixed(2)}
+              </span>
+            </div>
+          </div>
+
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center gap-2">
-            <Calendar size={18} className="text-gray-500" />
-            <h2 className="font-bold text-gray-700">Historial de Facturas Emitidas</h2>
+          <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Calendar size={18} className="text-gray-500" />
+              <h2 className="font-bold text-gray-700">Historial Detallado de Facturas Emitidas ({formatSucursalLabel(filtroSucursal, sucursalesList)})</h2>
+            </div>
+            <span className="text-xs font-bold text-gray-500">{filteredVentas.length} factura(s)</span>
           </div>
 
           <div className="overflow-x-auto">
@@ -249,10 +365,12 @@ export default function Reportes() {
                 <tr>
                   <th className="p-4">Factura</th>
                   <th className="p-4">Fecha y Hora</th>
+                  <th className="p-4">Trabajador / Cajero</th>
                   <th className="p-4">Turno</th>
                   <th className="p-4">Sucursal</th>
                   <th className="p-4">Método</th>
                   <th className="p-4">Productos / Servicios</th>
+                  <th className="p-4">Desglose</th>
                   <th className="p-4 text-right">Total</th>
                   <th className="p-4 text-center">Estado</th>
                   <th className="p-4 text-center">Acciones</th>
@@ -261,15 +379,16 @@ export default function Reportes() {
               <tbody className="divide-y divide-gray-100">
                 {loading ? (
                   <tr>
-                    <td colSpan="9" className="p-8 text-center text-gray-400">Cargando reporte de ventas...</td>
+                    <td colSpan="11" className="p-8 text-center text-gray-400">Cargando reporte de ventas...</td>
                   </tr>
                 ) : filteredVentas.length === 0 ? (
                   <tr>
-                    <td colSpan="9" className="p-8 text-center text-gray-400">No hay ventas registradas.</td>
+                    <td colSpan="11" className="p-8 text-center text-gray-400">No hay ventas registradas para estos filtros.</td>
                   </tr>
                 ) : (
                   filteredVentas.map(venta => {
                     const date = new Date(venta.fecha);
+                    const b = getSaleBreakdown(venta);
                     const itemsSummary = venta.items 
                       ? venta.items.map(i => `${i.cantidad}x ${i.name || 'Prod'}`).join(', ')
                       : 'Sin detalles';
@@ -279,24 +398,39 @@ export default function Reportes() {
                         <td className="p-4 font-mono font-bold text-gray-800">
                           {venta.numero_factura || venta.id.substring(venta.id.length - 6).toUpperCase()}
                         </td>
-                        <td className="p-4 text-gray-700">{date.toLocaleDateString()} {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                        <td className="p-4 text-gray-700">{date.toLocaleDateString('es-NI')} {date.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' })}</td>
+                        <td className="p-4 text-xs font-bold text-gray-800">
+                          {venta.cajero || 'Caja POS'}
+                          {venta.nombre_mecanico && (
+                            <span className="block text-[10px] font-medium text-indigo-600">
+                              Mec: {venta.nombre_mecanico}
+                            </span>
+                          )}
+                        </td>
                         <td className="p-4">
                           {venta.numero_turno ? (
                             <span className="font-mono text-xs bg-purple-50 text-purple-700 px-2 py-0.5 rounded font-bold">
-                              {venta.numero_turno}
+                              {venta.numero_turno} {venta.codigo_caja ? `(${venta.codigo_caja})` : ''}
                             </span>
                           ) : (
                             <span className="text-gray-400 text-xs">-</span>
                           )}
                         </td>
                         <td className="p-4 text-gray-600">
-                          <span className="bg-gray-100 px-2 py-1 rounded text-xs font-semibold">{venta.sucursal}</span>
+                          <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2 py-1 rounded text-xs font-semibold">
+                            {formatSucursalLabel(venta.sucursal, sucursalesList)}
+                          </span>
                         </td>
                         <td className="p-4 text-gray-700 font-semibold text-xs">
                           {venta.metodo_pago || 'Efectivo'}
                         </td>
                         <td className="p-4 text-gray-600 break-words max-w-xs" title={itemsSummary}>
                           {itemsSummary}
+                        </td>
+                        <td className="p-4 text-[11px] font-mono">
+                          {b.productos > 0 && <span className="block text-amber-800">Rep: C$ {b.productos.toFixed(2)}</span>}
+                          {b.serviciosTaller > 0 && <span className="block text-indigo-700">Taller: C$ {b.serviciosTaller.toFixed(2)}</span>}
+                          {b.serviciosGenerales > 0 && <span className="block text-sky-700">Otros: C$ {b.serviciosGenerales.toFixed(2)}</span>}
                         </td>
                         <td className="p-4 text-right font-black text-blue-700 font-mono">
                           C$ {Number(venta.total || 0).toFixed(2)}
@@ -310,7 +444,7 @@ export default function Reportes() {
                           <button
                             onClick={() => handleDeleteVenta(venta)}
                             className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="Anular / Eliminar Venta de prueba"
+                            title="Anular / Eliminar Venta"
                           >
                             <Trash2 size={16} />
                           </button>
@@ -322,6 +456,7 @@ export default function Reportes() {
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       )}
 
@@ -367,11 +502,22 @@ export default function Reportes() {
                   filteredTurnos.map(turno => {
                     const dif = Number(turno.diferencia_cordobas || 0);
                     const isClosed = turno.estado === 'Cerrada';
+                    const liveVentasEf = isClosed
+                      ? Number(turno.total_ventas_efectivo || 0)
+                      : ventas
+                          .filter(v => v.id_turno === turno.id && (v.metodo_pago || '').toLowerCase() === 'efectivo')
+                          .reduce((s, v) => s + Number(v.total || 0), 0);
+                    const esperadoFinal = isClosed && turno.efectivo_esperado_cordobas !== undefined
+                      ? Number(turno.efectivo_esperado_cordobas)
+                      : (Number(turno.total_inicial_cordobas || 0) + liveVentasEf - Number(turno.total_salidas_efectivo || 0));
 
                     return (
                       <tr key={turno.id} className="hover:bg-gray-50 transition-colors">
                         <td className="p-4 font-mono font-black text-gray-800">
                           {turno.numero_turno || (turno.id?.startsWith('-') ? 'TURNO' : turno.id)}
+                          {turno.codigo_caja && (
+                            <span className="block text-[10px] font-bold text-gray-400">{turno.codigo_caja}</span>
+                          )}
                         </td>
                         <td className="p-4 text-xs text-gray-600">
                           <div>
@@ -387,19 +533,21 @@ export default function Reportes() {
                           {turno.cajero_nombre || 'Cajero'}
                         </td>
                         <td className="p-4 text-gray-600">
-                          <span className="bg-gray-100 px-2 py-0.5 rounded text-xs font-semibold">{turno.sucursal}</span>
+                          <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-xs font-semibold">
+                            {formatSucursalLabel(turno.sucursal, sucursalesList)}
+                          </span>
                         </td>
                         <td className="p-4 text-right font-mono text-xs text-gray-700">
                           C$ {Number(turno.total_inicial_cordobas || 0).toFixed(2)}
                         </td>
                         <td className="p-4 text-right font-mono text-xs font-bold text-emerald-700">
-                          + C$ {Number(turno.total_ventas_efectivo || 0).toFixed(2)}
+                          + C$ {liveVentasEf.toFixed(2)}
                         </td>
                         <td className="p-4 text-right font-mono text-xs font-bold text-rose-700">
                           - C$ {Number(turno.total_salidas_efectivo || 0).toFixed(2)}
                         </td>
                         <td className="p-4 text-right font-mono text-xs font-bold text-slate-800">
-                          C$ {Number(turno.efectivo_esperado_cordobas || (Number(turno.total_inicial_cordobas || 0) + Number(turno.total_ventas_efectivo || 0) - Number(turno.total_salidas_efectivo || 0))).toFixed(2)}
+                          C$ {esperadoFinal.toFixed(2)}
                         </td>
                         <td className="p-4 text-right font-mono text-xs font-black text-blue-900">
                           {isClosed ? `C$ ${Number(turno.total_contado_cordobas || 0).toFixed(2)}` : 'En curso'}

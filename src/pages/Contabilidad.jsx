@@ -14,6 +14,7 @@ import Select from 'react-select';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BancosManager from '../components/contabilidad/BancosManager';
 import AsientoApertura from '../components/contabilidad/AsientoApertura';
+import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
 
 const CATEGORIAS_GASTOS_DEFAULT = [
   'Servicios Básicos (Luz, Agua, Internet)',
@@ -58,11 +59,14 @@ export default function Contabilidad() {
   const [productos, setProductos] = useState({});
   const [proveedoresMap, setProveedoresMap] = useState({});
   const [proveedoresList, setProveedoresList] = useState([]);
+  const [sucursalesList, setSucursalesList] = useState([]);
+  const [turnosCaja, setTurnosCaja] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filtros
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
-  const [filtroPeriodo, setFiltroPeriodo] = useState('mes'); // 'hoy' | 'semana' | 'mes' | 'año' | 'todo'
+  const [filtroPeriodo, setFiltroPeriodo] = useState('mes'); // 'hoy' | 'fecha' | 'semana' | 'mes' | 'año' | 'todo'
+  const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
   const [filtroTipo, setFiltroTipo] = useState('Todos'); // 'Todos' | 'Ingreso' | 'Egreso'
   const [filtroMetodo, setFiltroMetodo] = useState('Todos');
   const [searchTerm, setSearchTerm] = useState('');
@@ -253,9 +257,29 @@ export default function Contabilidad() {
       }
     });
 
+    // 12. Sucursales activas y Turnos de Caja (para fondos iniciales por sede)
+    const sucRef = ref(rtdb, 'configuracion/sucursales');
+    const unsubSuc = onValue(sucRef, (snap) => {
+      if (snap.exists()) {
+        setSucursalesList(Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })).filter(s => s.estado !== 'Inactiva'));
+      } else {
+        setSucursalesList([]);
+      }
+    });
+
+    const turnosRef = ref(rtdb, 'turnos_caja');
+    const unsubTurnos = onValue(turnosRef, (snap) => {
+      if (snap.exists()) {
+        setTurnosCaja(Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setTurnosCaja([]);
+      }
+    });
+
     return () => {
       unsubProv(); unsubMov(); unsubVen(); unsubComp(); unsubCxp(); unsubCxc();
       unsubBanc(); unsubMovBanc(); unsubApertura(); unsubInv(); unsubProd();
+      unsubSuc(); unsubTurnos();
     };
   }, []);
 
@@ -271,7 +295,7 @@ export default function Contabilidad() {
         fecha: m.fecha,
         tipo: m.tipo, // 'Ingreso' | 'Egreso'
         categoria: m.categoria || (m.tipo === 'Ingreso' ? 'Ingreso General' : 'Gasto General'),
-        concepto: m.concepto,
+        concepto: m.concepto || m.descripcion || 'Movimiento contable manual',
         monto: Number(m.monto || 0),
         metodo_pago: m.metodo_pago || 'Efectivo',
         comprobante: m.numero_comprobante || '-',
@@ -287,6 +311,7 @@ export default function Contabilidad() {
     ventas.forEach(v => {
       if (v.metodo_pago !== 'Crédito' && v.metodo_pago !== 'Crédito Empleado' && !registeredRefs.has(v.id)) {
         const cliNombre = v.nombre_cliente || v.cliente?.nombre || 'Cliente de Mostrador';
+        const breakdown = getSaleBreakdown(v);
         list.push({
           id: `ven-${v.id}`,
           fecha: v.fecha,
@@ -299,6 +324,9 @@ export default function Contabilidad() {
           beneficiario: cliNombre,
           sucursal: v.sucursal || 'SUC-01',
           usuario: v.cajero || 'Cajero POS',
+          cajero: v.cajero || 'Cajero POS',
+          esVentaPOS: true,
+          breakdown,
           esManual: false
         });
       }
@@ -379,47 +407,65 @@ export default function Contabilidad() {
 
   const allTransactions = getConsolidatedTransactions();
 
-  // Filtrado por fecha
+  // Filtrado por fecha (local, sin desfase UTC)
   const now = new Date();
-  const filteredTransactions = allTransactions.filter(item => {
-    // Filtro Sucursal
-    if (filtroSucursal !== 'Todas' && item.sucursal !== filtroSucursal) return false;
-
-    // Filtro Tipo
-    if (filtroTipo !== 'Todos' && item.tipo !== filtroTipo) return false;
-
-    // Filtro Método
-    if (filtroMetodo !== 'Todos' && item.metodo_pago !== filtroMetodo) return false;
-
-    // Filtro Período
-    const f = new Date(item.fecha);
+  const matchesPeriod = (isoString) => {
+    if (!isoString) return true;
+    const f = new Date(isoString);
     if (isNaN(f.getTime())) return true;
-
     if (filtroPeriodo === 'hoy') {
-      const hoyStr = now.toISOString().split('T')[0];
-      if (!item.fecha.startsWith(hoyStr)) return false;
-    } else if (filtroPeriodo === 'semana') {
+      return getLocalDateKey(isoString) === getLocalDateKey(now);
+    }
+    if (filtroPeriodo === 'fecha') {
+      return getLocalDateKey(isoString) === fechaEspecifica;
+    }
+    if (filtroPeriodo === 'semana') {
       const unaSemanaAtras = new Date();
       unaSemanaAtras.setDate(now.getDate() - 7);
-      if (f < unaSemanaAtras) return false;
-    } else if (filtroPeriodo === 'mes') {
-      if (f.getMonth() !== now.getMonth() || f.getFullYear() !== now.getFullYear()) return false;
-    } else if (filtroPeriodo === 'año') {
-      if (f.getFullYear() !== now.getFullYear()) return false;
+      return f >= unaSemanaAtras;
     }
+    if (filtroPeriodo === 'mes') {
+      return f.getMonth() === now.getMonth() && f.getFullYear() === now.getFullYear();
+    }
+    if (filtroPeriodo === 'año') {
+      return f.getFullYear() === now.getFullYear();
+    }
+    return true;
+  };
 
-    // Buscador
+  const transactionsInScope = allTransactions.filter(item => {
+    if (filtroSucursal !== 'Todas' && item.sucursal !== filtroSucursal) return false;
+    return matchesPeriod(item.fecha);
+  });
+
+  const filteredTransactions = transactionsInScope.filter(item => {
+    if (filtroTipo !== 'Todos' && item.tipo !== filtroTipo) return false;
+    if (filtroMetodo !== 'Todos' && item.metodo_pago !== filtroMetodo) return false;
+
     if (searchTerm.trim() !== '') {
       const t = searchTerm.toLowerCase();
       const match = (item.concepto || '').toLowerCase().includes(t) ||
                     (item.categoria || '').toLowerCase().includes(t) ||
                     (item.comprobante || '').toLowerCase().includes(t) ||
-                    (item.beneficiario || '').toLowerCase().includes(t);
+                    (item.beneficiario || '').toLowerCase().includes(t) ||
+                    (item.usuario || '').toLowerCase().includes(t);
       if (!match) return false;
     }
 
     return true;
   });
+
+  // Total Deuda en CxP activa (respeta filtro de sucursal)
+  const totalDeudaCxP = cxpList
+    .filter(c => c.estado === 'Pendiente' && (filtroSucursal === 'Todas' || (c.sucursal || 'SUC-01') === filtroSucursal))
+    .reduce((sum, c) => sum + (c.saldo_pendiente || 0), 0);
+
+  // Cajas iniciales del período filtrado
+  const turnosEnScope = turnosCaja.filter(t => {
+    if (filtroSucursal !== 'Todas' && (t.sucursal || 'SUC-01') !== filtroSucursal) return false;
+    return matchesPeriod(t.fecha_apertura);
+  });
+  const totalFondosInicialesScope = turnosEnScope.reduce((sum, t) => sum + Number(t.total_inicial_cordobas || 0), 0);
 
   // Cálculos de Totales y KPIs
   const totalIngresos = filteredTransactions
@@ -431,11 +477,6 @@ export default function Contabilidad() {
     .reduce((sum, t) => sum + t.monto, 0);
 
   const flujoNeto = totalIngresos - totalEgresos;
-
-  // Total Deuda en CxP activa
-  const totalDeudaCxP = cxpList
-    .filter(c => c.estado === 'Pendiente')
-    .reduce((sum, c) => sum + (c.saldo_pendiente || 0), 0);
 
   // Desglose por método de pago en el período
   const desgloseMetodos = filteredTransactions.reduce((acc, t) => {
@@ -798,6 +839,56 @@ export default function Contabilidad() {
 
       </div>
 
+      {/* BARRA GLOBAL PERSISTENTE DE FILTRO POR SUCURSAL Y PERÍODO (APLICA A KPIs, LIBRO DIARIO Y ESTADO DE RESULTADOS) */}
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-blue-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs font-black text-blue-950 uppercase">
+          <Building2 size={16} className="text-blue-600" />
+          <span>Alcance Contable:</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 justify-end">
+          <select
+            value={filtroSucursal}
+            onChange={e => setFiltroSucursal(e.target.value)}
+            className="border border-blue-200 bg-blue-50/60 px-3 py-2 rounded-xl text-xs font-bold text-blue-950 outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="Todas">Todas las Sucursales (Consolidado)</option>
+            {sucursalesList.length > 0 ? (
+              sucursalesList.map(s => (
+                <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+              ))
+            ) : (
+              <>
+                <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+                <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+              </>
+            )}
+          </select>
+
+          <select
+            value={filtroPeriodo}
+            onChange={e => setFiltroPeriodo(e.target.value)}
+            className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+          >
+            <option value="hoy">Hoy ({getLocalDateKey()})</option>
+            <option value="fecha">Fecha Específica</option>
+            <option value="semana">Últimos 7 días</option>
+            <option value="mes">Este Mes</option>
+            <option value="año">Este Año</option>
+            <option value="todo">Todo el Histórico</option>
+          </select>
+
+          {filtroPeriodo === 'fecha' && (
+            <input
+              type="date"
+              value={fechaEspecifica}
+              onChange={e => setFechaEspecifica(e.target.value)}
+              className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+            />
+          )}
+        </div>
+      </div>
+
       {/* PESTAÑAS DE NAVEGACIÓN */}
       <div className="flex border-b border-gray-200 gap-2 overflow-x-auto scrollbar-hide">
         <button
@@ -931,8 +1022,16 @@ export default function Contabilidad() {
                 className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
               >
                 <option value="Todas">Todas las Sucursales</option>
-                <option value="SUC-01">Sucursal Principal (SUC-01)</option>
-                <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+                {sucursalesList.length > 0 ? (
+                  sucursalesList.map(s => (
+                    <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                  ))
+                ) : (
+                  <>
+                    <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+                    <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+                  </>
+                )}
               </select>
             </div>
 
@@ -1006,8 +1105,8 @@ export default function Contabilidad() {
                           <td className="p-3.5 text-xs font-semibold text-gray-600">
                             {t.metodo_pago}
                           </td>
-                          <td className="p-3.5 text-xs text-gray-500">
-                            {t.sucursal}
+                          <td className="p-3.5 text-xs text-gray-600 font-semibold">
+                            {formatSucursalLabel(t.sucursal, sucursalesList)}
                           </td>
                           <td className={`p-3.5 text-right font-black text-sm ${isIngreso ? 'text-emerald-600' : 'text-rose-600'}`}>
                             {isIngreso ? '+ ' : '- '}C$ {t.monto.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1148,37 +1247,91 @@ export default function Contabilidad() {
       )}
 
       {/* ================= TAB 3: ESTADO DE RESULTADOS ================= */}
-      {activeTab === 'resultados' && (
-        <div className="space-y-4">
+      {activeTab === 'resultados' && (() => {
+        const posSales = filteredTransactions.filter(t => t.esVentaPOS);
+        const posRepuestos = posSales.reduce((s, t) => s + (t.breakdown?.productos || 0), 0);
+        const posServTaller = posSales.reduce((s, t) => s + (t.breakdown?.serviciosTaller || 0), 0);
+        const posServOtros = posSales.reduce((s, t) => s + (t.breakdown?.serviciosGenerales || 0), 0);
+        const ingManualesPosCat = filteredTransactions
+          .filter(t => t.tipo === 'Ingreso' && !t.esVentaPOS && t.categoria.includes('POS'))
+          .reduce((s, t) => s + t.monto, 0);
+        const cobrosCxC = filteredTransactions
+          .filter(t => t.tipo === 'Ingreso' && t.categoria.includes('CxC'))
+          .reduce((s, t) => s + t.monto, 0);
+        const otrosIngresos = filteredTransactions
+          .filter(t => t.tipo === 'Ingreso' && !t.esVentaPOS && !t.categoria.includes('POS') && !t.categoria.includes('CxC'))
+          .reduce((s, t) => s + t.monto, 0);
+
+        const egrProveedores = filteredTransactions
+          .filter(t => t.tipo === 'Egreso' && (t.categoria.includes('Proveedor') || t.categoria.includes('Compra')))
+          .reduce((s, t) => s + t.monto, 0);
+        const egrRetirosGerencia = filteredTransactions
+          .filter(t => t.tipo === 'Egreso' && t.categoria.includes('Gerencia'))
+          .reduce((s, t) => s + t.monto, 0);
+        const egrOperativos = filteredTransactions
+          .filter(t => t.tipo === 'Egreso' && !t.categoria.includes('Proveedor') && !t.categoria.includes('Compra') && !t.categoria.includes('Gerencia'))
+          .reduce((s, t) => s + t.monto, 0);
+
+        const branchIdsRes = Array.from(new Set([
+          ...sucursalesList.map(s => s.id),
+          ...allTransactions.filter(t => matchesPeriod(t.fecha)).map(t => t.sucursal || 'SUC-01'),
+          ...turnosCaja.filter(t => matchesPeriod(t.fecha_apertura)).map(t => t.sucursal || 'SUC-01')
+        ]));
+
+        return (
+        <div className="space-y-6">
           <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm max-w-3xl mx-auto space-y-6">
-            <div className="border-b pb-4">
-              <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-                <PieChart className="text-blue-600" size={24} />
-                Estado de Resultados y Rendimiento Operativo
-              </h2>
-              <p className="text-xs text-gray-500 mt-1">
-                Período: <span className="font-bold text-gray-700 capitalize">{filtroPeriodo}</span> • Sucursal: <span className="font-bold text-gray-700">{filtroSucursal}</span>
-              </p>
+            <div className="border-b pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
+                  <PieChart className="text-blue-600" size={24} />
+                  Estado de Resultados y Rendimiento Operativo
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Período: <span className="font-bold text-gray-700 capitalize">{filtroPeriodo === 'fecha' ? fechaEspecifica : filtroPeriodo}</span> • Sucursal: <span className="font-bold text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</span>
+                </p>
+              </div>
+              {filtroSucursal !== 'Todas' && (
+                <button
+                  type="button"
+                  onClick={() => setFiltroSucursal('Todas')}
+                  className="text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl border border-blue-200 cursor-pointer"
+                >
+                  Ver Consolidado Global
+                </button>
+              )}
             </div>
 
             {/* SECCIÓN INGRESOS */}
             <div className="space-y-2">
               <div className="flex justify-between items-center text-sm font-bold text-emerald-800 bg-emerald-50 p-2.5 rounded-xl">
                 <span>(+) Ingresos Operacionales Totales</span>
-                <span>C$ {totalIngresos.toLocaleString('es-NI', { minimumFractionDigits: 2 })}</span>
+                <span>C$ {totalIngresos.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
               <div className="pl-4 pr-2 space-y-1.5 text-xs text-gray-600">
                 <div className="flex justify-between">
-                  <span>• Facturación Ventas POS y Servicios</span>
-                  <span className="font-mono">C$ {filteredTransactions.filter(t => t.categoria.includes('POS')).reduce((s, t) => s + t.monto, 0).toFixed(2)}</span>
+                  <span>• Ventas POS — Repuestos y Productos</span>
+                  <span className="font-mono font-bold text-amber-800">C$ {posRepuestos.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>• Ventas POS — Servicios de Taller (Mano de Obra)</span>
+                  <span className="font-mono font-bold text-indigo-700">C$ {posServTaller.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>• Ventas POS — Otros Servicios (Recargas, Agua, Luz, etc.)</span>
+                  <span className="font-mono font-bold text-sky-700">C$ {posServOtros.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>• Ingresos Manuales de Taller / Mostrador (Contabilidad)</span>
+                  <span className="font-mono font-bold text-emerald-700">C$ {ingManualesPosCat.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>• Cobros y Recuperación de Créditos (CxC)</span>
-                  <span className="font-mono">C$ {filteredTransactions.filter(t => t.categoria.includes('CxC')).reduce((s, t) => s + t.monto, 0).toFixed(2)}</span>
+                  <span className="font-mono">C$ {cobrosCxC.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>• Otros Ingresos y Aportes</span>
-                  <span className="font-mono">C$ {filteredTransactions.filter(t => t.tipo === 'Ingreso' && !t.categoria.includes('POS') && !t.categoria.includes('CxC')).reduce((s, t) => s + t.monto, 0).toFixed(2)}</span>
+                  <span className="font-mono">C$ {otrosIngresos.toFixed(2)}</span>
                 </div>
               </div>
             </div>
@@ -1187,16 +1340,20 @@ export default function Contabilidad() {
             <div className="space-y-2">
               <div className="flex justify-between items-center text-sm font-bold text-rose-800 bg-rose-50 p-2.5 rounded-xl">
                 <span>(-) Costos, Compras y Gastos Operativos</span>
-                <span>C$ {totalEgresos.toLocaleString('es-NI', { minimumFractionDigits: 2 })}</span>
+                <span>C$ {totalEgresos.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
               <div className="pl-4 pr-2 space-y-1.5 text-xs text-gray-600">
                 <div className="flex justify-between">
                   <span>• Pagos a Proveedores y Repuestos (CxP & Compras)</span>
-                  <span className="font-mono">C$ {filteredTransactions.filter(t => t.categoria.includes('Proveedor') || t.categoria.includes('Compra')).reduce((s, t) => s + t.monto, 0).toFixed(2)}</span>
+                  <span className="font-mono">C$ {egrProveedores.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>• Gastos Operativos y Servicios Básicos</span>
-                  <span className="font-mono">C$ {filteredTransactions.filter(t => t.tipo === 'Egreso' && !t.categoria.includes('Proveedor') && !t.categoria.includes('Compra')).reduce((s, t) => s + t.monto, 0).toFixed(2)}</span>
+                  <span>• Retiros y Entregas de Caja a Gerencia</span>
+                  <span className="font-mono">C$ {egrRetirosGerencia.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>• Gastos Operativos, Servicios Básicos y Otros</span>
+                  <span className="font-mono">C$ {egrOperativos.toFixed(2)}</span>
                 </div>
               </div>
             </div>
@@ -1219,9 +1376,88 @@ export default function Contabilidad() {
               </div>
             </div>
 
+            {/* REFERENCIA DE CAJA INICIAL DE APERTURA */}
+            <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="font-black text-blue-950 uppercase block">
+                  Informativo: Fondos Iniciales de Caja en el Período ({turnosEnScope.length} turno/s)
+                </span>
+                <span className="text-[11px] text-blue-800">
+                  Efectivo base entregado al abrir caja (no suma como ingreso de venta, pero respalda el efectivo en gaveta).
+                </span>
+              </div>
+              <span className="text-lg font-black font-mono text-blue-900 shrink-0">
+                C$ {totalFondosInicialesScope.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
           </div>
+
+          {/* COMPARATIVO POR SUCURSAL EN CONTABILIDAD */}
+          {filtroSucursal === 'Todas' && branchIdsRes.length > 0 && (
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden max-w-5xl mx-auto">
+              <div className="p-4 border-b border-gray-100 bg-gray-50/60 flex items-center justify-between">
+                <h3 className="font-black text-sm text-gray-800 flex items-center gap-2">
+                  <Building2 size={17} className="text-blue-600" />
+                  Desglose Comparativo por Sucursal ({filtroPeriodo === 'fecha' ? fechaEspecifica : filtroPeriodo})
+                </h3>
+                <span className="text-[11px] text-gray-500">Haz clic en una sede para filtrar</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-gray-50 text-gray-600 uppercase font-bold border-b border-gray-200">
+                    <tr>
+                      <th className="p-3">Sucursal</th>
+                      <th className="p-3 text-right">Caja Inicial</th>
+                      <th className="p-3 text-right">Repuestos</th>
+                      <th className="p-3 text-right">Serv. Taller</th>
+                      <th className="p-3 text-right">Otros Serv.</th>
+                      <th className="p-3 text-right">Ingr. Manuales</th>
+                      <th className="p-3 text-right">Egresos</th>
+                      <th className="p-3 text-right">Balance Neto</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {branchIdsRes.map(bId => {
+                      const bTx = allTransactions.filter(t => (t.sucursal || 'SUC-01') === bId && matchesPeriod(t.fecha));
+                      const bPos = bTx.filter(t => t.esVentaPOS);
+                      const bRep = bPos.reduce((s, t) => s + (t.breakdown?.productos || 0), 0);
+                      const bTal = bPos.reduce((s, t) => s + (t.breakdown?.serviciosTaller || 0), 0);
+                      const bOtr = bPos.reduce((s, t) => s + (t.breakdown?.serviciosGenerales || 0), 0);
+                      const bMan = bTx.filter(t => t.tipo === 'Ingreso' && !t.esVentaPOS).reduce((s, t) => s + t.monto, 0);
+                      const bIng = bTx.filter(t => t.tipo === 'Ingreso').reduce((s, t) => s + t.monto, 0);
+                      const bEgr = bTx.filter(t => t.tipo === 'Egreso').reduce((s, t) => s + t.monto, 0);
+                      const bInit = turnosCaja
+                        .filter(t => (t.sucursal || 'SUC-01') === bId && matchesPeriod(t.fecha_apertura))
+                        .reduce((s, t) => s + Number(t.total_inicial_cordobas || 0), 0);
+
+                      return (
+                        <tr
+                          key={bId}
+                          onClick={() => setFiltroSucursal(bId)}
+                          className="hover:bg-blue-50/50 cursor-pointer transition-colors"
+                          title="Clic para filtrar por esta sucursal"
+                        >
+                          <td className="p-3 font-bold text-blue-900">{formatSucursalLabel(bId, sucursalesList)}</td>
+                          <td className="p-3 text-right font-mono text-blue-800 font-bold">C$ {bInit.toFixed(2)}</td>
+                          <td className="p-3 text-right font-mono text-amber-800">C$ {bRep.toFixed(2)}</td>
+                          <td className="p-3 text-right font-mono text-indigo-800">C$ {bTal.toFixed(2)}</td>
+                          <td className="p-3 text-right font-mono text-sky-800">C$ {bOtr.toFixed(2)}</td>
+                          <td className="p-3 text-right font-mono text-emerald-700">C$ {bMan.toFixed(2)}</td>
+                          <td className="p-3 text-right font-mono text-rose-700">C$ {bEgr.toFixed(2)}</td>
+                          <td className={`p-3 text-right font-mono font-black ${(bIng - bEgr) >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            C$ {(bIng - bEgr).toFixed(2)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* ================= TAB 4: CATEGORÍAS DE GASTOS ================= */}
       {activeTab === 'categorias' && (
@@ -1428,8 +1664,16 @@ export default function Contabilidad() {
                       onChange={e => setMovForm({ ...movForm, sucursal: e.target.value })}
                       className="w-full border border-gray-200 p-2.5 rounded-xl bg-gray-50 text-sm font-medium outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="SUC-01">Sucursal Principal (SUC-01)</option>
-                      <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+                      {sucursalesList.length > 0 ? (
+                        sucursalesList.map(s => (
+                          <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+                          <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+                        </>
+                      )}
                     </select>
                   </div>
                 </div>
@@ -1443,6 +1687,25 @@ export default function Contabilidad() {
                     onChange={e => setMovForm({ ...movForm, beneficiario: e.target.value })}
                     className="w-full border border-gray-200 p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
                   />
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Sucursal</label>
+                    <select
+                      value={newCxpForm.sucursal}
+                      onChange={e => setNewCxpForm({ ...newCxpForm, sucursal: e.target.value })}
+                      className="w-full border border-gray-200 p-2 rounded-xl bg-gray-50 text-xs font-bold outline-none"
+                    >
+                      {sucursalesList.length > 0 ? (
+                        sucursalesList.map(s => (
+                          <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+                          <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -1552,6 +1815,25 @@ export default function Contabilidad() {
                     onChange={e => setAbonoForm({ ...abonoForm, comprobante: e.target.value })}
                     className="w-full border p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-rose-500 font-mono"
                   />
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Sucursal</label>
+                    <select
+                      value={newCxpForm.sucursal}
+                      onChange={e => setNewCxpForm({ ...newCxpForm, sucursal: e.target.value })}
+                      className="w-full border border-gray-200 p-2 rounded-xl bg-gray-50 text-xs font-bold outline-none"
+                    >
+                      {sucursalesList.length > 0 ? (
+                        sucursalesList.map(s => (
+                          <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+                          <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -1653,6 +1935,25 @@ export default function Contabilidad() {
                       onChange={e => setNewCxpForm({ ...newCxpForm, fecha_vencimiento: e.target.value })}
                       className="w-full border p-2 rounded-xl text-xs outline-none"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Sucursal</label>
+                    <select
+                      value={newCxpForm.sucursal}
+                      onChange={e => setNewCxpForm({ ...newCxpForm, sucursal: e.target.value })}
+                      className="w-full border border-gray-200 p-2 rounded-xl bg-gray-50 text-xs font-bold outline-none"
+                    >
+                      {sucursalesList.length > 0 ? (
+                        sucursalesList.map(s => (
+                          <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+                          <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+                        </>
+                      )}
+                    </select>
                   </div>
                 </div>
               </div>

@@ -7,6 +7,7 @@ import { useReactToPrint } from 'react-to-print';
 import MoneyCounterModal from './MoneyCounterModal';
 import CashTicketPrinter from './CashTicketPrinter';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
+import { getSaleBreakdown } from '../utils/dateUtils';
 
 export default function CashCloseModal({
   isOpen,
@@ -69,17 +70,27 @@ export default function CashCloseModal({
 
   if (!isOpen || !activeTurno) return null;
 
-  // Filtrar ventas correspondientes a este turno
+  // Filtrar ventas estrictamente correspondientes a este turno (evita mezcla entre 2 cajas abiertas)
   const turnoSales = salesList.filter(s => {
-    if (s.id_turno && s.id_turno === activeTurno.id) return true;
-    if (s.id_caja && s.id_caja === activeTurno.id_caja && activeTurno.fecha_apertura) {
-      return new Date(s.fecha) >= new Date(activeTurno.fecha_apertura);
+    if (s.id_turno) {
+      return s.id_turno === activeTurno.id;
     }
-    if (s.sucursal === activeTurno.sucursal && activeTurno.fecha_apertura) {
-      return new Date(s.fecha) >= new Date(activeTurno.fecha_apertura);
-    }
-    return false;
+    const sameCaja = !s.id_caja || !activeTurno.id_caja || s.id_caja === activeTurno.id_caja;
+    const sameSuc = !s.sucursal || !activeTurno.sucursal || s.sucursal === activeTurno.sucursal;
+    return sameCaja && sameSuc && Boolean(activeTurno.fecha_apertura) && new Date(s.fecha) >= new Date(activeTurno.fecha_apertura);
   });
+
+  const breakdownTotals = turnoSales.reduce(
+    (acc, s) => {
+      const b = getSaleBreakdown(s);
+      acc.productos += b.productos;
+      acc.servicios += b.serviciosTotal;
+      acc.serviciosTaller += b.serviciosTaller;
+      acc.serviciosGenerales += b.serviciosGenerales;
+      return acc;
+    },
+    { productos: 0, servicios: 0, serviciosTaller: 0, serviciosGenerales: 0 }
+  );
 
   const totalVentasEfectivo = turnoSales
     .filter(s => s.metodo_pago === 'Efectivo')
@@ -151,6 +162,10 @@ export default function CashCloseModal({
         total_ventas_tarjeta: totalVentasTarjeta,
         total_ventas_transferencia: totalVentasTransferencia,
         total_ventas_credito: totalVentasCredito,
+        total_ventas_productos: breakdownTotals.productos,
+        total_ventas_servicios: breakdownTotals.servicios,
+        total_ventas_servicios_taller: breakdownTotals.serviciosTaller,
+        total_ventas_servicios_generales: breakdownTotals.serviciosGenerales,
         total_salidas_efectivo: totalSalidasEfectivo,
         efectivo_esperado_cordobas: efectivoTeoricoEsperado,
         diferencia_cordobas: diferencia,
@@ -216,7 +231,7 @@ export default function CashCloseModal({
               <div>
                 <h2 className="text-base sm:text-lg font-black tracking-tight">Cierre y Arqueo de Caja</h2>
                 <p className="text-xs text-gray-300">
-                  Turno: <span className="font-bold text-amber-300">{activeTurno.numero_turno || 'Activo'}</span> | Sucursal: {activeTurno.sucursal}
+                  Turno: <span className="font-bold text-amber-300">{activeTurno.numero_turno || 'Activo'}</span> ({activeTurno.codigo_caja || activeTurno.id_caja || 'Caja'}) | Sede: {activeTurno.sucursal_nombre || activeTurno.sucursal}
                 </p>
               </div>
             </div>
@@ -285,6 +300,13 @@ export default function CashCloseModal({
                 <div>Tarjetas: <strong className="text-gray-700 font-mono">C$ {totalVentasTarjeta.toFixed(2)}</strong></div>
                 <div>Transf: <strong className="text-gray-700 font-mono">C$ {totalVentasTransferencia.toFixed(2)}</strong></div>
                 <div>Crédito: <strong className="text-gray-700 font-mono">C$ {totalVentasCredito.toFixed(2)}</strong></div>
+              </div>
+
+              {/* Desglose por rubro (Repuestos / Servicios Taller / Otros Servicios) */}
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 text-[11px] text-slate-600">
+                <div>Repuestos: <strong className="text-amber-800 font-mono">C$ {breakdownTotals.productos.toFixed(2)}</strong></div>
+                <div>Serv. Taller: <strong className="text-indigo-800 font-mono">C$ {breakdownTotals.serviciosTaller.toFixed(2)}</strong></div>
+                <div>Otros Serv.: <strong className="text-sky-800 font-mono">C$ {breakdownTotals.serviciosGenerales.toFixed(2)}</strong></div>
               </div>
             </div>
 
