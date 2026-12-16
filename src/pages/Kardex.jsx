@@ -2,10 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { ref, onValue, push, set } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { 
-  Activity, ArrowDownRight, ArrowUpRight, Search, Filter, 
-  RefreshCw, Package, ShoppingBag, ShoppingCart, SlidersHorizontal, ArrowRightLeft
+  Activity, ArrowDownRight, ArrowUpRight, Search, ArrowRightLeft
 } from 'lucide-react';
-import toast from 'react-hot-toast';
 
 export default function Kardex() {
   const [movimientos, setMovimientos] = useState([]);
@@ -119,9 +117,11 @@ export default function Kardex() {
       if (rawVentas && Object.keys(rawVentas).length > 0) {
         Object.keys(rawVentas).forEach(vKey => {
           const venta = rawVentas[vKey];
+          if (!venta || venta.estado === 'Anulada') return;
           const facturaNum = venta.numero_factura || vKey;
           const fechaVenta = venta.fecha || new Date().toISOString();
-          const sucursalVenta = venta.sucursal || 'SUC-01';
+          const sucursalVenta = venta.id_sucursal || venta.sucursal || 'SUC-01';
+          const usuarioVenta = venta.cajero || venta.usuario || 'Caja POS';
 
           if (Array.isArray(venta.items)) {
             venta.items.forEach(item => {
@@ -145,7 +145,7 @@ export default function Kardex() {
                     id_referencia: facturaNum,
                     stock_anterior: null,
                     stock_nuevo: null,
-                    usuario: 'Caja POS'
+                    usuario: usuarioVenta
                   };
 
                   allMovs.push(reconciledMov);
@@ -162,7 +162,7 @@ export default function Kardex() {
                       tipo_movimiento: 'Salida por Venta',
                       cantidad: Math.abs(Number(item.cantidad || item.qty || 1)),
                       id_referencia: facturaNum,
-                      usuario: 'Caja POS'
+                      usuario: usuarioVenta
                     });
                   } catch (e) {}
                 }
@@ -192,11 +192,15 @@ export default function Kardex() {
 
     return () => {
       clearTimeout(safetyTimer);
+      unsubSuc();
       unsubProd();
       unsubKardex();
       unsubVentas();
     };
   }, []);
+
+  const getCodigoVisible = (mov) =>
+    productos[mov.id_producto]?.codigo_visible || mov.codigo_visible || mov.id_producto || 'N/A';
 
   // Filtros interactivos
   const filtered = movimientos.filter(m => {
@@ -216,13 +220,27 @@ export default function Kardex() {
     const s = search.toLowerCase();
     return (
       (m.nombre_producto || '').toLowerCase().includes(s) ||
+      getCodigoVisible(m).toLowerCase().includes(s) ||
       (m.id_producto || '').toLowerCase().includes(s) ||
-      (m.id_referencia || '').toLowerCase().includes(s)
+      (m.id_referencia || '').toLowerCase().includes(s) ||
+      (m.usuario || '').toLowerCase().includes(s)
     );
   });
 
-  const totalEntradas = movimientos.filter(m => m.isEntrada).length;
-  const totalSalidas = movimientos.filter(m => !m.isEntrada).length;
+  const totalMovimientos = filtered.length;
+  const totalEntradas = filtered.filter(m => m.isEntrada).length;
+  const totalSalidas = filtered.filter(m => !m.isEntrada).length;
+  const unidadesEntradas = filtered
+    .filter(m => m.isEntrada)
+    .reduce((acc, m) => acc + (Number(m.cantidad) || 0), 0);
+  const unidadesSalidas = filtered
+    .filter(m => !m.isEntrada)
+    .reduce((acc, m) => acc + (Number(m.cantidad) || 0), 0);
+
+  const selectedSuc = filtroSucursal !== 'Todas' ? sucursalesMap[filtroSucursal] : null;
+  const scopeLabel = filtroSucursal === 'Todas'
+    ? 'Todas las sucursales'
+    : `[${selectedSuc?.codigo_visible || filtroSucursal}] ${selectedSuc?.short || selectedSuc?.nombre || filtroSucursal}`;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto pb-12">
@@ -241,39 +259,45 @@ export default function Kardex() {
 
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-gray-500 bg-white border border-gray-200 px-3 py-1.5 rounded-xl shadow-xs">
-            Total Movimientos: <strong className="text-purple-700">{movimientos.length}</strong>
+            Mostrando: <strong className="text-purple-700">{totalMovimientos}</strong>
+            {totalMovimientos !== movimientos.length && (
+              <span className="text-gray-400 font-medium"> de {movimientos.length}</span>
+            )}
           </span>
         </div>
       </div>
 
       {/* TARJETAS RESUMEN DE ACTIVIDAD */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-          <div>
+        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <p className="text-xs font-bold text-gray-400 uppercase">Movimientos Totales</p>
-            <h3 className="text-2xl font-black text-gray-800 mt-1">{movimientos.length}</h3>
+            <h3 className="text-2xl font-black text-gray-800 mt-1">{totalMovimientos}</h3>
+            <p className="text-[11px] text-gray-400 mt-0.5 truncate" title={scopeLabel}>{scopeLabel}</p>
           </div>
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
+          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl shrink-0">
             <Activity size={22} />
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-          <div>
+        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <p className="text-xs font-bold text-gray-400 uppercase">Salidas (Ventas / Despachos)</p>
             <h3 className="text-2xl font-black text-red-600 mt-1">{totalSalidas}</h3>
+            <p className="text-[11px] text-gray-400 mt-0.5 truncate">{Number(unidadesSalidas.toFixed(2))} unid. salidas</p>
           </div>
-          <div className="p-3 bg-red-50 text-red-600 rounded-xl">
+          <div className="p-3 bg-red-50 text-red-600 rounded-xl shrink-0">
             <ArrowUpRight size={22} />
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-          <div>
+        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <p className="text-xs font-bold text-gray-400 uppercase">Entradas (Compras / Ingresos)</p>
             <h3 className="text-2xl font-black text-green-600 mt-1">{totalEntradas}</h3>
+            <p className="text-[11px] text-gray-400 mt-0.5 truncate">{Number(unidadesEntradas.toFixed(2))} unid. ingresadas</p>
           </div>
-          <div className="p-3 bg-green-50 text-green-600 rounded-xl">
+          <div className="p-3 bg-green-50 text-green-600 rounded-xl shrink-0">
             <ArrowDownRight size={22} />
           </div>
         </div>
@@ -287,7 +311,7 @@ export default function Kardex() {
           <div className="relative w-full md:w-96">
             <input 
               type="text" 
-              placeholder="Buscar por producto, código (PROD-...) o factura..."
+              placeholder="Buscar por producto, código (P-0001), factura o usuario..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200 bg-white"
@@ -335,17 +359,17 @@ export default function Kardex() {
         </div>
 
         {/* TABLA PRINCIPAL */}
-        <div className="overflow-x-auto">
+        <div className="max-h-[68vh] overflow-x-auto overflow-y-auto custom-scrollbar">
           <table className="w-full text-left text-sm whitespace-nowrap">
-            <thead className="bg-gray-50/80 text-gray-600 font-bold border-b border-gray-100">
+            <thead className="sticky top-0 z-10 bg-gray-50 text-gray-600 font-bold border-b border-gray-100">
               <tr>
-                <th className="p-4">Fecha y Hora</th>
-                <th className="p-4">Tipo Movimiento</th>
-                <th className="p-4">Producto Afectado</th>
-                <th className="p-4 text-center">Cant.</th>
-                <th className="p-4">Referencia / Factura</th>
-                <th className="p-4">Sucursal</th>
-                <th className="p-4">Usuario</th>
+                <th className="px-3 py-3">Fecha y Hora</th>
+                <th className="px-3 py-3">Tipo Movimiento</th>
+                <th className="px-3 py-3">Producto Afectado</th>
+                <th className="px-3 py-3 text-center">Cant.</th>
+                <th className="px-3 py-3">Referencia / Factura</th>
+                <th className="px-3 py-3">Sucursal</th>
+                <th className="px-3 py-3">Usuario</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -372,13 +396,13 @@ export default function Kardex() {
                   
                   return (
                     <tr key={mov.id} className="hover:bg-gray-50/70 transition-colors">
-                      <td className="p-4 text-gray-700 text-xs">
+                      <td className="px-3 py-3 text-gray-700 text-xs">
                         <div className="font-bold text-gray-800">{date.toLocaleDateString()}</div>
                         <div className="text-[11px] text-gray-400">{date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>
                       </td>
 
-                      <td className="p-4">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-bold text-xs ${
+                      <td className="px-3 py-3">
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-xs ${
                           mov.tipo_movimiento.toLowerCase().includes('traspaso')
                             ? 'bg-purple-100 text-purple-900 border border-purple-200'
                             : isEntrada 
@@ -393,14 +417,14 @@ export default function Kardex() {
                         </span>
                       </td>
 
-                      <td className="p-4">
-                        <div className="font-bold text-gray-800 text-sm">{mov.nombre_producto}</div>
-                        <span className="font-mono text-[11px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">
-                          {mov.id_producto || 'N/A'}
+                      <td className="px-3 py-3 whitespace-normal min-w-[200px] max-w-[280px]">
+                        <div className="font-bold text-gray-800 text-sm leading-snug">{mov.nombre_producto}</div>
+                        <span className="font-mono text-[11px] text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded inline-block mt-0.5">
+                          {getCodigoVisible(mov)}
                         </span>
                       </td>
 
-                      <td className="p-4 text-center">
+                      <td className="px-3 py-3 text-center">
                         <span className={`font-black text-sm px-2.5 py-1 rounded-lg ${
                           isEntrada ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'
                         }`}>
@@ -408,13 +432,13 @@ export default function Kardex() {
                         </span>
                       </td>
 
-                      <td className="p-4 font-mono text-gray-700 font-bold text-xs">
+                      <td className="px-3 py-3 font-mono text-gray-700 font-bold text-xs">
                         <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2.5 py-1 rounded-lg inline-block">
                           {mov.id_referencia}
                         </span>
                       </td>
 
-                      <td className="p-4 text-gray-600">
+                      <td className="px-3 py-3 text-gray-600">
                         <span className="bg-gray-100 font-semibold px-2 py-0.5 rounded text-xs" title={sucursalesMap[mov.id_sucursal]?.nombre || mov.id_sucursal}>
                           {sucursalesMap[mov.id_sucursal]?.codigo_visible 
                             ? `[${sucursalesMap[mov.id_sucursal].codigo_visible}] ${sucursalesMap[mov.id_sucursal]?.short || sucursalesMap[mov.id_sucursal]?.nombre || ''}`
@@ -422,7 +446,7 @@ export default function Kardex() {
                         </span>
                       </td>
 
-                      <td className="p-4 text-gray-500 text-xs font-medium">
+                      <td className="px-3 py-3 text-gray-500 text-xs font-medium">
                         {mov.usuario || 'Cajero POS'}
                       </td>
                     </tr>
