@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, push, set, remove, runTransaction } from 'firebase/database';
+import { ref, onValue, push, set, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { 
   Landmark, DollarSign, TrendingUp, TrendingDown, Plus, Minus, Search, 
   Calendar, CreditCard, Filter, ArrowUpRight, ArrowDownRight, FileText, 
   Printer, CheckCircle2, AlertCircle, Clock, Trash2, Tag, ShieldAlert,
-  Wallet, Building, PieChart, Scale, ArrowRightLeft, Building2
+  Wallet, Building, PieChart, Scale, ArrowRightLeft, Building2, BookOpen, Edit2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
@@ -43,7 +43,7 @@ const CATEGORIAS_INGRESOS_DEFAULT = [
 
 export default function Contabilidad() {
   const { confirm } = useConfirm();
-  const { user } = useAuth();
+  const { user, sucursalActiva } = useAuth();
   const [activeTab, setActiveTab] = useState('flujo'); // 'flujo' | 'bancos' | 'apertura' | 'cxp' | 'resultados' | 'categorias'
   
   // Datos desde Firebase
@@ -99,15 +99,23 @@ export default function Contabilidad() {
     observacion: ''
   });
 
-  // Modal para Nueva Factura CxP
+  // Modal para Nueva / Editar Factura o Saldo Inicial (Cuaderno) CxP
   const [isNewCxpModalOpen, setIsNewCxpModalOpen] = useState(false);
+  const [editingCxp, setEditingCxp] = useState(null);
+  const [cxpSaldoMirror, setCxpSaldoMirror] = useState(true);
+  const [showQuickProvCxp, setShowQuickProvCxp] = useState(false);
+  const [quickProvCxpForm, setQuickProvCxpForm] = useState({ nombre: '', telefono: '' });
+  const [cxpMostrarTodasPendientes, setCxpMostrarTodasPendientes] = useState(true);
   const [newCxpForm, setNewCxpForm] = useState({
+    origen: 'saldo_inicial_cuaderno',
     id_proveedor: '',
     numero_factura: '',
+    concepto: '',
     monto_total: '',
-    fecha_emision: new Date().toISOString().split('T')[0],
+    saldo_pendiente: '',
+    fecha_emision: getLocalDateKey(),
     fecha_vencimiento: '',
-    sucursal: 'SUC-01'
+    sucursal: sucursalActiva || 'SUC-01'
   });
 
   useEffect(() => {
@@ -675,38 +683,144 @@ export default function Contabilidad() {
     }
   };
 
-  // Crear Nueva Factura CxP
+  const openCreateNewCxp = () => {
+    setEditingCxp(null);
+    setCxpSaldoMirror(true);
+    setShowQuickProvCxp(false);
+    setQuickProvCxpForm({ nombre: '', telefono: '' });
+    setNewCxpForm({
+      origen: 'saldo_inicial_cuaderno',
+      id_proveedor: '',
+      numero_factura: '',
+      concepto: '',
+      monto_total: '',
+      saldo_pendiente: '',
+      fecha_emision: getLocalDateKey(),
+      fecha_vencimiento: '',
+      sucursal: (filtroSucursal !== 'Todas' ? filtroSucursal : sucursalActiva) || 'SUC-01'
+    });
+    setIsNewCxpModalOpen(true);
+  };
+
+  const openEditCxpModal = (item) => {
+    setEditingCxp(item);
+    setCxpSaldoMirror(false);
+    setShowQuickProvCxp(false);
+    setQuickProvCxpForm({ nombre: '', telefono: '' });
+    setNewCxpForm({
+      origen: item.es_saldo_inicial || item.origen === 'saldo_inicial_cuaderno' ? 'saldo_inicial_cuaderno' : 'manual',
+      id_proveedor: item.id_proveedor || '',
+      numero_factura: item.numero_factura || '',
+      concepto: item.concepto || '',
+      monto_total: String(item.monto_total ?? ''),
+      saldo_pendiente: String(item.saldo_pendiente ?? ''),
+      fecha_emision: item.fecha_emision ? getLocalDateKey(item.fecha_emision) : getLocalDateKey(),
+      fecha_vencimiento: item.fecha_vencimiento ? getLocalDateKey(item.fecha_vencimiento) : '',
+      sucursal: getDocBranch(item)
+    });
+    setIsNewCxpModalOpen(true);
+  };
+
+  const handleQuickCreateProvCxp = async () => {
+    if (!quickProvCxpForm.nombre.trim()) {
+      return toast.error('Ingresa el nombre del proveedor');
+    }
+    try {
+      const provRef = push(ref(rtdb, 'proveedores'));
+      await set(provRef, {
+        nombre: quickProvCxpForm.nombre.trim(),
+        telefono: quickProvCxpForm.telefono.trim(),
+        ruc: '',
+        direccion: '',
+        contacto: '',
+        email: '',
+        fecha_registro: new Date().toISOString()
+      });
+      setNewCxpForm(prev => ({ ...prev, id_proveedor: provRef.key }));
+      setQuickProvCxpForm({ nombre: '', telefono: '' });
+      setShowQuickProvCxp(false);
+      toast.success('Proveedor creado y seleccionado');
+    } catch (err) {
+      toast.error('Error al crear proveedor: ' + err.message);
+    }
+  };
+
+  const handleDeleteManualCxp = async (item) => {
+    const ok = await confirm({
+      title: '¿Eliminar Cuenta por Pagar?',
+      message: `¿Seguro que deseas eliminar "${item.numero_factura}" (${proveedoresMap[item.id_proveedor] || 'Proveedor'}) por C$ ${Number(item.saldo_pendiente || 0).toFixed(2)}?`,
+      confirmText: 'Sí, Eliminar',
+      cancelText: 'Cancelar',
+      isDanger: true
+    });
+    if (!ok) return;
+    try {
+      await remove(ref(rtdb, `cxp/${item.id}`));
+      toast.success('Cuenta por pagar eliminada');
+    } catch (err) {
+      toast.error('Error al eliminar CxP: ' + err.message);
+    }
+  };
+
+  // Crear / Editar Factura o Saldo Inicial (Cuaderno) CxP
   const handleSaveNewCxp = async (e) => {
     e.preventDefault();
-    if (!newCxpForm.id_proveedor || !newCxpForm.numero_factura || !newCxpForm.monto_total) {
-      return toast.error('Complete todos los campos requeridos');
+    if (!newCxpForm.id_proveedor) {
+      return toast.error('Selecciona o crea un proveedor');
+    }
+    const montoTotal = Number(newCxpForm.monto_total);
+    const saldoPend = Number(newCxpForm.saldo_pendiente);
+    if (!montoTotal || montoTotal <= 0) {
+      return toast.error('El monto original debe ser mayor a 0');
+    }
+    if (Number.isNaN(saldoPend) || saldoPend < 0 || saldoPend > montoTotal) {
+      return toast.error('El saldo pendiente debe estar entre 0 y el monto original');
     }
 
     try {
-      const cxpRef = push(ref(rtdb, 'cxp'));
-      const fechaEmis = newCxpForm.fecha_emision || new Date().toISOString().split('T')[0];
-      const fechaVenc = newCxpForm.fecha_vencimiento || new Date(Date.now() + 30*24*60*60*1000).toISOString().split('T')[0];
-      const montoTotal = Number(newCxpForm.monto_total);
+      const esSaldoInicial = newCxpForm.origen === 'saldo_inicial_cuaderno';
+      const folio = newCxpForm.numero_factura.trim()
+        || (esSaldoInicial
+          ? `CUAD-CXP-${Date.now().toString().slice(-4)}`
+          : `MAN-CXP-${Date.now().toString().slice(-4)}`);
+      const fechaEmis = newCxpForm.fecha_emision || getLocalDateKey();
 
-      await set(cxpRef, {
+      const payload = {
         id_proveedor: newCxpForm.id_proveedor,
-        numero_factura: newCxpForm.numero_factura.trim(),
-        fecha_emision: new Date(fechaEmis).toISOString(),
-        fecha_vencimiento: new Date(fechaVenc).toISOString(),
+        numero_factura: folio,
+        concepto: newCxpForm.concepto.trim() || (esSaldoInicial ? 'Saldo inicial trasladado de cuaderno' : 'Cuenta por pagar manual'),
+        fecha_emision: new Date(`${fechaEmis}T12:00:00`).toISOString(),
+        fecha_vencimiento: newCxpForm.fecha_vencimiento ? new Date(`${newCxpForm.fecha_vencimiento}T12:00:00`).toISOString() : '',
         monto_total: montoTotal,
-        saldo_pendiente: montoTotal,
-        estado: 'Pendiente',
-        sucursal: newCxpForm.sucursal
-      });
+        saldo_pendiente: saldoPend,
+        estado: saldoPend <= 0 ? 'Pagado' : 'Pendiente',
+        sucursal: newCxpForm.sucursal || sucursalActiva || 'SUC-01',
+        origen: newCxpForm.origen,
+        es_saldo_inicial: esSaldoInicial,
+        es_manual: true
+      };
 
-      toast.success('Cuenta por pagar a proveedor creada');
+      if (editingCxp) {
+        await update(ref(rtdb, `cxp/${editingCxp.id}`), {
+          ...payload,
+          actualizado_por: user?.nombre_completo || 'Administración',
+          fecha_actualizacion: new Date().toISOString()
+        });
+        toast.success('Cuenta por pagar actualizada');
+      } else {
+        const cxpRef = push(ref(rtdb, 'cxp'));
+        await set(cxpRef, {
+          ...payload,
+          creado_por: user?.nombre_completo || 'Administración',
+          fecha_registro: new Date().toISOString()
+        });
+        toast.success('Deuda / saldo inicial registrado sin alterar inventario');
+      }
+
       setIsNewCxpModalOpen(false);
-      setNewCxpForm({
-        id_proveedor: '', numero_factura: '', monto_total: '',
-        fecha_emision: new Date().toISOString().split('T')[0], fecha_vencimiento: '', sucursal: 'SUC-01'
-      });
+      setEditingCxp(null);
     } catch (err) {
-      toast.error('Error al crear CxP: ' + err.message);
+      toast.error('Error al guardar CxP: ' + err.message);
     }
   };
 
@@ -1149,28 +1263,43 @@ export default function Contabilidad() {
       {activeTab === 'cxp' && (() => {
         const cxpTabList = cxpList.filter(item => {
           if (filtroSucursal !== 'Todas' && getDocBranch(item) !== filtroSucursal) return false;
+          if (cxpMostrarTodasPendientes && item.estado === 'Pendiente') return true;
           if (filtroPeriodo !== 'todo' && !matchesPeriod(item.fecha_emision)) return false;
           return true;
         });
 
         return (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
             <div>
               <h2 className="text-lg font-black text-gray-800 flex items-center gap-2">
                 <CreditCard className="text-rose-500" size={20} />
                 Gestión de Cuentas por Pagar a Proveedores
               </h2>
               <p className="text-xs text-gray-500">
-                Mostrando {cxpTabList.length} factura(s) • <strong className="text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</strong> • {getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta })}
+                Mostrando {cxpTabList.length} factura(s) • <strong className="text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</strong> • {cxpMostrarTodasPendientes ? 'Todas las pendientes + período' : getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta })}
               </p>
             </div>
-            <button
-              onClick={() => setIsNewCxpModalOpen(true)}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors"
-            >
-              <Plus size={16} /> Nueva Factura por Pagar
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCxpMostrarTodasPendientes(v => !v)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  cxpMostrarTodasPendientes
+                    ? 'bg-amber-50 border-amber-300 text-amber-800'
+                    : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                {cxpMostrarTodasPendientes ? 'Mostrando todas las pendientes' : 'Solo emitidas en período'}
+              </button>
+              <button
+                type="button"
+                onClick={openCreateNewCxp}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <BookOpen size={16} /> + Registrar Deuda / Cuaderno
+              </button>
+            </div>
           </div>
 
           {/* TABLA DE CxP */}
@@ -1181,7 +1310,7 @@ export default function Contabilidad() {
                   <tr>
                     <th className="p-3.5">Proveedor</th>
                     <th className="p-3.5">Sucursal</th>
-                    <th className="p-3.5">Factura #</th>
+                    <th className="p-3.5">Factura / Folio #</th>
                     <th className="p-3.5">Emisión</th>
                     <th className="p-3.5">Vencimiento</th>
                     <th className="p-3.5 text-right">Monto Original</th>
@@ -1205,19 +1334,33 @@ export default function Contabilidad() {
                       const isVencida = isPendiente && fechaVenc && fechaVenc < new Date();
                       const branchObj = sucursalesList.find(s => s.id === getDocBranch(item));
                       const branchTag = branchObj ? `[${branchObj.codigo_visible || branchObj.id}] ${branchObj.short || branchObj.nombre || ''}` : getDocBranch(item);
+                      const isManual = Boolean(item.es_manual || item.es_saldo_inicial || item.origen === 'saldo_inicial_cuaderno' || item.origen === 'manual');
+                      const isCuaderno = Boolean(item.es_saldo_inicial || item.origen === 'saldo_inicial_cuaderno');
 
                       return (
                         <tr key={item.id} className="hover:bg-gray-50 transition-colors">
-                          <td className="p-3.5 font-bold text-gray-800">
-                            {nombreProv}
+                          <td className="p-3.5 whitespace-normal min-w-[180px] max-w-[260px]">
+                            <div className="font-bold text-gray-800">{nombreProv}</div>
+                            {item.concepto && (
+                              <div className="text-[11px] text-gray-500 mt-0.5 leading-snug">{item.concepto}</div>
+                            )}
                           </td>
                           <td className="p-3.5">
                             <span className="bg-gray-100 text-gray-700 font-semibold px-2 py-0.5 rounded text-xs">
                               {branchTag}
                             </span>
                           </td>
-                          <td className="p-3.5 font-mono text-xs text-blue-600 font-bold">
-                            {item.numero_factura}
+                          <td className="p-3.5">
+                            <div className="font-mono text-xs text-blue-600 font-bold">{item.numero_factura}</div>
+                            {isCuaderno ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5">
+                                <BookOpen size={10} /> Cuaderno / Inicial
+                              </span>
+                            ) : isManual ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded mt-0.5">
+                                Manual
+                              </span>
+                            ) : null}
                           </td>
                           <td className="p-3.5 text-xs text-gray-500">
                             {item.fecha_emision ? new Date(item.fecha_emision).toLocaleDateString('es-NI') : '-'}
@@ -1225,7 +1368,7 @@ export default function Contabilidad() {
                           <td className="p-3.5 text-xs">
                             <span className={isVencida ? 'text-rose-600 font-bold flex items-center gap-1' : 'text-gray-500'}>
                               {isVencida && <AlertCircle size={12} />}
-                              {fechaVenc ? fechaVenc.toLocaleDateString('es-NI') : '-'}
+                              {fechaVenc ? fechaVenc.toLocaleDateString('es-NI') : 'Sin vencimiento'}
                             </span>
                           </td>
                           <td className="p-3.5 text-right font-medium text-gray-600">
@@ -1240,22 +1383,44 @@ export default function Contabilidad() {
                             </span>
                           </td>
                           <td className="p-3.5 text-center">
-                            {isPendiente && (
-                              <button
-                                onClick={() => {
-                                  setAbonoModal(item);
-                                  setAbonoForm({
-                                    monto: item.saldo_pendiente,
-                                    metodo_pago: 'Efectivo',
-                                    comprobante: '',
-                                    observacion: ''
-                                  });
-                                }}
-                                className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1 rounded-lg text-xs font-bold transition-colors"
-                              >
-                                Abonar / Pagar
-                              </button>
-                            )}
+                            <div className="inline-flex items-center gap-1.5">
+                              {isPendiente && (
+                                <button
+                                  onClick={() => {
+                                    setAbonoModal(item);
+                                    setAbonoForm({
+                                      monto: item.saldo_pendiente,
+                                      metodo_pago: 'Efectivo',
+                                      comprobante: '',
+                                      observacion: ''
+                                    });
+                                  }}
+                                  className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                                >
+                                  Abonar / Pagar
+                                </button>
+                              )}
+                              {isManual && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditCxpModal(item)}
+                                    className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                                    title="Editar registro de cuaderno / manual"
+                                  >
+                                    <Edit2 size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteManualCxp(item)}
+                                    className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                    title="Eliminar registro manual"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1880,12 +2045,17 @@ export default function Contabilidad() {
         </div>
       )}
 
-      {/* ================= MODAL NUEVA FACTURA CxP ================= */}
+      {/* ================= MODAL NUEVA / EDITAR FACTURA O SALDO INICIAL (CUADERNO) CxP ================= */}
       {isNewCxpModalOpen && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in overflow-hidden">
-          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-            <div className="p-4 sm:p-5 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center shrink-0">
-              <h3 className="text-base font-bold text-gray-800">Registrar Factura por Pagar a Proveedor</h3>
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="p-4 sm:p-5 border-b border-gray-100 bg-blue-50/70 flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-2">
+                <BookOpen className="text-blue-600" size={20} />
+                <h3 className="text-base font-black text-gray-800">
+                  {editingCxp ? 'Editar Cuenta por Pagar' : 'Registrar Deuda / Saldo Inicial (Cuaderno)'}
+                </h3>
+              </div>
               <button 
                 type="button" 
                 onClick={() => setIsNewCxpModalOpen(false)} 
@@ -1897,50 +2067,160 @@ export default function Contabilidad() {
 
             <form onSubmit={handleSaveNewCxp} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
-                <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Proveedor *</label>
-                  <TokenizedSearchSelect
-                    options={proveedoresList.map(p => ({
-                      id: p.id,
-                      value: p.id,
-                      label: p.nombre,
-                      sublabel: [p.telefono1, p.contacto ? `Contacto: ${p.contacto}` : '', p.ruc ? `RUC: ${p.ruc}` : ''].filter(Boolean).join(' • '),
-                      searchFields: [p.nombre, p.telefono1, p.telefono2, p.contacto, p.ruc, p.direccion]
-                    }))}
-                    value={newCxpForm.id_proveedor}
-                    onChange={sel => setNewCxpForm({ ...newCxpForm, id_proveedor: sel ? (sel.id || sel.value) : '' })}
-                    placeholder="Buscar proveedor por nombre, RUC o teléfono..."
-                    icon={Building}
-                  />
+                <div className="bg-blue-50 border border-blue-200 text-blue-900 rounded-xl p-3 text-xs leading-relaxed">
+                  <strong>Para saldos viejos o de cuaderno:</strong> registra directamente la deuda con el proveedor <strong>sin ingresar productos al inventario ni crear compras nuevas</strong>. Sus futuros abonos saldrán de Contabilidad al pagarse.
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Número de Factura *</label>
-                  <input
-                    required
-                    type="text"
-                    placeholder="Ej: F-10293"
-                    value={newCxpForm.numero_factura}
-                    onChange={e => setNewCxpForm({ ...newCxpForm, numero_factura: e.target.value })}
-                    className="w-full border p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                  />
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Tipo de Registro</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setNewCxpForm(prev => ({ ...prev, origen: 'saldo_inicial_cuaderno' }))}
+                      className={`p-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                        newCxpForm.origen === 'saldo_inicial_cuaderno'
+                          ? 'bg-amber-100 border-amber-400 text-amber-900'
+                          : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                      }`}
+                    >
+                      <BookOpen size={14} /> Saldo Inicial / Cuaderno
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewCxpForm(prev => ({ ...prev, origen: 'manual' }))}
+                      className={`p-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                        newCxpForm.origen === 'manual'
+                          ? 'bg-blue-100 border-blue-400 text-blue-900'
+                          : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Plus size={14} /> Factura Manual Directa
+                    </button>
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto Total Factura (C$) *</label>
-                  <input
-                    required
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    placeholder="0.00"
-                    value={newCxpForm.monto_total}
-                    onChange={e => setNewCxpForm({ ...newCxpForm, monto_total: e.target.value })}
-                    className="w-full border p-2.5 rounded-xl font-black text-xl text-gray-900 outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-gray-600 uppercase">Proveedor *</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickProvCxp(v => !v)}
+                      className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus size={13} /> {showQuickProvCxp ? 'Cancelar nuevo proveedor' : '+ Nuevo Proveedor'}
+                    </button>
+                  </div>
+
+                  {showQuickProvCxp ? (
+                    <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-2.5">
+                      <p className="text-[11px] font-bold text-blue-900">Crear proveedor rápido (se guardará en el catálogo):</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          placeholder="Nombre del proveedor *"
+                          value={quickProvCxpForm.nombre}
+                          onChange={e => setQuickProvCxpForm(prev => ({ ...prev, nombre: e.target.value }))}
+                          className="border border-blue-200 bg-white p-2 rounded-lg text-xs font-semibold outline-none focus:border-blue-500"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Teléfono (opcional)"
+                          value={quickProvCxpForm.telefono}
+                          onChange={e => setQuickProvCxpForm(prev => ({ ...prev, telefono: e.target.value }))}
+                          className="border border-blue-200 bg-white p-2 rounded-lg text-xs font-semibold outline-none focus:border-blue-500"
+                        />
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={handleQuickCreateProvCxp}
+                          className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+                        >
+                          Guardar y Seleccionar Proveedor
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <TokenizedSearchSelect
+                      options={proveedoresList.map(p => ({
+                        id: p.id,
+                        value: p.id,
+                        label: p.nombre,
+                        sublabel: [p.telefono1 || p.telefono, p.contacto ? `Contacto: ${p.contacto}` : '', p.ruc ? `RUC: ${p.ruc}` : ''].filter(Boolean).join(' • '),
+                        searchFields: [p.nombre, p.telefono1, p.telefono2, p.telefono, p.contacto, p.ruc, p.direccion]
+                      }))}
+                      value={newCxpForm.id_proveedor}
+                      onChange={sel => setNewCxpForm({ ...newCxpForm, id_proveedor: sel ? (sel.id || sel.value) : '' })}
+                      placeholder="Buscar proveedor por nombre, RUC o teléfono..."
+                      icon={Building}
+                    />
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">No. Factura / Ref. Cuaderno</label>
+                    <input
+                      type="text"
+                      placeholder="Opcional (ej: CUAD-01)"
+                      value={newCxpForm.numero_factura}
+                      onChange={e => setNewCxpForm({ ...newCxpForm, numero_factura: e.target.value })}
+                      className="w-full border p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Concepto / Detalle</label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Saldo viejo anotado en cuaderno"
+                      value={newCxpForm.concepto}
+                      onChange={e => setNewCxpForm({ ...newCxpForm, concepto: e.target.value })}
+                      className="w-full border p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto Original (C$) *</label>
+                    <input
+                      required
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      placeholder="0.00"
+                      value={newCxpForm.monto_total}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setNewCxpForm(prev => ({
+                          ...prev,
+                          monto_total: val,
+                          saldo_pendiente: cxpSaldoMirror ? val : prev.saldo_pendiente
+                        }));
+                      }}
+                      className="w-full border p-2.5 rounded-xl font-black text-lg text-gray-900 outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Saldo Pendiente Actual (C$) *</label>
+                    <input
+                      required
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max={newCxpForm.monto_total || undefined}
+                      placeholder="Lo que se debe hoy"
+                      value={newCxpForm.saldo_pendiente}
+                      onChange={e => {
+                        setCxpSaldoMirror(false);
+                        setNewCxpForm(prev => ({ ...prev, saldo_pendiente: e.target.value }));
+                      }}
+                      className="w-full border border-rose-300 bg-rose-50/40 p-2.5 rounded-xl font-black text-lg text-rose-700 outline-none focus:ring-2 focus:ring-rose-500 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Fecha Emisión</label>
                     <input
@@ -1951,7 +2231,7 @@ export default function Contabilidad() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Fecha Vence</label>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Vencimiento (Opc.)</label>
                     <input
                       type="date"
                       value={newCxpForm.fecha_vencimiento}
@@ -1993,7 +2273,7 @@ export default function Contabilidad() {
                   type="submit"
                   className="bg-blue-600 hover:bg-blue-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-blue-200 transition-all active:scale-95"
                 >
-                  Guardar Factura
+                  {editingCxp ? 'Guardar Cambios' : 'Registrar Deuda'}
                 </button>
               </div>
             </form>
