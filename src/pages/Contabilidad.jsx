@@ -14,6 +14,7 @@ import Select from 'react-select';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BancosManager from '../components/contabilidad/BancosManager';
 import AsientoApertura from '../components/contabilidad/AsientoApertura';
+import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov } from '../utils/integrityService';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
 
 const CATEGORIAS_GASTOS_DEFAULT = [
@@ -367,11 +368,12 @@ export default function Contabilidad() {
         rawMov: m
       });
       if (m.id_referencia) registeredRefs.add(m.id_referencia);
+      if (m.id_movimiento_caja) registeredRefs.add(m.id_movimiento_caja);
     });
 
     // 1b. Respaldo de movimientos_caja si alguno no tuviera asiento en movimientos_contables
     movimientosCaja.forEach(mc => {
-      if (!mc || registeredRefs.has(mc.id)) return;
+      if (!mc || registeredRefs.has(mc.id) || (mc.id_deuda_empleado && registeredRefs.has(mc.id_deuda_empleado))) return;
       const montoMc = Number(mc.monto_cordobas ?? mc.monto ?? 0);
       const isAdelantoMc = (mc.tipo || '').toLowerCase().includes('adelanto') || (mc.tipo || '').toLowerCase().includes('préstamo');
       list.push({
@@ -388,7 +390,9 @@ export default function Contabilidad() {
         beneficiario: mc.recibido_por || '-',
         sucursal: mc.sucursal || 'SUC-01',
         usuario: mc.cajero || 'Cajero',
-        esManual: false
+        esManual: false,
+        esMovimientoCaja: true,
+        rawMovCaja: mc
       });
     });
 
@@ -452,6 +456,7 @@ export default function Contabilidad() {
       if (c.metodo_pago !== 'Crédito' && !registeredRefs.has(c.id)) {
         list.push({
           id: `comp-${c.id}`,
+          compraId: c.id,
           fecha: c.fecha,
           tipo: 'Egreso',
           categoria: 'Compra de Repuestos (Contado)',
@@ -461,8 +466,10 @@ export default function Contabilidad() {
           comprobante: c.numero_factura || c.id,
           beneficiario: c.nombre_proveedor || 'Proveedor',
           sucursal: c.sucursal || 'SUC-01',
-          usuario: 'Compras',
-          esManual: false
+          usuario: c.usuario_registro || 'Compras',
+          esManual: false,
+          esCompra: true,
+          rawCompra: c
         });
       }
     });
@@ -636,7 +643,17 @@ export default function Contabilidad() {
       });
 
       // Sincronizar si proviene de un turno POS (movimientos_caja)
-      if (m.id_turno && m.id_referencia) {
+      const linkedMc = movimientosCaja.find((mc) =>
+        mc && (
+          (m.id_movimiento_caja && mc.id === m.id_movimiento_caja) ||
+          (m.id_referencia && mc.id === m.id_referencia) ||
+          (m.id_referencia && mc.id_deuda_empleado === m.id_referencia && (!m.id_turno || mc.id_turno === m.id_turno))
+        )
+      );
+      const mcId = linkedMc?.id || (m.id_turno && m.id_referencia ? m.id_referencia : null);
+      const turnoId = linkedMc?.id_turno || m.id_turno || null;
+
+      if (mcId) {
         const mcPayload = {
           monto: newMonto,
           monto_cordobas: newMonto,
@@ -645,12 +662,16 @@ export default function Contabilidad() {
           recibido_por: editMovForm.beneficiario.trim() || 'N/A',
           fecha: newFechaIso
         };
-        await update(ref(rtdb, `turnos_caja/${m.id_turno}/movimientos/${m.id_referencia}`), mcPayload).catch(() => {});
-        await update(ref(rtdb, `movimientos_caja/${m.id_referencia}`), mcPayload).catch(() => {});
+        await update(ref(rtdb, `movimientos_caja/${mcId}`), mcPayload).catch(() => {});
+        if (turnoId) {
+          await update(ref(rtdb, `turnos_caja/${turnoId}/movimientos/${mcId}`), mcPayload).catch(() => {});
+        }
+      }
 
+      if (turnoId) {
         const deltaMonto = newMonto - oldMonto;
         if (Math.abs(deltaMonto) > 0.001) {
-          await runTransaction(ref(rtdb, `turnos_caja/${m.id_turno}/total_salidas_efectivo`), (cur) => {
+          await runTransaction(ref(rtdb, `turnos_caja/${turnoId}/total_salidas_efectivo`), (cur) => {
             return Math.max(0, Number(((Number(cur) || 0) + deltaMonto).toFixed(2)));
           });
         }
@@ -721,6 +742,19 @@ export default function Contabilidad() {
         motivo_edicion: editVentaForm.motivo_edicion.trim() || 'Corrección administrativa de factura'
       });
 
+      if (v.id_turno && v.metodo_pago !== editVentaForm.metodo_pago) {
+        const montoVenta = Number(v.total || editVentaModal.monto || 0);
+        if (v.metodo_pago === 'Efectivo' && editVentaForm.metodo_pago !== 'Efectivo') {
+          await runTransaction(ref(rtdb, `turnos_caja/${v.id_turno}/total_ventas_efectivo`), (cur) => {
+            return Math.max(0, Number(((Number(cur) || 0) - montoVenta).toFixed(2)));
+          });
+        } else if (v.metodo_pago !== 'Efectivo' && editVentaForm.metodo_pago === 'Efectivo') {
+          await runTransaction(ref(rtdb, `turnos_caja/${v.id_turno}/total_ventas_efectivo`), (cur) => {
+            return Number(((Number(cur) || 0) + montoVenta).toFixed(2));
+          });
+        }
+      }
+
       if (editVentaForm.metodo_pago === 'Crédito Empleado' && editVentaForm.empleado_deudor) {
         const deudasSnap = await get(ref(rtdb, 'deudas_empleados'));
         let foundKey = null;
@@ -754,6 +788,16 @@ export default function Contabilidad() {
             desembolso_registrado: false,
             estado: 'Activo'
           });
+        }
+      } else if (v.metodo_pago === 'Crédito Empleado' && editVentaForm.metodo_pago !== 'Crédito Empleado') {
+        const deudasSnap = await get(ref(rtdb, 'deudas_empleados'));
+        if (deudasSnap.exists()) {
+          const val = deudasSnap.val();
+          for (const k of Object.keys(val)) {
+            if (val[k]?.id_factura === ventaId || (v.numero_factura && val[k]?.numero_factura === v.numero_factura)) {
+              await remove(ref(rtdb, `deudas_empleados/${k}`));
+            }
+          }
         }
       }
 
@@ -862,21 +906,88 @@ export default function Contabilidad() {
     }
   };
 
-  // Anular Movimiento Manual
-  const handleDeleteManualMov = async (id, concepto) => {
+  // Anular / Eliminar Movimiento Manual (Solo SuperAdmin, revierte caja/banco/RRHH si aplica)
+  const handleDeleteManualMov = async (tx) => {
+    if (!isSuperAdmin) {
+      return toast.error('Solo el SuperAdministrador puede eliminar movimientos contables.');
+    }
+    const rawMov = tx.rawMov || {};
     const ok = await confirm({
-      title: '¿Anular movimiento contable?',
-      message: `¿Está seguro de anular el movimiento contable "${concepto}"?`,
-      confirmText: 'Sí, Anular Movimiento',
+      title: '¿Anular y eliminar movimiento contable?',
+      message: `¿Está seguro de eliminar "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)}?\n\nSi este movimiento descontó efectivo de Caja POS, afectó una cuenta bancaria o estuvo vinculado a un adelanto RRHH, también se revertirá automáticamente.`,
+      confirmText: 'Sí, Eliminar Movimiento',
       cancelText: 'Cancelar',
       isDanger: true
     });
     if (!ok) return;
+    const toastId = toast.loading('Eliminando asiento y revirtiendo saldos...');
     try {
-      await remove(ref(rtdb, `movimientos_contables/${id}`));
-      toast.success('Movimiento contable anulado');
+      await reverseAndDeleteContableMov(rawMov, tx.id, movimientosCaja);
+      toast.success('Movimiento contable eliminado y saldos actualizados', { id: toastId });
     } catch (err) {
-      toast.error('Error al anular: ' + err.message);
+      toast.error('Error al anular: ' + err.message, { id: toastId });
+    }
+  };
+
+  // Anular y Eliminar Venta / Factura POS (incluyendo Crédito Empleado / CxC) desde Contabilidad (Solo SuperAdmin)
+  const handleDeleteVentaPOS = async (tx) => {
+    if (!isSuperAdmin || !tx.rawVenta) return;
+    const num = tx.rawVenta.numero_factura || tx.comprobante || tx.ventaId;
+    const ok = await confirm({
+      title: `¿Anular y Eliminar Factura ${num}?`,
+      message: `¿Estás seguro de eliminar el movimiento "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)} (registrado por ${tx.usuario})?\n\nEsta acción ejecutará una reversión completa en cascada:\n• Devolverá el stock vendido a la bodega y registrará el reingreso en Kardex\n• Eliminará la Deuda de Empleado (RRHH), Cuenta por Cobrar (CxC), Orden de Trabajo o Pendiente de Entrega vinculado\n• Revertirá el monto del turno de caja o cuenta bancaria.`,
+      confirmText: 'Sí, Anular y Eliminar',
+      cancelText: 'Cancelar',
+      isDanger: true
+    });
+    if (!ok) return;
+    const toastId = toast.loading(`Anulando ${num} y revirtiendo registros...`);
+    try {
+      await reverseAndDeleteSale(tx.rawVenta, user?.nombre_completo || 'SuperAdmin');
+      toast.success(`Factura ${num} eliminada y saldos/inventario revertidos`, { id: toastId });
+    } catch (err) {
+      toast.error('Error al anular factura: ' + err.message, { id: toastId });
+    }
+  };
+
+  // Eliminar Movimiento de Caja POS huérfano (Solo SuperAdmin)
+  const handleDeleteMovCaja = async (tx) => {
+    if (!isSuperAdmin || !tx.rawMovCaja) return;
+    const ok = await confirm({
+      title: '¿Eliminar salida de Caja POS?',
+      message: `¿Estás seguro de eliminar "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)}?\n\nSe descontará de las salidas del turno de caja correspondiente.`,
+      confirmText: 'Sí, Eliminar Salida',
+      cancelText: 'Cancelar',
+      isDanger: true
+    });
+    if (!ok) return;
+    const toastId = toast.loading('Eliminando movimiento de caja...');
+    try {
+      await reverseAndDeleteCashMov(tx.rawMovCaja);
+      toast.success('Salida de caja eliminada y turno ajustado', { id: toastId });
+    } catch (err) {
+      toast.error('Error al eliminar salida de caja: ' + err.message, { id: toastId });
+    }
+  };
+
+  // Anular y Eliminar Compra al Contado (Solo SuperAdmin)
+  const handleDeleteCompraContado = async (tx) => {
+    if (!isSuperAdmin || !tx.rawCompra) return;
+    const num = tx.rawCompra.numero_factura || tx.comprobante || tx.compraId;
+    const ok = await confirm({
+      title: `¿Anular y Eliminar Compra ${num}?`,
+      message: `¿Estás seguro de eliminar la compra "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)}?\n\nSe restará el stock ingresado en inventario, se registrará en Kardex y se revertirá CxP/banco.`,
+      confirmText: 'Sí, Eliminar Compra',
+      cancelText: 'Cancelar',
+      isDanger: true
+    });
+    if (!ok) return;
+    const toastId = toast.loading(`Anulando compra ${num}...`);
+    try {
+      await reverseAndDeletePurchase(tx.rawCompra, user?.nombre_completo || 'SuperAdmin');
+      toast.success(`Compra ${num} eliminada y saldos revertidos`, { id: toastId });
+    } catch (err) {
+      toast.error('Error al eliminar compra: ' + err.message, { id: toastId });
     }
   };
 
@@ -1467,7 +1578,7 @@ export default function Contabilidad() {
 
           {/* TABLA DEL LIBRO DIARIO */}
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto custom-scrollbar">
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100 text-xs uppercase">
                   <tr>
@@ -1523,12 +1634,12 @@ export default function Contabilidad() {
                               {isCredito ? 'Crédito' : isIngreso ? 'Entrada' : 'Salida'}
                             </span>
                           </td>
-                          <td className="p-3.5">
-                            <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded">
+                          <td className="p-3.5 whitespace-normal max-w-[180px]">
+                            <span className="inline-block text-xs font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded leading-snug">
                               {t.categoria}
                             </span>
                           </td>
-                          <td className="p-3.5 font-medium text-gray-800 max-w-xs break-words" title={t.concepto}>
+                          <td className="p-3.5 whitespace-normal font-medium text-gray-800 min-w-[230px] max-w-[340px] break-words leading-snug" title={t.concepto}>
                             {t.concepto}
                           </td>
                           <td className="p-3.5 font-mono text-xs text-gray-500">
@@ -1554,41 +1665,79 @@ export default function Contabilidad() {
                             {t.usuario}
                           </td>
                           <td className="p-3.5 text-center">
-                            <div className="inline-flex items-center gap-1">
-                              {isSuperAdmin && t.esManual && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditMov(t)}
-                                  className="text-gray-400 hover:text-blue-600 p-1 rounded transition-colors cursor-pointer"
-                                  title="Corregir asiento contable (SuperAdmin)"
-                                >
-                                  <Edit2 size={14} />
-                                </button>
-                              )}
-                              {isSuperAdmin && t.esVentaPOS && t.ventaId && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditVenta(t)}
-                                  className="text-gray-400 hover:text-indigo-600 p-1 rounded transition-colors cursor-pointer"
-                                  title="Corregir sucursal, método o empleado deudor de factura (SuperAdmin)"
-                                >
-                                  <Edit2 size={14} />
-                                </button>
-                              )}
-                              {t.esManual ? (
-                                <button
-                                  onClick={() => handleDeleteManualMov(t.id, t.concepto)}
-                                  className="text-gray-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
-                                  title="Anular este asiento contable manual"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              ) : (
-                                !isSuperAdmin && (
-                                  <span className="text-[10px] text-gray-300 font-mono" title="Registro automático del sistema">Auto</span>
-                                )
-                              )}
-                            </div>
+                            {isSuperAdmin ? (
+                              <div className="inline-flex items-center gap-1">
+                                {t.esManual && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditMov(t)}
+                                      className="text-gray-400 hover:text-blue-600 p-1 rounded transition-colors cursor-pointer"
+                                      title="Corregir asiento contable (SuperAdmin)"
+                                    >
+                                      <Edit2 size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteManualMov(t)}
+                                      className="text-gray-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
+                                      title="Anular y eliminar asiento contable (SuperAdmin)"
+                                    >
+                                      <Trash2 size={15} />
+                                    </button>
+                                  </>
+                                )}
+                                {t.esVentaPOS && t.ventaId && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditVenta(t)}
+                                      className="text-gray-400 hover:text-indigo-600 p-1 rounded transition-colors cursor-pointer"
+                                      title="Corregir sucursal, método o empleado deudor de factura (SuperAdmin)"
+                                    >
+                                      <Edit2 size={14} />
+                                    </button>
+                                    {t.rawVenta && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteVentaPOS(t)}
+                                        className="text-gray-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
+                                        title="Anular y eliminar factura POS + revertir inventario/deuda (SuperAdmin)"
+                                      >
+                                        <Trash2 size={15} />
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                                {t.esMovimientoCaja && t.rawMovCaja && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteMovCaja(t)}
+                                    className="text-gray-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
+                                    title="Eliminar salida de caja y ajustar turno (SuperAdmin)"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                )}
+                                {t.esCompra && t.rawCompra && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCompraContado(t)}
+                                    className="text-gray-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
+                                    title="Anular compra y revertir inventario/banco (SuperAdmin)"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                )}
+                                {!t.esManual && !t.esVentaPOS && !t.esMovimientoCaja && !t.esCompra && (
+                                  <span className="text-[10px] text-gray-300 font-mono" title="Registro derivado de abono CxC/CxP">Abono</span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-gray-300 font-mono" title="Solo lectura (requiere SuperAdmin para modificar o eliminar)">
+                                {t.esManual ? 'Manual' : 'Auto'}
+                              </span>
+                            )}
                           </td>
                         </tr>
                       );

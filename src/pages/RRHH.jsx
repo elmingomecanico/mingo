@@ -832,6 +832,7 @@ export default function RRHH() {
         numero_comprobante: cleanComp || turno.numero_turno || movKey,
         beneficiario: empleadoNombre,
         id_referencia: deudaId,
+        id_movimiento_caja: movKey,
         id_turno: turno.id,
         id_caja: turno.id_caja || null,
         cajero: turno.cajero_nombre || actor,

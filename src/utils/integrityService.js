@@ -108,7 +108,11 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin') 
   if (deudasSnap.exists()) {
     const deudasData = deudasSnap.val();
     for (const [dId, deuda] of Object.entries(deudasData)) {
-      if (deuda.id_factura === saleId || (deuda.motivo && deuda.motivo.includes(numFactura))) {
+      if (
+        deuda.id_factura === saleId ||
+        (numFactura && deuda.numero_factura === numFactura) ||
+        (deuda.motivo && numFactura && deuda.motivo.includes(numFactura))
+      ) {
         multiUpdates[`deudas_empleados/${dId}`] = null;
       }
     }
@@ -392,6 +396,118 @@ export const deleteProductCleanly = async (prodId) => {
       if (invBranches[branchKey] && typeof invBranches[branchKey] === 'object' && invBranches[branchKey][prodId] !== undefined) {
         multiUpdates[`inventario/${branchKey}/${prodId}`] = null;
       }
+    }
+  }
+
+  await update(ref(rtdb), multiUpdates);
+};
+
+/**
+ * Elimina un movimiento de `movimientos_contables` revirtiendo también:
+ * 1. Salida vinculada en `movimientos_caja` y `turnos_caja/{id_turno}/movimientos` + `total_salidas_efectivo`.
+ * 2. Saldo bancario y registro en `movimientos_bancarios` si afectó una cuenta bancaria.
+ * 3. Marca de desembolso en `deudas_empleados` si el asiento nació de un adelanto/préstamo RRHH.
+ */
+export const reverseAndDeleteContableMov = async (rawMov = {}, movId, movCajaList = []) => {
+  if (!movId) throw new Error('ID de movimiento contable inválido');
+
+  const multiUpdates = {
+    [`movimientos_contables/${movId}`]: null
+  };
+
+  const linkedMc = movCajaList.find((mc) =>
+    mc && (
+      (rawMov.id_movimiento_caja && mc.id === rawMov.id_movimiento_caja) ||
+      (rawMov.id_referencia && mc.id === rawMov.id_referencia) ||
+      (rawMov.id_referencia && mc.id_deuda_empleado === rawMov.id_referencia && (!rawMov.id_turno || mc.id_turno === rawMov.id_turno))
+    )
+  );
+
+  const mcIdToRemove = linkedMc?.id || rawMov.id_movimiento_caja || null;
+  const turnoIdToAdjust = linkedMc?.id_turno || rawMov.id_turno || null;
+  const montoCaja = Number(linkedMc?.monto_cordobas ?? linkedMc?.monto ?? rawMov.monto ?? 0);
+
+  if (mcIdToRemove) {
+    multiUpdates[`movimientos_caja/${mcIdToRemove}`] = null;
+    if (turnoIdToAdjust) {
+      multiUpdates[`turnos_caja/${turnoIdToAdjust}/movimientos/${mcIdToRemove}`] = null;
+    }
+  }
+
+  if (turnoIdToAdjust && (linkedMc || rawMov.id_movimiento_caja || rawMov.id_referencia) && montoCaja > 0) {
+    await runTransaction(ref(rtdb, `turnos_caja/${turnoIdToAdjust}/total_salidas_efectivo`), (cur) => {
+      return Math.max(0, Number(((Number(cur) || 0) - montoCaja).toFixed(2)));
+    });
+  }
+
+  if (rawMov.id_cuenta_bancaria) {
+    const montoRev = Number(rawMov.monto || 0);
+    const delta = rawMov.tipo === 'Ingreso' ? -montoRev : montoRev;
+    if (Math.abs(delta) > 0.001) {
+      await runTransaction(ref(rtdb, `cuentas_bancarias/${rawMov.id_cuenta_bancaria}/saldo_actual`), (cur) => {
+        return Number(((Number(cur) || 0) + delta).toFixed(2));
+      });
+    }
+
+    const movBancSnap = await get(ref(rtdb, 'movimientos_bancarios'));
+    if (movBancSnap.exists()) {
+      const mbData = movBancSnap.val();
+      for (const [mbId, mb] of Object.entries(mbData)) {
+        if (
+          mb &&
+          mb.id_cuenta === rawMov.id_cuenta_bancaria &&
+          mb.fecha === rawMov.fecha &&
+          Math.abs(Number(mb.monto || 0) - montoRev) < 0.01
+        ) {
+          multiUpdates[`movimientos_bancarios/${mbId}`] = null;
+        }
+      }
+    }
+  }
+
+  if (rawMov.id_referencia) {
+    const deudaRef = ref(rtdb, `deudas_empleados/${rawMov.id_referencia}`);
+    const deudaSnap = await get(deudaRef);
+    if (deudaSnap.exists()) {
+      const deudaData = deudaSnap.val();
+      if (deudaData?.desembolso_registrado) {
+        multiUpdates[`deudas_empleados/${rawMov.id_referencia}/desembolso_registrado`] = false;
+        multiUpdates[`deudas_empleados/${rawMov.id_referencia}/desembolso_origen`] = 'sin_desembolso';
+        multiUpdates[`deudas_empleados/${rawMov.id_referencia}/desembolso_etiqueta`] = 'Salida contable anulada';
+      }
+    }
+  }
+
+  await update(ref(rtdb), multiUpdates);
+};
+
+/**
+ * Elimina un movimiento huérfano de `movimientos_caja` (y del turno correspondiente)
+ * descontando su monto de `total_salidas_efectivo`.
+ */
+export const reverseAndDeleteCashMov = async (mc) => {
+  if (!mc || !mc.id) throw new Error('Movimiento de caja inválido');
+
+  const multiUpdates = {
+    [`movimientos_caja/${mc.id}`]: null
+  };
+
+  if (mc.id_turno) {
+    multiUpdates[`turnos_caja/${mc.id_turno}/movimientos/${mc.id}`] = null;
+    const montoRev = Number(mc.monto_cordobas ?? mc.monto ?? 0);
+    if (montoRev > 0) {
+      await runTransaction(ref(rtdb, `turnos_caja/${mc.id_turno}/total_salidas_efectivo`), (cur) => {
+        return Math.max(0, Number(((Number(cur) || 0) - montoRev).toFixed(2)));
+      });
+    }
+  }
+
+  if (mc.id_deuda_empleado) {
+    const deudaSnap = await get(ref(rtdb, `deudas_empleados/${mc.id_deuda_empleado}`));
+    if (deudaSnap.exists() && deudaSnap.val()?.desembolso_registrado) {
+      multiUpdates[`deudas_empleados/${mc.id_deuda_empleado}/desembolso_registrado`] = false;
+      multiUpdates[`deudas_empleados/${mc.id_deuda_empleado}/desembolso_origen`] = 'sin_desembolso';
+      multiUpdates[`deudas_empleados/${mc.id_deuda_empleado}/desembolso_etiqueta`] = 'Salida de caja anulada';
     }
   }
 
