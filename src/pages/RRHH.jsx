@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, set, push, update, remove } from 'firebase/database';
+import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { 
@@ -8,11 +8,12 @@ import {
   Search, ShieldAlert, Award, Briefcase, Phone, Mail, MapPin, 
   Calendar, CreditCard, ChevronRight, Sparkles, Filter, CheckCheck,
   Trash2, CalendarPlus, XCircle, User, Store, KeyRound, ShieldCheck, UserPlus, Lock,
-  Package
+  Package, Landmark, Building2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
+import { formatSucursalLabel, getDocBranch } from '../utils/dateUtils';
 
 const PERMISOS_CATEGORIAS = {
   'Ventas y Facturación': [
@@ -56,6 +57,8 @@ export default function RRHH() {
   const [nominas, setNominas] = useState([]);
   const [solicitudes, setSolicitudes] = useState([]);
   const [asistencias, setAsistencias] = useState({});
+  const [turnosAbiertos, setTurnosAbiertos] = useState([]);
+  const [cuentasBancarias, setCuentasBancarias] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Modal para registrar nuevo colaborador y usuario del sistema
@@ -121,8 +124,17 @@ export default function RRHH() {
     tipo: 'Adelanto', // Adelanto, Préstamo, Crédito
     monto_total: '', 
     cuota_por_pago: '',
-    motivo: '' 
+    motivo: '',
+    sucursal: sucursalActiva || 'SUC-01',
+    origen_desembolso: 'caja_pos',
+    id_turno: '',
+    id_cuenta_bancaria: '',
+    comprobante: ''
   });
+
+  // Modal unificado para elegir de dónde sale el dinero al Aprobar solicitud o Vincular salida existente
+  const [desembolsoModal, setDesembolsoModal] = useState(null);
+  const [desembolsoSubmitting, setDesembolsoSubmitting] = useState(false);
 
   // Modal para rechazar solicitud con motivo
   const [solicitudARechazar, setSolicitudARechazar] = useState(null);
@@ -196,9 +208,35 @@ export default function RRHH() {
       }
     });
 
+    // 8. Cargar Turnos de Caja POS abiertos (para descontar adelantos/préstamos entregados en caja)
+    const unsubTurnos = onValue(ref(rtdb, 'turnos_caja'), snap => {
+      if (snap.exists()) {
+        const val = snap.val();
+        const abiertos = Object.keys(val)
+          .map(k => ({ id: k, ...val[k] }))
+          .filter(t => t.estado === 'Abierta');
+        setTurnosAbiertos(abiertos);
+      } else {
+        setTurnosAbiertos([]);
+      }
+    });
+
+    // 9. Cargar Cuentas Bancarias activas (para adelantos/préstamos pagados por transferencia/banco)
+    const unsubBancos = onValue(ref(rtdb, 'cuentas_bancarias'), snap => {
+      if (snap.exists()) {
+        const val = snap.val();
+        const activas = Object.keys(val)
+          .map(k => ({ id: k, ...val[k] }))
+          .filter(c => c.estado !== 'Inactiva');
+        setCuentasBancarias(activas);
+      } else {
+        setCuentasBancarias([]);
+      }
+    });
+
     setLoading(false);
 
-    return () => { unsubUsr(); unsubOT(); unsubAd(); unsubNom(); unsubSol(); unsubCajas(); unsubSuc(); };
+    return () => { unsubUsr(); unsubOT(); unsubAd(); unsubNom(); unsubSol(); unsubCajas(); unsubSuc(); unsubTurnos(); unsubBancos(); };
   }, []);
 
   // Cargar asistencia de la fecha seleccionada y sucursal
@@ -705,21 +743,227 @@ export default function RRHH() {
     }
   };
 
-  // APROBACIÓN DE SOLICITUDES DE EMPLEADOS
-  const handleAprobarSolicitud = async (sol) => {
-    try {
-      // 1. Marcar solicitud como aprobada
-      await update(ref(rtdb, `solicitudes_empleados/${sol.id}`), {
-        estado: 'Aprobada',
-        fecha_resolucion: new Date().toISOString(),
-        resuelta_por: user?.nombre_completo || 'Gerencia'
+  // Helper compartido para registrar la salida real de efectivo / banco / contabilidad al entregar un adelanto o préstamo
+  const ejecutarDesembolsoEmpleado = async ({
+    deudaId,
+    empleadoNombre,
+    tipo,
+    monto,
+    motivo = '',
+    sucursalId = 'SUC-01',
+    origenDesembolso = 'caja_gerencia',
+    idTurno = '',
+    idCuentaBancaria = '',
+    comprobante = ''
+  }) => {
+    const numMonto = Number(monto || 0);
+    if (!deudaId || numMonto <= 0) {
+      throw new Error('Monto o referencia de deuda inválida');
+    }
+
+    const nowIso = new Date().toISOString();
+    const actor = user?.nombre_completo || user?.usuario || 'Gerencia';
+    const cleanMotivo = String(motivo || '').trim();
+    const cleanComp = String(comprobante || '').trim();
+    let finalBranch = sucursalId || sucursalActiva || 'SUC-01';
+    let etiqueta = 'Sin salida de efectivo';
+    let idMovimientoContable = null;
+
+    if (origenDesembolso === 'caja_pos') {
+      const turno = turnosAbiertos.find(t => t.id === idTurno);
+      if (!turno) {
+        throw new Error('Selecciona una caja POS abierta para descontar el efectivo');
+      }
+      finalBranch = turno.sucursal || finalBranch;
+      const movKey = push(ref(rtdb, `turnos_caja/${turno.id}/movimientos`)).key;
+      const tipoMovCaja = tipo === 'Adelanto' ? 'Adelanto de Salario' : `${tipo} a Empleado`;
+      const motivoMov = `${tipo} a ${empleadoNombre}${cleanMotivo ? `: ${cleanMotivo}` : ''}`;
+
+      const movData = {
+        id: movKey,
+        id_turno: turno.id,
+        numero_turno: turno.numero_turno || 'N/A',
+        sucursal: finalBranch,
+        fecha: nowIso,
+        tipo: tipoMovCaja,
+        moneda: 'NIO',
+        monto: numMonto,
+        tipo_cambio: 1,
+        monto_cordobas: numMonto,
+        autorizado_por: actor,
+        recibido_por: empleadoNombre,
+        cajero: turno.cajero_nombre || actor,
+        motivo: motivoMov,
+        id_deuda_empleado: deudaId
+      };
+
+      await set(ref(rtdb, `turnos_caja/${turno.id}/movimientos/${movKey}`), movData);
+      await set(ref(rtdb, `movimientos_caja/${movKey}`), movData);
+      await runTransaction(ref(rtdb, `turnos_caja/${turno.id}/total_salidas_efectivo`), (cur) => {
+        return (Number(cur) || 0) + numMonto;
       });
 
-      // 2. Ejecutar efectos según tipo
-      const emp = usuarios.find(u => u.id === sol.id_empleado);
-      const montoSol = Number(sol.monto || 0);
+      const contRef = push(ref(rtdb, 'movimientos_contables'));
+      idMovimientoContable = contRef.key;
+      const conceptoCont = `${tipoMovCaja} - ${empleadoNombre} (Caja ${turno.numero_turno || turno.codigo_caja || 'POS'})${cleanMotivo ? ` | ${cleanMotivo}` : ''}`;
+      await set(contRef, {
+        fecha: nowIso,
+        sucursal: finalBranch,
+        tipo: 'Egreso',
+        categoria: 'Nómina y Adelantos de Salario',
+        concepto: conceptoCont,
+        descripcion: conceptoCont,
+        monto: numMonto,
+        metodo_pago: 'Efectivo',
+        numero_comprobante: cleanComp || turno.numero_turno || movKey,
+        beneficiario: empleadoNombre,
+        id_referencia: deudaId,
+        id_turno: turno.id,
+        id_caja: turno.id_caja || null,
+        cajero: turno.cajero_nombre || actor,
+        autorizado_por: actor,
+        usuario: actor
+      });
 
-      if (sol.tipo === 'Vacaciones') {
+      etiqueta = `Caja POS (${turno.numero_turno || turno.codigo_caja || 'Turno'})`;
+    } else if (origenDesembolso === 'banco') {
+      const cuenta = cuentasBancarias.find(c => c.id === idCuentaBancaria);
+      if (!cuenta) {
+        throw new Error('Selecciona una cuenta bancaria válida');
+      }
+      let saldoAnt = Number(cuenta.saldo_actual ?? cuenta.saldo_inicial ?? 0);
+      let saldoPost = saldoAnt - numMonto;
+      await runTransaction(ref(rtdb, `cuentas_bancarias/${cuenta.id}/saldo_actual`), (currentSaldo) => {
+        const base = Number(currentSaldo ?? cuenta.saldo_actual ?? cuenta.saldo_inicial ?? 0);
+        saldoAnt = base;
+        saldoPost = Number((base - numMonto).toFixed(2));
+        return saldoPost;
+      });
+
+      const bancoLabel = cuenta.alias || cuenta.nombre_banco || cuenta.banco || 'Banco';
+      const conceptoBanco = `${tipo} a ${empleadoNombre}${cleanMotivo ? `: ${cleanMotivo}` : ''}`;
+
+      const movBanRef = push(ref(rtdb, 'movimientos_bancarios'));
+      await set(movBanRef, {
+        id_cuenta_bancaria: cuenta.id,
+        fecha: nowIso,
+        tipo: 'Egreso',
+        razon_movimiento: 'Nómina y Adelantos de Salario',
+        concepto: conceptoBanco,
+        monto: numMonto,
+        referencia_bancaria: cleanComp || 'N/A',
+        comprobante_relacionado: cleanComp || 'N/A',
+        saldo_anterior: saldoAnt,
+        saldo_posterior: saldoPost,
+        beneficiario_o_depositante: empleadoNombre,
+        usuario: actor,
+        sucursal: finalBranch,
+        notas: `Desembolso por ${tipo} a colaborador`
+      });
+
+      const contRef = push(ref(rtdb, 'movimientos_contables'));
+      idMovimientoContable = contRef.key;
+      await set(contRef, {
+        fecha: nowIso,
+        sucursal: finalBranch,
+        tipo: 'Egreso',
+        categoria: 'Nómina y Adelantos de Salario',
+        concepto: `${tipo} a ${empleadoNombre} (Banco: ${bancoLabel})${cleanMotivo ? ` | ${cleanMotivo}` : ''}`,
+        monto: numMonto,
+        metodo_pago: 'Transferencia',
+        id_cuenta_bancaria: cuenta.id,
+        nombre_cuenta_bancaria: bancoLabel,
+        numero_comprobante: cleanComp || 'TRANSF',
+        beneficiario: empleadoNombre,
+        id_referencia: deudaId,
+        usuario: actor
+      });
+
+      etiqueta = `Banco: ${bancoLabel}`;
+    } else if (origenDesembolso === 'caja_gerencia') {
+      const contRef = push(ref(rtdb, 'movimientos_contables'));
+      idMovimientoContable = contRef.key;
+      const conceptoGer = `${tipo} a ${empleadoNombre} (Caja General Gerencia)${cleanMotivo ? ` | ${cleanMotivo}` : ''}`;
+      await set(contRef, {
+        fecha: nowIso,
+        sucursal: finalBranch,
+        tipo: 'Egreso',
+        categoria: 'Nómina y Adelantos de Salario',
+        concepto: conceptoGer,
+        monto: numMonto,
+        metodo_pago: 'Efectivo',
+        numero_comprobante: cleanComp || 'GERENCIA',
+        beneficiario: empleadoNombre,
+        id_referencia: deudaId,
+        usuario: actor
+      });
+
+      etiqueta = 'Caja General Gerencia';
+    } else {
+      etiqueta = tipo === 'Crédito' ? 'Crédito de producto (sin salida)' : 'Sin salida de efectivo';
+    }
+
+    await update(ref(rtdb, `deudas_empleados/${deudaId}`), {
+      desembolso_registrado: origenDesembolso !== 'sin_desembolso',
+      desembolso_origen: origenDesembolso,
+      desembolso_etiqueta: etiqueta,
+      id_turno_desembolso: origenDesembolso === 'caja_pos' ? idTurno : null,
+      id_cuenta_bancaria_desembolso: origenDesembolso === 'banco' ? idCuentaBancaria : null,
+      id_movimiento_contable: idMovimientoContable,
+      fecha_desembolso: origenDesembolso !== 'sin_desembolso' ? nowIso : null,
+      sucursal: finalBranch,
+      aprobado_por: actor
+    });
+
+    return etiqueta;
+  };
+
+  const getDefaultDesembolsoState = (tipo, branchHint = 'SUC-01') => {
+    const branch = branchHint || sucursalActiva || 'SUC-01';
+    const matchingTurno = turnosAbiertos.find(t => getDocBranch(t) === branch) || turnosAbiertos[0] || null;
+    const defaultBanco = cuentasBancarias[0] || null;
+    const defaultOrigen = tipo === 'Crédito'
+      ? 'sin_desembolso'
+      : (matchingTurno ? 'caja_pos' : 'caja_gerencia');
+
+    return {
+      sucursal: matchingTurno?.sucursal || branch,
+      origen_desembolso: defaultOrigen,
+      id_turno: matchingTurno?.id || '',
+      id_cuenta_bancaria: defaultBanco?.id || '',
+      comprobante: ''
+    };
+  };
+
+  const openVincularSalidaModal = (ad) => {
+    const emp = usuarios.find(u => u.id === ad.id_empleado);
+    const branch = getDocBranch(ad) || emp?.id_sucursal || sucursalActiva || 'SUC-01';
+    const defs = getDefaultDesembolsoState(ad.tipo, branch);
+    if (defs.origen_desembolso === 'sin_desembolso') {
+      defs.origen_desembolso = turnosAbiertos.length > 0 ? 'caja_pos' : 'caja_gerencia';
+    }
+    setDesembolsoModal({
+      mode: 'vincular_deuda',
+      deuda: ad,
+      empleadoNombre: emp?.nombre_completo || 'Colaborador',
+      tipo: ad.tipo,
+      monto: Number(ad.monto_total || ad.saldo_pendiente || 0),
+      motivo: ad.motivo || '',
+      ...defs
+    });
+  };
+
+  // APROBACIÓN DE SOLICITUDES DE EMPLEADOS
+  const handleAprobarSolicitud = async (sol) => {
+    if (sol.tipo === 'Vacaciones') {
+      try {
+        await update(ref(rtdb, `solicitudes_empleados/${sol.id}`), {
+          estado: 'Aprobada',
+          fecha_resolucion: new Date().toISOString(),
+          resuelta_por: user?.nombre_completo || 'Gerencia'
+        });
+
+        const emp = usuarios.find(u => u.id === sol.id_empleado);
         const periodosExistentes = getPeriodosVacaciones(emp);
         const diasSol = Number(sol.dias_solicitados || 0);
 
@@ -744,56 +988,115 @@ export default function RRHH() {
           dias_vacaciones_tomados: Number(nuevoTotalTomados.toFixed(1))
         });
         toast.success(`Vacaciones aprobadas. Se registraron ${diasSol} días en la bitácora del colaborador.`);
-      } else if (sol.tipo === 'Adelanto') {
-        await push(ref(rtdb, 'deudas_empleados'), {
-          id_solicitud: sol.id,
-          id_empleado: sol.id_empleado,
-          tipo: 'Adelanto',
-          monto_total: montoSol,
-          saldo_pendiente: montoSol,
-          cuota_por_pago: montoSol, // Deducción íntegra en el próximo corte
-          motivo: `Adelanto de salario: ${sol.motivo}`,
-          fecha_creacion: new Date().toISOString(),
-          sucursal: sol.sucursal || emp?.id_sucursal || 'SUC-01',
-          estado: 'Activo'
+      } catch (err) {
+        toast.error('Error al aprobar solicitud: ' + err.message);
+      }
+      return;
+    }
+
+    // Para Adelanto, Préstamo o Crédito: pedir de dónde sale el dinero antes de aprobar
+    const emp = usuarios.find(u => u.id === sol.id_empleado);
+    const branch = sol.sucursal || emp?.id_sucursal || sucursalActiva || 'SUC-01';
+    const defs = getDefaultDesembolsoState(sol.tipo, branch);
+    setDesembolsoModal({
+      mode: 'aprobar_solicitud',
+      sol,
+      empleadoNombre: sol.nombre_empleado || emp?.nombre_completo || 'Colaborador',
+      tipo: sol.tipo,
+      monto: Number(sol.monto || 0),
+      motivo: sol.motivo || '',
+      ...defs
+    });
+  };
+
+  const handleConfirmarDesembolso = async (e) => {
+    e.preventDefault();
+    if (!desembolsoModal || desembolsoSubmitting) return;
+
+    if (desembolsoModal.origen_desembolso === 'caja_pos' && !desembolsoModal.id_turno) {
+      return toast.error('Selecciona una caja POS abierta');
+    }
+    if (desembolsoModal.origen_desembolso === 'banco' && !desembolsoModal.id_cuenta_bancaria) {
+      return toast.error('Selecciona una cuenta bancaria');
+    }
+
+    setDesembolsoSubmitting(true);
+    try {
+      if (desembolsoModal.mode === 'aprobar_solicitud') {
+        const sol = desembolsoModal.sol;
+        const emp = usuarios.find(u => u.id === sol.id_empleado);
+        const montoSol = Number(sol.monto || 0);
+
+        await update(ref(rtdb, `solicitudes_empleados/${sol.id}`), {
+          estado: 'Aprobada',
+          fecha_resolucion: new Date().toISOString(),
+          resuelta_por: user?.nombre_completo || 'Gerencia'
         });
-        toast.success(`Adelanto de C$ ${montoSol} aprobado y programado para deducción.`);
-      } else if (sol.tipo === 'Préstamo') {
+
+        const deudaRef = push(ref(rtdb, 'deudas_empleados'));
+        let motivoDeuda = `Adelanto de salario: ${sol.motivo || ''}`;
+        let cuotaMonto = montoSol;
         const cuotas = Number(sol.cuotas_sugeridas) || 1;
-        const cuotaMonto = Number((montoSol / cuotas).toFixed(2));
-        await push(ref(rtdb, 'deudas_empleados'), {
-          id_solicitud: sol.id,
-          id_empleado: sol.id_empleado,
-          tipo: 'Préstamo',
-          monto_total: montoSol,
-          saldo_pendiente: montoSol,
-          cuota_por_pago: cuotaMonto,
-          motivo: `Préstamo de dinero (${cuotas} cuotas): ${sol.motivo}`,
-          fecha_creacion: new Date().toISOString(),
-          sucursal: sol.sucursal || emp?.id_sucursal || 'SUC-01',
-          estado: 'Activo'
-        });
-        toast.success(`Préstamo de C$ ${montoSol} aprobado en ${cuotas} cuotas.`);
-      } else if (sol.tipo === 'Crédito') {
-        const cuotas = Number(sol.cuotas_sugeridas) || 1;
-        const cuotaMonto = Number((montoSol / cuotas).toFixed(2));
-        await push(ref(rtdb, 'deudas_empleados'), {
+
+        if (sol.tipo === 'Préstamo') {
+          cuotaMonto = Number((montoSol / cuotas).toFixed(2));
+          motivoDeuda = `Préstamo de dinero (${cuotas} cuotas): ${sol.motivo || ''}`;
+        } else if (sol.tipo === 'Crédito') {
+          cuotaMonto = Number((montoSol / cuotas).toFixed(2));
+          motivoDeuda = `Crédito de producto (${sol.producto_detalle || 'Producto'}): ${sol.motivo || ''}`;
+        }
+
+        await set(deudaRef, {
           id_solicitud: sol.id,
           id_producto: sol.id_producto || null,
           id_empleado: sol.id_empleado,
-          tipo: 'Crédito',
+          tipo: sol.tipo,
           monto_total: montoSol,
           saldo_pendiente: montoSol,
           cuota_por_pago: cuotaMonto,
-          motivo: `Crédito de producto (${sol.producto_detalle || 'Producto'}): ${sol.motivo}`,
+          motivo: motivoDeuda,
           fecha_creacion: new Date().toISOString(),
-          sucursal: sol.sucursal || emp?.id_sucursal || 'SUC-01',
+          sucursal: desembolsoModal.sucursal || sol.sucursal || emp?.id_sucursal || 'SUC-01',
           estado: 'Activo'
         });
-        toast.success(`Crédito de producto por C$ ${montoSol} aprobado.`);
+
+        const etiqueta = await ejecutarDesembolsoEmpleado({
+          deudaId: deudaRef.key,
+          empleadoNombre: desembolsoModal.empleadoNombre,
+          tipo: sol.tipo,
+          monto: montoSol,
+          motivo: sol.motivo || '',
+          sucursalId: desembolsoModal.sucursal,
+          origenDesembolso: desembolsoModal.origen_desembolso,
+          idTurno: desembolsoModal.id_turno,
+          idCuentaBancaria: desembolsoModal.id_cuenta_bancaria,
+          comprobante: desembolsoModal.comprobante
+        });
+
+        toast.success(`${sol.tipo} aprobado y registrado en ${etiqueta}`);
+      } else if (desembolsoModal.mode === 'vincular_deuda') {
+        const deuda = desembolsoModal.deuda;
+        const etiqueta = await ejecutarDesembolsoEmpleado({
+          deudaId: deuda.id,
+          empleadoNombre: desembolsoModal.empleadoNombre,
+          tipo: deuda.tipo,
+          monto: Number(deuda.monto_total || deuda.saldo_pendiente || 0),
+          motivo: deuda.motivo || '',
+          sucursalId: desembolsoModal.sucursal,
+          origenDesembolso: desembolsoModal.origen_desembolso,
+          idTurno: desembolsoModal.id_turno,
+          idCuentaBancaria: desembolsoModal.id_cuenta_bancaria,
+          comprobante: desembolsoModal.comprobante
+        });
+
+        toast.success(`Salida de dinero vinculada correctamente (${etiqueta})`);
       }
+
+      setDesembolsoModal(null);
     } catch (err) {
-      toast.error('Error al aprobar solicitud: ' + err.message);
+      toast.error('Error al procesar desembolso: ' + err.message);
+    } finally {
+      setDesembolsoSubmitting(false);
     }
   };
 
@@ -1139,21 +1442,58 @@ export default function RRHH() {
     if (!deudaForm.id_empleado || !deudaForm.monto_total || !deudaForm.cuota_por_pago) {
       return toast.error("Complete los campos obligatorios");
     }
+    if (deudaForm.origen_desembolso === 'caja_pos' && !deudaForm.id_turno) {
+      return toast.error("Seleccione una caja POS abierta para descontar la salida");
+    }
+    if (deudaForm.origen_desembolso === 'banco' && !deudaForm.id_cuenta_bancaria) {
+      return toast.error("Seleccione una cuenta bancaria para descontar la salida");
+    }
 
     try {
-      await push(ref(rtdb, 'deudas_empleados'), {
+      const emp = usuarios.find(u => u.id === deudaForm.id_empleado);
+      const empName = emp?.nombre_completo || 'Colaborador';
+      const newDeudaRef = push(ref(rtdb, 'deudas_empleados'));
+      const montoTotal = Number(deudaForm.monto_total);
+
+      await set(newDeudaRef, {
         id_empleado: deudaForm.id_empleado,
         tipo: deudaForm.tipo,
-        monto_total: Number(deudaForm.monto_total),
-        saldo_pendiente: Number(deudaForm.monto_total),
+        monto_total: montoTotal,
+        saldo_pendiente: montoTotal,
         cuota_por_pago: Number(deudaForm.cuota_por_pago),
         motivo: deudaForm.motivo || `${deudaForm.tipo} registrado por RRHH`,
+        sucursal: deudaForm.sucursal || emp?.id_sucursal || sucursalActiva || 'SUC-01',
         fecha_creacion: new Date().toISOString(),
         estado: 'Activo'
       });
-      toast.success(`${deudaForm.tipo} registrado exitosamente`);
+
+      const etiqueta = await ejecutarDesembolsoEmpleado({
+        deudaId: newDeudaRef.key,
+        empleadoNombre: empName,
+        tipo: deudaForm.tipo,
+        monto: montoTotal,
+        motivo: deudaForm.motivo || `${deudaForm.tipo} registrado por RRHH`,
+        sucursalId: deudaForm.sucursal || emp?.id_sucursal || sucursalActiva || 'SUC-01',
+        origenDesembolso: deudaForm.origen_desembolso || 'sin_desembolso',
+        idTurno: deudaForm.id_turno,
+        idCuentaBancaria: deudaForm.id_cuenta_bancaria,
+        comprobante: deudaForm.comprobante
+      });
+
+      toast.success(`${deudaForm.tipo} registrado (${etiqueta})`);
       setIsDeudaModalOpen(false);
-      setDeudaForm({ id_empleado: '', tipo: 'Adelanto', monto_total: '', cuota_por_pago: '', motivo: '' });
+      setDeudaForm({
+        id_empleado: '',
+        tipo: 'Adelanto',
+        monto_total: '',
+        cuota_por_pago: '',
+        motivo: '',
+        sucursal: sucursalActiva || 'SUC-01',
+        origen_desembolso: 'caja_pos',
+        id_turno: '',
+        id_cuenta_bancaria: '',
+        comprobante: ''
+      });
     } catch (error) {
       toast.error("Error: " + error.message);
     }
@@ -1898,9 +2238,17 @@ export default function RRHH() {
               <p className="text-xs text-gray-500">Adelantos de salario, préstamos en cuotas y créditos de repuestos.</p>
             </div>
             <button onClick={() => {
-              setDeudaForm({ id_empleado: '', tipo: 'Adelanto', monto_total: '', cuota_por_pago: '', motivo: '' });
+              const defs = getDefaultDesembolsoState('Adelanto', sucursalActiva || 'SUC-01');
+              setDeudaForm({
+                id_empleado: '',
+                tipo: 'Adelanto',
+                monto_total: '',
+                cuota_por_pago: '',
+                motivo: '',
+                ...defs
+              });
               setIsDeudaModalOpen(true);
-            }} className="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-purple-200 text-xs">
+            }} className="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-purple-200 text-xs cursor-pointer">
               <HandCoins size={16} /> Registrar Deuda Manual
             </button>
           </div>
@@ -1909,13 +2257,14 @@ export default function RRHH() {
             {deudas.length === 0 ? (
               <div className="p-10 text-center text-gray-500">No hay deudas registradas.</div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto custom-scrollbar">
                 <table className="w-full text-left text-sm whitespace-nowrap">
                   <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
                     <tr>
                       <th className="p-4">Fecha</th>
                       <th className="p-4">Empleado</th>
                       <th className="p-4">Tipo</th>
+                      <th className="p-4">Origen del Dinero / Sucursal</th>
                       <th className="p-4">Monto Original</th>
                       <th className="p-4">Cuota x Pago</th>
                       <th className="p-4">Saldo Pendiente</th>
@@ -1924,15 +2273,53 @@ export default function RRHH() {
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {deudas.map(ad => {
-                      const empName = usuarios.find(u => u.id === ad.id_empleado)?.nombre_completo || 'Desconocido';
+                      const empObj = usuarios.find(u => u.id === ad.id_empleado);
+                      const empName = empObj?.nombre_completo || 'Desconocido';
+                      const branchId = getDocBranch(ad) || empObj?.id_sucursal || 'SUC-01';
+                      const branchTag = formatSucursalLabel(branchId, sucursalesList);
+                      const hasDesembolso = Boolean(ad.desembolso_registrado);
+                      const isSinSalida = ad.desembolso_origen === 'sin_desembolso' || ad.tipo === 'Crédito';
+
                       return (
                         <tr key={ad.id} className="hover:bg-gray-50">
                           <td className="p-4 text-gray-600">{ad.fecha_creacion ? new Date(ad.fecha_creacion).toLocaleDateString() : '-'}</td>
-                          <td className="p-4 font-bold text-gray-800">{empName}</td>
+                          <td className="p-4 whitespace-normal min-w-[160px] max-w-[230px]">
+                            <div className="font-bold text-gray-800">{empName}</div>
+                            {ad.motivo && (
+                              <div className="text-[11px] text-gray-500 mt-0.5 leading-snug">{ad.motivo}</div>
+                            )}
+                          </td>
                           <td className="p-4">
                             <span className={`px-2 py-1 rounded-full text-xs font-bold border ${ad.tipo === 'Adelanto' ? 'border-orange-200 text-orange-600 bg-orange-50' : ad.tipo === 'Préstamo' ? 'border-purple-200 text-purple-600 bg-purple-50' : 'border-blue-200 text-blue-600 bg-blue-50'}`}>
                               {ad.tipo}
                             </span>
+                          </td>
+                          <td className="p-4">
+                            <div className="text-[11px] text-gray-500 font-semibold mb-1">{branchTag}</div>
+                            {hasDesembolso ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                <CheckCircle2 size={11} /> {ad.desembolso_etiqueta || 'Salida registrada'}
+                              </span>
+                            ) : isSinSalida ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">
+                                {ad.desembolso_etiqueta || 'Crédito de producto / sin salida'}
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
+                                  <AlertCircle size={11} /> Sin salida en caja/banco
+                                </span>
+                                {ad.estado === 'Activo' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openVincularSalidaModal(ad)}
+                                    className="text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    Registrar Salida
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="p-4 text-gray-600">C$ {Number(ad.monto_total).toFixed(2)}</td>
                           <td className="p-4 text-gray-600">C$ {Number(ad.cuota_por_pago).toFixed(2)}</td>
@@ -2737,6 +3124,110 @@ export default function RRHH() {
                   <label className="block text-xs font-bold text-gray-600 mb-1 uppercase">Motivo / Descripción</label>
                   <input type="text" value={deudaForm.motivo} onChange={e => setDeudaForm({...deudaForm, motivo: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-purple-500 text-sm" placeholder="Ej: Adelanto por emergencia familiar" />
                 </div>
+
+                {/* ORIGEN DEL DESEMBOLSO (CAJA / BANCO / GERENCIA) */}
+                <div className="p-3 bg-purple-50/70 border border-purple-200 rounded-xl space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-purple-950 mb-1 uppercase">¿De dónde sale el dinero?</label>
+                    <select
+                      value={deudaForm.origen_desembolso}
+                      onChange={e => setDeudaForm(prev => ({ ...prev, origen_desembolso: e.target.value }))}
+                      className="w-full border border-purple-200 bg-white p-2.5 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500"
+                    >
+                      <option value="caja_pos">Caja POS Abierta (descuenta efectivo del turno)</option>
+                      <option value="banco">Cuenta Bancaria / Transferencia (descuenta saldo bancario)</option>
+                      <option value="caja_gerencia">Caja General de Gerencia (egreso directo en Contabilidad)</option>
+                      <option value="sin_desembolso">Sin salida de efectivo (crédito de producto / registro previo)</option>
+                    </select>
+                  </div>
+
+                  {deudaForm.origen_desembolso === 'caja_pos' && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1 uppercase">Turno de Caja POS Abierto *</label>
+                      {turnosAbiertos.length === 0 ? (
+                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 p-2 rounded-lg font-medium">
+                          No hay ninguna caja POS abierta en este momento. Selecciona "Caja General de Gerencia" o "Cuenta Bancaria".
+                        </p>
+                      ) : (
+                        <select
+                          value={deudaForm.id_turno}
+                          onChange={e => {
+                            const t = turnosAbiertos.find(x => x.id === e.target.value);
+                            setDeudaForm(prev => ({
+                              ...prev,
+                              id_turno: e.target.value,
+                              sucursal: t?.sucursal || prev.sucursal
+                            }));
+                          }}
+                          className="w-full border border-purple-200 bg-white p-2 rounded-xl text-xs font-semibold outline-none"
+                        >
+                          <option value="">-- Seleccionar caja abierta --</option>
+                          {turnosAbiertos.map(t => (
+                            <option key={t.id} value={t.id}>
+                              [{formatSucursalLabel(t.sucursal, sucursalesList)}] {t.numero_turno || t.codigo_caja || 'Caja'} • Cajero: {t.cajero_nombre || 'N/A'}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+
+                  {deudaForm.origen_desembolso === 'banco' && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1 uppercase">Cuenta Bancaria *</label>
+                      {cuentasBancarias.length === 0 ? (
+                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 p-2 rounded-lg font-medium">
+                          No hay cuentas bancarias activas registradas en Contabilidad.
+                        </p>
+                      ) : (
+                        <select
+                          value={deudaForm.id_cuenta_bancaria}
+                          onChange={e => setDeudaForm(prev => ({ ...prev, id_cuenta_bancaria: e.target.value }))}
+                          className="w-full border border-purple-200 bg-white p-2 rounded-xl text-xs font-semibold outline-none"
+                        >
+                          <option value="">-- Seleccionar cuenta --</option>
+                          {cuentasBancarias.map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.alias || c.nombre_banco || c.banco} (Saldo: C$ {Number(c.saldo_actual ?? c.saldo_inicial ?? 0).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1 uppercase">Sucursal</label>
+                      <select
+                        value={deudaForm.sucursal}
+                        onChange={e => setDeudaForm(prev => ({ ...prev, sucursal: e.target.value }))}
+                        className="w-full border border-purple-200 bg-white p-2 rounded-xl text-xs font-semibold outline-none"
+                      >
+                        {sucursalesList.length > 0 ? (
+                          sucursalesList.map(s => (
+                            <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                          ))
+                        ) : (
+                          <>
+                            <option value="SUC-01">CENTRAL (SUC-01)</option>
+                            <option value="SUC-02">SUR (SUC-02)</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1 uppercase">Comprobante (Opc.)</label>
+                      <input
+                        type="text"
+                        value={deudaForm.comprobante}
+                        onChange={e => setDeudaForm(prev => ({ ...prev, comprobante: e.target.value }))}
+                        placeholder="Vale o ref."
+                        className="w-full border border-purple-200 bg-white p-2 rounded-xl text-xs outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
               <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setIsDeudaModalOpen(false)} className="px-4 py-2.5 rounded-xl text-gray-600 text-sm font-medium hover:bg-gray-100">Cancelar</button>
@@ -3396,6 +3887,180 @@ export default function RRHH() {
                   className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-2 rounded-xl text-sm shadow-md shadow-blue-200 transition-all flex items-center gap-2"
                 >
                   <UserPlus size={16} /> Crear Colaborador y Acceso
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL UNIFICADO: APROBAR SOLICITUD O VINCULAR SALIDA DE CAJA/BANCO A DEUDA EXISTENTE */}
+      {desembolsoModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in duration-200 overflow-hidden">
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200">
+            <div className="p-4 sm:p-5 border-b border-gray-100 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-2">
+                <Landmark size={20} />
+                <div>
+                  <h3 className="font-black text-base sm:text-lg leading-tight">
+                    {desembolsoModal.mode === 'aprobar_solicitud'
+                      ? `Aprobar ${desembolsoModal.tipo} y Descontar Fondos`
+                      : `Registrar Salida de Dinero (${desembolsoModal.tipo})`}
+                  </h3>
+                  <p className="text-xs text-emerald-100">
+                    Colaborador: {desembolsoModal.empleadoNombre}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDesembolsoModal(null)}
+                className="text-white/80 hover:text-white text-xl font-bold leading-none"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmarDesembolso} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase text-emerald-800 block">{desembolsoModal.tipo}</span>
+                    {desembolsoModal.motivo && (
+                      <span className="text-xs text-gray-600 block mt-0.5">{desembolsoModal.motivo}</span>
+                    )}
+                  </div>
+                  <span className="text-2xl font-black text-emerald-700 shrink-0">
+                    C$ {Number(desembolsoModal.monto || 0).toFixed(2)}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">
+                    ¿De dónde sale el dinero entregado? *
+                  </label>
+                  <select
+                    value={desembolsoModal.origen_desembolso}
+                    onChange={e => setDesembolsoModal(prev => ({ ...prev, origen_desembolso: e.target.value }))}
+                    className="w-full border border-gray-300 bg-white p-2.5 rounded-xl text-sm font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="caja_pos">Caja POS Abierta (descuenta efectivo del turno)</option>
+                    <option value="banco">Cuenta Bancaria / Transferencia (descuenta saldo bancario)</option>
+                    <option value="caja_gerencia">Caja General de Gerencia (egreso en Contabilidad)</option>
+                    <option value="sin_desembolso">Sin salida de efectivo ahora (crédito de producto / registro previo)</option>
+                  </select>
+                </div>
+
+                {desembolsoModal.origen_desembolso === 'caja_pos' && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Seleccionar Caja POS Abierta *</label>
+                    {turnosAbiertos.length === 0 ? (
+                      <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 p-3 rounded-xl font-medium">
+                        No hay cajas POS abiertas actualmente. Elige <strong>Caja General de Gerencia</strong> o <strong>Cuenta Bancaria</strong>, o abre la caja primero.
+                      </div>
+                    ) : (
+                      <select
+                        required
+                        value={desembolsoModal.id_turno}
+                        onChange={e => {
+                          const t = turnosAbiertos.find(x => x.id === e.target.value);
+                          setDesembolsoModal(prev => ({
+                            ...prev,
+                            id_turno: e.target.value,
+                            sucursal: t?.sucursal || prev.sucursal
+                          }));
+                        }}
+                        className="w-full border border-emerald-300 bg-emerald-50/40 p-2.5 rounded-xl text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value="">-- Seleccionar turno abierto --</option>
+                        {turnosAbiertos.map(t => (
+                          <option key={t.id} value={t.id}>
+                            [{formatSucursalLabel(t.sucursal, sucursalesList)}] {t.numero_turno || t.codigo_caja || 'Caja'} • Cajero: {t.cajero_nombre || 'N/A'}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                {desembolsoModal.origen_desembolso === 'banco' && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Seleccionar Cuenta Bancaria *</label>
+                    {cuentasBancarias.length === 0 ? (
+                      <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 p-3 rounded-xl font-medium">
+                        No hay cuentas bancarias activas configuradas en Contabilidad.
+                      </div>
+                    ) : (
+                      <select
+                        required
+                        value={desembolsoModal.id_cuenta_bancaria}
+                        onChange={e => setDesembolsoModal(prev => ({ ...prev, id_cuenta_bancaria: e.target.value }))}
+                        className="w-full border border-blue-300 bg-blue-50/40 p-2.5 rounded-xl text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">-- Seleccionar cuenta --</option>
+                        {cuentasBancarias.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.alias || c.nombre_banco || c.banco} (Disponible: C$ {Number(c.saldo_actual ?? c.saldo_inicial ?? 0).toFixed(2)})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1 flex items-center gap-1">
+                      <Building2 size={12} /> Sucursal
+                    </label>
+                    <select
+                      value={desembolsoModal.sucursal}
+                      onChange={e => setDesembolsoModal(prev => ({ ...prev, sucursal: e.target.value }))}
+                      className="w-full border border-gray-200 bg-white p-2.5 rounded-xl text-xs sm:text-sm font-semibold outline-none"
+                    >
+                      {sucursalesList.length > 0 ? (
+                        sucursalesList.map(s => (
+                          <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+                          <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Comprobante / Vale (Opc.)</label>
+                    <input
+                      type="text"
+                      value={desembolsoModal.comprobante}
+                      onChange={e => setDesembolsoModal(prev => ({ ...prev, comprobante: e.target.value }))}
+                      placeholder="Ej: Vale #001"
+                      className="w-full border border-gray-200 bg-white p-2.5 rounded-xl text-xs sm:text-sm outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDesembolsoModal(null)}
+                  className="px-4 py-2.5 rounded-xl text-gray-600 text-sm font-medium hover:bg-gray-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={desembolsoSubmitting}
+                  className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-6 py-2.5 rounded-xl text-sm font-bold shadow-md shadow-emerald-200 cursor-pointer"
+                >
+                  {desembolsoSubmitting
+                    ? 'Procesando...'
+                    : desembolsoModal.mode === 'aprobar_solicitud'
+                      ? 'Aprobar y Registrar Salida'
+                      : 'Confirmar y Descontar'}
                 </button>
               </div>
             </form>

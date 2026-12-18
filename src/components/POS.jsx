@@ -782,6 +782,7 @@ export default function POS() {
       isEditing,
       existingCartItemId: existingCartItem ? getItemKey(existingCartItem) : null,
       customPrice: existingCartItem ? existingCartItem.price : undefined,
+      detalle_servicio: existingCartItem?.detalle_servicio || '',
       subtotal_granel: existingCartItem?.subtotal_granel,
       ajuste_granel: existingCartItem?.ajuste_granel,
       es_venta_granel: existingCartItem?.es_venta_granel,
@@ -802,6 +803,7 @@ export default function POS() {
     isEditing,
     existingCartItemId,
     customPrice = null,
+    detalle_servicio = '',
     es_venta_granel = false,
     unidad_medida = '',
     unidad_granel = '',
@@ -819,6 +821,7 @@ export default function POS() {
     const suggestedCatalogPrice = product.precio_sugerido !== undefined
       ? product.precio_sugerido
       : (Number(product.price) || 0);
+    const cleanServiceDetail = product.type === 'servicio' ? String(detalle_servicio || '').trim() : '';
 
     if (product.type !== 'servicio' && !allowsNeg && roundedQty > stockDisponible) {
       toast.error(`Stock insuficiente en ${getBranchName(finalSucursal)}. Solo quedan ${stockDisponible} unidades disponibles.`);
@@ -857,6 +860,7 @@ export default function POS() {
             qty: roundedQty,
             price: effectivePrice,
             precio_sugerido: suggestedCatalogPrice,
+            detalle_servicio: cleanServiceDetail,
             discount,
             discountPercent,
             discountMode,
@@ -870,6 +874,7 @@ export default function POS() {
             qty: roundedQty,
             price: effectivePrice,
             precio_sugerido: suggestedCatalogPrice,
+            detalle_servicio: cleanServiceDetail,
             discount,
             discountPercent,
             discountMode,
@@ -882,6 +887,7 @@ export default function POS() {
           qty: roundedQty,
           price: effectivePrice,
           precio_sugerido: suggestedCatalogPrice,
+          detalle_servicio: cleanServiceDetail,
           discount,
           discountPercent,
           discountMode,
@@ -893,7 +899,8 @@ export default function POS() {
       // Nuevo artículo agregado
       const existing = cart.find(item => getItemKey(item) === targetCartId);
       const isDifferentServicePrice = product.type === 'servicio' && existing && Number(existing.price) !== effectivePrice;
-      if (existing && !isDifferentServicePrice) {
+      const isDifferentServiceDetail = product.type === 'servicio' && existing && (existing.detalle_servicio || '') !== cleanServiceDetail;
+      if (existing && !isDifferentServicePrice && !isDifferentServiceDetail) {
         const newTotal = Math.round(((Number(existing.qty) || 0) + roundedQty) * 1000) / 1000;
         if (product.type !== 'servicio' && !allowsNeg && newTotal > stockDisponible) {
           toast.error(`Supera el stock disponible en ${getBranchName(finalSucursal)} (${stockDisponible}).`);
@@ -910,6 +917,7 @@ export default function POS() {
           qty: newTotal,
           price: effectivePrice,
           precio_sugerido: suggestedCatalogPrice,
+          detalle_servicio: cleanServiceDetail || item.detalle_servicio || '',
           discount: discount || item.discount,
           discountPercent: discountPercent || item.discountPercent,
           discountMode: discountMode || item.discountMode,
@@ -924,11 +932,12 @@ export default function POS() {
       } else {
         setCart([...cart, {
           ...product,
-          cartItemId: isDifferentServicePrice ? `${targetCartId}__${Date.now()}` : targetCartId,
+          cartItemId: (isDifferentServicePrice || isDifferentServiceDetail) ? `${targetCartId}__${Date.now()}` : targetCartId,
           sucursal: finalSucursal,
           qty: roundedQty,
           price: effectivePrice,
           precio_sugerido: suggestedCatalogPrice,
+          detalle_servicio: cleanServiceDetail,
           discount,
           discountPercent,
           discountMode,
@@ -1500,6 +1509,7 @@ export default function POS() {
               type: item.type || 'producto',
               requiere_mecanico: item.type === 'servicio' ? item.requiere_mecanico !== false : false,
               name: item.name,
+              detalle_servicio: item.type === 'servicio' ? (item.detalle_servicio || '') : '',
               codigo_visible: item.codigo_visible || item.sku || null,
               cantidad: item.qty,
               precio_unitario: (item.es_venta_granel && item.qty > 0)
@@ -1700,6 +1710,7 @@ export default function POS() {
             servicios: serviciosConMecanico.map(s => ({
               id_servicio: s.id,
               nombre: s.name,
+              detalle_servicio: s.detalle_servicio || '',
               cantidad: s.qty,
               subtotal: getItemGrossSubtotal(s) - getItemDiscount(s)
             })),
@@ -2672,6 +2683,11 @@ export default function POS() {
                                 <h3 className="font-black text-gray-900 text-sm sm:text-base mt-1 leading-snug">
                                   {item.name}
                                 </h3>
+                                {item.detalle_servicio && (
+                                  <p className="text-xs text-purple-700 bg-purple-50/70 border border-purple-100 rounded-lg px-2 py-1 mt-1 leading-snug break-words">
+                                    Detalle: {item.detalle_servicio}
+                                  </p>
+                                )}
                               </div>
                             </div>
 

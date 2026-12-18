@@ -204,6 +204,9 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
                     {item.nombre || item.name || item.id_producto}
                     {item.es_venta_granel ? ' (Granel)' : ''}
                   </span>
+                  {item.detalle_servicio && (
+                    <div className="text-[9px] text-gray-600 italic leading-tight">• {item.detalle_servicio}</div>
+                  )}
                   {renderCustodyItemBadge(item, sale)}
                   {cfg.mostrar_codigo_producto && itemCode && skuPos === 'abajo' && (
                     <span className="text-[8px] text-gray-500 block font-mono">SKU: {itemCode}</span>
@@ -270,6 +273,9 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
                         <span className="font-bold text-[9px] text-gray-700 mr-1">[{itemCode}]</span>
                       )}
                       <span>{item.nombre || item.name || item.id_producto}{item.es_venta_granel ? ' (Granel)' : ''}</span>
+                      {item.detalle_servicio && (
+                        <div className="text-[9px] text-gray-600 italic leading-tight">• {item.detalle_servicio}</div>
+                      )}
                       {renderCustodyItemBadge(item, sale)}
                       {cfg.mostrar_codigo_producto && itemCode && skuPos === 'abajo' && (
                         <span className="text-[8px] text-gray-500 block font-mono">SKU: {itemCode}</span>
@@ -320,6 +326,9 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
                       <span className="font-bold text-[9px] text-gray-600 mr-1">[{itemCode}]</span>
                     )}
                     <span>{item.nombre || item.name || item.id_producto}{item.es_venta_granel ? ' (Granel)' : ''}</span>
+                    {item.detalle_servicio && (
+                      <div className="text-[9px] text-gray-600 italic leading-tight">• {item.detalle_servicio}</div>
+                    )}
                     {renderCustodyItemBadge(item, sale)}
                     <div className="text-[9px] text-gray-500 font-mono">
                       P.U.: {formatMoney(pu, cfg, true)}

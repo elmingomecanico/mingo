@@ -152,7 +152,7 @@ export default function Reportes() {
     if (!matchesDateFilter(v.fecha, dateFilterParams)) return false;
     if (searchVentas.trim()) {
       const q = searchVentas.toLowerCase();
-      const itemsText = (v.items || []).map(i => `${i.name || ''} ${i.nombre || ''}`).join(' ');
+      const itemsText = (v.items || []).map(i => `${i.name || ''} ${i.nombre || ''} ${i.detalle_servicio || ''}`).join(' ');
       const txt = `${v.numero_factura || ''} ${v.nombre_cliente || ''} ${v.cajero || ''} ${v.nombre_mecanico || ''} ${itemsText}`.toLowerCase();
       if (!txt.includes(q)) return false;
     }
@@ -432,7 +432,7 @@ export default function Reportes() {
                     const date = new Date(venta.fecha);
                     const b = getSaleBreakdown(venta);
                     const itemsSummary = venta.items 
-                      ? venta.items.map(i => `${i.cantidad}x ${i.name || 'Prod'}`).join(', ')
+                      ? venta.items.map(i => `${i.cantidad}x ${i.name || 'Prod'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
                       : 'Sin detalles';
                     
                     return (

@@ -397,8 +397,13 @@ export default function OrdenesTrabajo() {
                     <p className="text-xs font-bold text-gray-400 uppercase mb-1">Servicios a Realizar</p>
                     <ul className="space-y-1.5">
                       {ot.servicios && ot.servicios.map((s, idx) => (
-                        <li key={idx} className="text-xs text-gray-700 flex justify-between items-center bg-gray-50 p-2 rounded-xl border border-gray-100">
-                          <span className="font-medium leading-tight">{s.cantidad}x {s.nombre}</span>
+                        <li key={idx} className="text-xs text-gray-700 flex justify-between items-start gap-2 bg-gray-50 p-2 rounded-xl border border-gray-100">
+                          <div className="min-w-0">
+                            <span className="font-medium leading-tight block">{s.cantidad}x {s.nombre}</span>
+                            {s.detalle_servicio && (
+                              <span className="block text-[11px] text-purple-700 italic mt-0.5 leading-snug">{s.detalle_servicio}</span>
+                            )}
+                          </div>
                           <span className="font-bold text-gray-800 shrink-0">C$ {Number(s.subtotal || 0).toFixed(2)}</span>
                         </li>
                       ))}

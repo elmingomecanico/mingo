@@ -66,6 +66,9 @@ export default function ProductConfigModal({
     return raw;
   });
 
+  // Detalle / descripción editable del servicio al facturar
+  const [serviceDetail, setServiceDetail] = useState(() => config?.detalle_servicio || '');
+
   // Precio editable para Venta a Granel (proporcional con opción +/-)
   const [bulkFinalPrice, setBulkFinalPrice] = useState(() => {
     if (config?.subtotal_granel !== undefined && config?.subtotal_granel !== null) {
@@ -104,6 +107,7 @@ export default function ProductConfigModal({
         }, 60);
       }
     }
+    setServiceDetail(config.detalle_servicio || '');
     if (config.subtotal_granel !== undefined && config.subtotal_granel !== null) {
       setBulkFinalPrice(Number(config.subtotal_granel));
     } else {
@@ -302,6 +306,7 @@ export default function ProductConfigModal({
       isEditing,
       existingCartItemId,
       customPrice: isService ? Number(parsedServicePrice.toFixed(2)) : null,
+      detalle_servicio: isService ? serviceDetail.trim() : '',
       isNegativeSale: !isService && (stockInSelected <= 0 || finalQty > stockInSelected),
       es_venta_granel: isGranel,
       unidad_medida: unidadBase,
@@ -463,6 +468,22 @@ export default function ProductConfigModal({
               <p className="text-[11px] text-slate-600 leading-snug">
                 Precio abierto: puedes modificar libremente el monto según el servicio o recibo del cliente.
               </p>
+
+              <div className="pt-2 border-t border-black/10 space-y-1">
+                <label className="block text-xs font-black uppercase text-slate-900 tracking-wider">
+                  Detalle / Descripción del Servicio (Opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={serviceDetail}
+                  onChange={(e) => setServiceDetail(e.target.value)}
+                  placeholder="Ej: Llanta trasera, cambio de válvula, recibo #12345, No. 8888-8888..."
+                  className="w-full p-2.5 text-sm font-medium text-gray-800 bg-white border border-gray-300 rounded-xl outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 resize-none"
+                />
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  Se guardará en la factura, en la orden de taller y se imprimirá en el ticket.
+                </p>
+              </div>
             </div>
           )}
 
