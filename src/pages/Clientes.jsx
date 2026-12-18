@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ref, onValue, set, update, push, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Users, Plus, Edit2, Trash2, Search, Phone, FileText, CreditCard, Percent, ShieldCheck, Gift, CheckSquare } from 'lucide-react';
+import { Users, Plus, Edit2, Trash2, Search, Phone, FileText, CreditCard, Percent, ShieldCheck, Gift, CheckSquare, UserCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { validateClienteDeletion } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
+import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
 
 const defaultMetodosDescuento = {
   Efectivo: true,
@@ -16,8 +17,10 @@ const defaultMetodosDescuento = {
 export default function Clientes() {
   const { confirm } = useConfirm();
   const [clientes, setClientes] = useState([]);
+  const [empleados, setEmpleados] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [filterTipo, setFilterTipo] = useState('todos');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Modal State
@@ -51,9 +54,22 @@ export default function Clientes() {
       setLoading(false);
     }, () => setLoading(false));
 
+    const unsubUsr = onValue(ref(rtdb, 'usuarios'), (snapshot) => {
+      if (snapshot.exists()) {
+        const val = snapshot.val();
+        const activeEmps = Object.keys(val)
+          .map(key => ({ id: key, ...val[key] }))
+          .filter(u => u.estado === 'Activo');
+        setEmpleados(activeEmps);
+      } else {
+        setEmpleados([]);
+      }
+    });
+
     return () => {
       clearTimeout(timer);
       unsub();
+      unsubUsr();
     };
   }, []);
 
@@ -96,6 +112,20 @@ export default function Clientes() {
     e.preventDefault();
     if (isSubmitting) return;
     if (!formData.nombre.trim()) return toast.error("El nombre es requerido");
+
+    if (!editingId) {
+      const matchedEmp = findMatchingEmployeeForClient(
+        { nombre: formData.nombre, cedula: formData.cedula },
+        empleados
+      );
+      if (matchedEmp) {
+        toast.error(
+          `"${matchedEmp.nombre_completo}" ya está registrado como empleado en RRHH y aparece automáticamente en esta lista. No es necesario duplicarlo.`,
+          { duration: 5500 }
+        );
+        return;
+      }
+    }
 
     setIsSubmitting(true);
     try {
@@ -162,10 +192,59 @@ export default function Clientes() {
     }
   };
 
-  const filtered = clientes.filter(c => 
-    c.nombre.toLowerCase().includes(search.toLowerCase()) || 
-    (c.cedula && c.cedula.toLowerCase().includes(search.toLowerCase()))
-  );
+  const unifiedClientes = useMemo(() => {
+    const matchedEmpIds = new Set();
+    const mappedClientes = clientes.map(c => {
+      const matchedEmp = findMatchingEmployeeForClient(c, empleados);
+      if (matchedEmp) matchedEmpIds.add(matchedEmp.id);
+      return {
+        ...c,
+        _isEmpleadoVinculado: !!matchedEmp,
+        _isVirtualEmpleado: false,
+        _empleadoFuncion: matchedEmp?.funcion || null
+      };
+    });
+
+    const virtualEmpleados = empleados
+      .filter(e => !matchedEmpIds.has(e.id))
+      .map(e => ({
+        id: `EMP_${e.id}`,
+        id_empleado: e.id,
+        nombre: e.nombre_completo || e.usuario || 'Empleado',
+        cedula: e.cedula || '',
+        telefono1: e.telefono || '',
+        direccion: e.direccion || '',
+        tipo_cliente: 'Empleado',
+        descuento_fijo: 0,
+        credito_habilitado: false,
+        limite_credito: 0,
+        _isEmpleadoVinculado: true,
+        _isVirtualEmpleado: true,
+        _empleadoFuncion: e.funcion || 'Personal'
+      }));
+
+    return [...mappedClientes, ...virtualEmpleados];
+  }, [clientes, empleados]);
+
+  const counts = useMemo(() => {
+    const total = unifiedClientes.length;
+    const empleadosCount = unifiedClientes.filter(c => c._isEmpleadoVinculado).length;
+    const externosCount = total - empleadosCount;
+    return { total, externosCount, empleadosCount };
+  }, [unifiedClientes]);
+
+  const filtered = unifiedClientes.filter(c => {
+    if (filterTipo === 'externos' && c._isEmpleadoVinculado) return false;
+    if (filterTipo === 'empleados' && !c._isEmpleadoVinculado) return false;
+
+    const q = search.toLowerCase();
+    if (!q) return true;
+    return (
+      (c.nombre && c.nombre.toLowerCase().includes(q)) ||
+      (c.cedula && c.cedula.toLowerCase().includes(q)) ||
+      (c._empleadoFuncion && c._empleadoFuncion.toLowerCase().includes(q))
+    );
+  });
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -187,16 +266,40 @@ export default function Clientes() {
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-4 border-b border-gray-100 bg-gray-50/50">
-          <div className="relative max-w-md">
+        <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative max-w-md flex-1">
             <input 
               type="text" 
-              placeholder="Buscar por nombre o cédula..."
+              placeholder="Buscar por nombre, cédula o cargo..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm"
             />
             <Search size={18} className="absolute left-3 top-2.5 text-gray-400" />
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setFilterTipo('todos')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${filterTipo === 'todos' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}`}
+            >
+              Todos ({counts.total})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterTipo('externos')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${filterTipo === 'externos' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}`}
+            >
+              Clientes Externos ({counts.externosCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterTipo('empleados')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 ${filterTipo === 'empleados' ? 'bg-purple-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-purple-700 hover:bg-purple-50'}`}
+            >
+              <UserCheck size={13} />
+              Empleados RRHH ({counts.empleadosCount})
+            </button>
           </div>
         </div>
 
@@ -225,15 +328,35 @@ export default function Clientes() {
                   return (
                     <tr key={cliente.id} className="hover:bg-gray-50 transition-colors">
                       <td className="p-4">
-                        <div className="font-bold text-gray-800">{cliente.nombre}</div>
+                        <div className="font-bold text-gray-800 flex items-center gap-2 flex-wrap">
+                          <span>{cliente.nombre}</span>
+                          {cliente._isVirtualEmpleado ? (
+                            <span className="inline-flex items-center gap-1 bg-purple-100 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full text-[10px] font-black">
+                              <UserCheck size={11} /> Empleado (RRHH)
+                            </span>
+                          ) : cliente._isEmpleadoVinculado ? (
+                            <span className="inline-flex items-center gap-1 bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full text-[10px] font-bold" title="Persona también registrada como empleado activo en RRHH">
+                              <UserCheck size={11} /> Vinculado a Empleado RRHH
+                            </span>
+                          ) : null}
+                        </div>
                         <div className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
                           <FileText size={12} /> {cliente.cedula || 'Sin cédula'}
                         </div>
                       </td>
                       <td className="p-4">
-                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${cliente.tipo_cliente === 'VIP' ? 'bg-purple-100 text-purple-700' : cliente.tipo_cliente === 'Mayorista' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
-                          {cliente.tipo_cliente || 'Regular'}
-                        </span>
+                        {cliente._isVirtualEmpleado ? (
+                          <div>
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-700">
+                              Empleado
+                            </span>
+                            <div className="text-[11px] text-gray-500 mt-0.5">{cliente._empleadoFuncion}</div>
+                          </div>
+                        ) : (
+                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${cliente.tipo_cliente === 'VIP' ? 'bg-purple-100 text-purple-700' : cliente.tipo_cliente === 'Mayorista' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
+                            {cliente.tipo_cliente || 'Regular'}
+                          </span>
+                        )}
                       </td>
                       <td className="p-4">
                         <div className="flex items-center gap-1 text-gray-700 text-xs">
@@ -264,7 +387,11 @@ export default function Clientes() {
                         )}
                       </td>
                       <td className="p-4 text-right">
-                        {cliente.credito_habilitado && (cliente.limite_credito || 0) > 0 ? (
+                        {cliente._isVirtualEmpleado ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-full">
+                            Crédito a Empleado (RRHH)
+                          </span>
+                        ) : cliente.credito_habilitado && (cliente.limite_credito || 0) > 0 ? (
                           <div>
                             <div className="font-black text-emerald-600 flex items-center justify-end gap-1">
                               <ShieldCheck size={14} className="text-emerald-500" />
@@ -277,22 +404,28 @@ export default function Clientes() {
                         )}
                       </td>
                       <td className="p-4 text-center">
-                        <div className="flex justify-center gap-1">
-                          <button 
-                            onClick={() => handleOpenModal(cliente)} 
-                            className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors"
-                            title="Editar privilegios y condiciones"
-                          >
-                            <Edit2 size={18} />
-                          </button>
-                          <button 
-                            onClick={() => handleDelete(cliente.id, cliente.nombre)} 
-                            className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors"
-                            title="Eliminar cliente"
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        </div>
+                        {cliente._isVirtualEmpleado ? (
+                          <span className="text-[11px] font-semibold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-100 inline-block">
+                            Sincronizado de RRHH
+                          </span>
+                        ) : (
+                          <div className="flex justify-center gap-1">
+                            <button 
+                              onClick={() => handleOpenModal(cliente)} 
+                              className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors"
+                              title="Editar privilegios y condiciones"
+                            >
+                              <Edit2 size={18} />
+                            </button>
+                            <button 
+                              onClick={() => handleDelete(cliente.id, cliente.nombre)} 
+                              className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors"
+                              title="Eliminar cliente"
+                            >
+                              <Trash2 size={18} />
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );

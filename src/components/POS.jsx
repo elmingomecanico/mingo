@@ -23,6 +23,7 @@ import { subscribeProductImages, resolveProductImage } from '../utils/storageSer
 import { consumeNextConsecutiveAtomic } from '../utils/consecutivosService';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
+import { findMatchingEmployeeForClient, resolveEmployeeForClientSelection } from '../utils/clientEmployeeMatch';
 
 // Catálogo maestro de sucursales con nombres amigables (sincronizado reactivamente con RTDB)
 export let SUCURSALES = DEFAULT_SUCURSALES;
@@ -89,7 +90,6 @@ export default function POS() {
     selectedCliente: { value: 'MOSTRADOR', label: 'CLIENTE DE MOSTRADOR' },
     metodoPago: 'Efectivo',
     selectedMecanico: null,
-    selectedEmpleadoDeudor: null,
     mercanciaQuedaPendiente: false,
     custodiaModalidad: 'todo',
     custodiaCantidades: {}
@@ -136,8 +136,6 @@ export default function POS() {
   const selectedMecanico = activeTab.selectedMecanico;
   const setSelectedMecanico = (val) => updateActiveTab({ selectedMecanico: val });
 
-  const selectedEmpleadoDeudor = activeTab.selectedEmpleadoDeudor;
-  const setSelectedEmpleadoDeudor = (val) => updateActiveTab({ selectedEmpleadoDeudor: val });
   const mercanciaQuedaPendiente = activeTab.mercanciaQuedaPendiente || false;
   const setMercanciaQuedaPendiente = (val) => updateActiveTab({ mercanciaQuedaPendiente: val });
   const custodiaModalidad = activeTab.custodiaModalidad || 'todo';
@@ -520,7 +518,8 @@ export default function POS() {
   const itemRequiresMechanic = (item) => item?.type === 'servicio' && item?.requiere_mecanico !== false;
   const hasMechanicServiceInCart = cart.some(itemRequiresMechanic);
 
-  // Opciones con búsqueda tokenizada inteligente para Clientes
+  // Opciones con búsqueda tokenizada inteligente para Clientes (incluye empleados activos deduplicados)
+  const matchedEmpIdsInClientes = new Set();
   const clientOptions = [
     {
       id: 'MOSTRADOR',
@@ -532,16 +531,23 @@ export default function POS() {
       searchFields: ['cliente', 'mostrador', 'rapido', 'publico', 'anonimo', 'general']
     },
     ...clientes.map(c => {
+      const matchedEmp = findMatchingEmployeeForClient(c, empleados);
+      if (matchedEmp) matchedEmpIdsInClientes.add(matchedEmp.id);
+
       const parts = [];
-      if (c.telefono1) parts.push(`Tel: ${c.telefono1}`);
-      if (c.cedula) parts.push(`Céd: ${c.cedula}`);
+      if (matchedEmp) parts.push(`Empleado: ${matchedEmp.funcion || 'Personal'}`);
+      if (c.telefono1 || matchedEmp?.telefono) parts.push(`Tel: ${c.telefono1 || matchedEmp?.telefono}`);
+      if (c.cedula || matchedEmp?.cedula) parts.push(`Céd: ${c.cedula || matchedEmp?.cedula}`);
       if (c.direccion) parts.push(c.direccion);
 
       let badge = null;
       let badgeColor = null;
       if ((c.descuento_fijo || 0) > 0) {
-        badge = `${c.descuento_fijo}% VIP`;
+        badge = `${c.descuento_fijo}% VIP${matchedEmp ? ' • Empleado' : ''}`;
         badgeColor = 'amber';
+      } else if (matchedEmp) {
+        badge = 'Empleado';
+        badgeColor = 'purple';
       } else if (c.credito_habilitado) {
         badge = `Crédito (C$ ${Number(c.limite_credito || 0).toFixed(0)})`;
         badgeColor = 'emerald';
@@ -554,9 +560,35 @@ export default function POS() {
         sublabel: parts.join(' • '),
         badge,
         badgeColor,
-        searchFields: [c.nombre, c.telefono1, c.telefono2, c.cedula, c.direccion, c.tipo_cliente]
+        esEmpleado: !!matchedEmp,
+        id_empleado: matchedEmp?.id || null,
+        searchFields: [
+          c.nombre,
+          c.telefono1,
+          c.telefono2,
+          c.cedula,
+          c.direccion,
+          c.tipo_cliente,
+          matchedEmp ? 'empleado' : '',
+          matchedEmp ? 'personal' : '',
+          matchedEmp?.funcion,
+          matchedEmp?.usuario
+        ].filter(Boolean)
       };
-    })
+    }),
+    ...empleados
+      .filter(e => !matchedEmpIdsInClientes.has(e.id))
+      .map(e => ({
+        id: `EMP_${e.id}`,
+        value: `EMP_${e.id}`,
+        label: e.nombre_completo,
+        sublabel: [e.funcion || 'Colaborador', e.telefono ? `Tel: ${e.telefono}` : '', e.cedula ? `Céd: ${e.cedula}` : ''].filter(Boolean).join(' • '),
+        badge: 'Empleado',
+        badgeColor: 'purple',
+        esEmpleado: true,
+        id_empleado: e.id,
+        searchFields: [e.nombre_completo, e.usuario, e.funcion, e.cedula, e.telefono, 'empleado', 'personal', 'colaborador']
+      }))
   ];
 
   // Opciones con búsqueda tokenizada inteligente para Mecánicos
@@ -569,17 +601,10 @@ export default function POS() {
     searchFields: [m.nombre_completo, m.usuario, m.telefono, m.funcion]
   }));
 
-  // Opciones con búsqueda tokenizada inteligente para Empleados Deudores
-  const empleadoDeudorOptions = empleados.map(e => ({
-    id: e.id,
-    value: e.id,
-    label: e.nombre_completo,
-    sublabel: [e.funcion, e.cedula ? `Céd: ${e.cedula}` : '', e.telefono ? `Tel: ${e.telefono}` : ''].filter(Boolean).join(' • '),
-    searchFields: [e.nombre_completo, e.funcion, e.cedula, e.telefono]
-  }));
-
-  // Buscar objeto del cliente actual desde la base de datos
-  const clienteActualObj = clientes.find(c => c.id === selectedCliente?.value);
+  // Buscar objeto del cliente actual y empleado vinculado (unificado)
+  const clienteActualObj = clientes.find(c => c.id === selectedCliente?.value) || null;
+  const empleadoVinculadoAlCliente = resolveEmployeeForClientSelection(selectedCliente?.value, clientes, empleados);
+  const isClienteEmpleado = !!empleadoVinculadoAlCliente;
   const isMostrador = !selectedCliente || selectedCliente.value === 'MOSTRADOR';
   const isClienteRegistrado = !isMostrador && !!clienteActualObj;
   const hasPrivilegios = isClienteRegistrado && (clienteActualObj.descuento_fijo || 0) > 0;
@@ -639,6 +664,11 @@ export default function POS() {
   };
 
   const handleMetodoPagoChange = (newMetodo) => {
+    if (newMetodo === 'Crédito Empleado' && !isClienteEmpleado) {
+      toast.error('Para aplicar Crédito a Empleado, primero selecciona a un empleado en el campo Cliente.');
+      return;
+    }
+
     const prevEval = evalClienteDescuento(clienteActualObj, metodoPago);
     const newEval = evalClienteDescuento(clienteActualObj, newMetodo);
 
@@ -690,10 +720,21 @@ export default function POS() {
   const handleSelectCliente = (val) => {
     const isNewMostrador = !val || val.value === 'MOSTRADOR';
     const cid = isNewMostrador ? 'MOSTRADOR' : val.value;
-    const clientData = clientes.find(c => c.id === cid);
-    const clientName = isNewMostrador ? 'CLIENTE DE MOSTRADOR' : (clientData?.nombre || val.label);
+    const clientData = clientes.find(c => c.id === cid) || null;
+    const matchedEmp = resolveEmployeeForClientSelection(cid, clientes, empleados);
+    const clientName = isNewMostrador
+      ? 'CLIENTE DE MOSTRADOR'
+      : (clientData?.nombre || matchedEmp?.nombre_completo || val.label);
 
     const clientSelection = { value: cid, label: clientName };
+
+    let nextMetodoPago = metodoPago;
+    if (metodoPago === 'Crédito Empleado' && !matchedEmp) {
+      nextMetodoPago = 'Efectivo';
+      toast('ℹ️ Método de pago cambiado a Efectivo porque el cliente seleccionado no es empleado.', { icon: 'ℹ️' });
+    } else if (metodoPago === 'Crédito' && !clientData) {
+      nextMetodoPago = matchedEmp ? 'Crédito Empleado' : 'Efectivo';
+    }
 
     let newName = activeTab.name;
     const isGenericName = !activeTab.name || activeTab.name.startsWith('Factura') || activeTab.name.startsWith('Borrador');
@@ -710,7 +751,7 @@ export default function POS() {
     let updatedCart = cart;
 
     if (!isNewMostrador) {
-      const { aplica, porcentaje, metodosPermitidos, regalia } = evalClienteDescuento(clientData, metodoPago);
+      const { aplica, porcentaje, metodosPermitidos, regalia } = evalClienteDescuento(clientData, nextMetodoPago);
       if (clientData && (clientData.descuento_fijo || 0) > 0) {
         if (aplica) {
           updatedCart = cart.map(item => {
@@ -723,7 +764,7 @@ export default function POS() {
               discountMode: '%'
             };
           });
-          toast(`✨ Descuento VIP de ${porcentaje}% aplicado (${metodoPago})`, { icon: '✨' });
+          toast(`✨ Descuento VIP de ${porcentaje}% aplicado (${nextMetodoPago})`, { icon: '✨' });
         } else {
           // Método no califica
           updatedCart = cart.map(item => ({
@@ -732,24 +773,28 @@ export default function POS() {
             discountPercent: 0,
             discountMode: 'C$'
           }));
-          toast(`ℹ️ ${clientName} tiene ${clientData.descuento_fijo}% VIP pero no aplica con ${metodoPago} (Válido en: ${metodosPermitidos.join(', ')})`, { icon: '⚠️' });
+          toast(`ℹ️ ${clientName} tiene ${clientData.descuento_fijo}% VIP pero no aplica con ${nextMetodoPago} (Válido en: ${metodosPermitidos.join(', ')})`, { icon: '⚠️' });
           if (regalia) {
             toast(`🎁 Regalía registrada para este cliente: ${regalia}`, { duration: 5000, icon: '🎁' });
           }
         }
       } else {
-        // Cliente registrado sin privilegios: bloqueo a 0
+        // Sin privilegios VIP: bloqueo a 0
         updatedCart = cart.map(item => ({
           ...item,
           discount: 0,
           discountPercent: 0,
           discountMode: 'C$'
         }));
-        toast(`👤 ${clientName}: Cliente sin privilegios de descuento otorgados por gerencia.`, { icon: 'ℹ️' });
+        if (matchedEmp) {
+          toast(`👤 Colaborador: ${clientName} (Elegible para Crédito a Empleado)`, { icon: '👤' });
+        } else {
+          toast(`👤 ${clientName}: Cliente sin privilegios de descuento otorgados por gerencia.`, { icon: 'ℹ️' });
+        }
       }
     }
 
-    updateActiveTab({ selectedCliente: clientSelection, name: newName, cart: updatedCart });
+    updateActiveTab({ selectedCliente: clientSelection, metodoPago: nextMetodoPago, name: newName, cart: updatedCart });
   };
 
   // Abrir modal con detalles del producto para ingresar cantidad y sucursal
@@ -1238,6 +1283,22 @@ export default function POS() {
     e.preventDefault();
     if (!newClientForm.nombre.trim()) return toast.error('El nombre del cliente es obligatorio');
 
+    const matchedEmp = findMatchingEmployeeForClient(
+      { nombre: newClientForm.nombre, cedula: newClientForm.cedula },
+      empleados
+    );
+    if (matchedEmp) {
+      const existingCli = clientes.find(c => findMatchingEmployeeForClient(c, [matchedEmp]));
+      toast('👤 Esta persona ya está registrada como empleado en RRHH y aparece automáticamente en la lista de clientes.', { icon: 'ℹ️', duration: 5000 });
+      handleSelectCliente({
+        value: existingCli ? existingCli.id : `EMP_${matchedEmp.id}`,
+        label: existingCli ? existingCli.nombre : matchedEmp.nombre_completo
+      });
+      setIsNewClientModalOpen(false);
+      setNewClientForm({ nombre: '', telefono1: '', cedula: '', direccion: '' });
+      return;
+    }
+
     try {
       const cliRef = push(ref(rtdb, 'clientes'));
       const newCli = {
@@ -1284,8 +1345,8 @@ export default function POS() {
     }
 
     // Si es crédito empleado
-    if (metodoPago === 'Crédito Empleado' && !selectedEmpleadoDeudor) {
-      return toast.error('Debe seleccionar al empleado al que se le otorga el crédito');
+    if (metodoPago === 'Crédito Empleado' && !empleadoVinculadoAlCliente) {
+      return toast.error('Para facturar con Crédito a Empleado, el Cliente seleccionado debe ser un empleado activo.');
     }
 
     // Si el cobro es en efectivo, abrir modal interactivo para ingresar lo recibido y calcular el vuelto
@@ -1320,8 +1381,8 @@ export default function POS() {
     }
 
     // Si es crédito empleado
-    if (metodoPago === 'Crédito Empleado' && !selectedEmpleadoDeudor) {
-      return toast.error('Debe seleccionar al empleado al que se le otorga el crédito');
+    if (metodoPago === 'Crédito Empleado' && !empleadoVinculadoAlCliente) {
+      return toast.error('Para facturar con Crédito a Empleado, el Cliente seleccionado debe ser un empleado activo.');
     }
 
     // Si es crédito a cliente, VALIDAR PRIVILEGIOS DE GERENCIA + DEUDA ACTIVA EN CXC
@@ -1374,7 +1435,9 @@ export default function POS() {
       // Nombre exacto y limpio del cliente
       const nombreFinalCliente = (targetClienteId !== 'MOSTRADOR' && clienteDataObj)
         ? clienteDataObj.nombre
-        : (selectedCliente.label && targetClienteId !== 'MOSTRADOR' ? selectedCliente.label : 'CLIENTE DE MOSTRADOR');
+        : (empleadoVinculadoAlCliente
+          ? empleadoVinculadoAlCliente.nombre_completo
+          : (selectedCliente.label && targetClienteId !== 'MOSTRADOR' ? selectedCliente.label : 'CLIENTE DE MOSTRADOR'));
 
       const cajeroResponsable = currentUserRealtime?.nombre_completo || user?.nombre_completo || user?.nombre || 'Caja POS';
 
@@ -1442,11 +1505,10 @@ export default function POS() {
 
         const saleId = push(ref(rtdb, 'ventas')).key;
         const fechaVentaIso = new Date().toISOString();
-        const nombreEmpleadoDeudor = (metodoPago === 'Crédito Empleado' && selectedEmpleadoDeudor)
-          ? selectedEmpleadoDeudor.label
-          : null;
-        const resolvedNombreCliente = (metodoPago === 'Crédito Empleado' && nombreEmpleadoDeudor && targetClienteId === 'MOSTRADOR')
-          ? `${nombreEmpleadoDeudor} (Empleado)`
+        const empleadoDeudorFinal = metodoPago === 'Crédito Empleado' ? empleadoVinculadoAlCliente : null;
+        const nombreEmpleadoDeudor = empleadoDeudorFinal ? empleadoDeudorFinal.nombre_completo : null;
+        const resolvedNombreCliente = empleadoDeudorFinal
+          ? empleadoDeudorFinal.nombre_completo
           : nombreFinalCliente;
 
         const newSale = {
@@ -1476,7 +1538,7 @@ export default function POS() {
           regimen_fiscal: 'Cuota Fija (Exento de IVA a consumidor final)',
           id_mecanico: serviciosConMecanico.length > 0 && selectedMecanico ? selectedMecanico.value : null,
           nombre_mecanico: serviciosConMecanico.length > 0 && selectedMecanico ? selectedMecanico.label : null,
-          empleado_deudor: selectedEmpleadoDeudor ? selectedEmpleadoDeudor.value : null,
+          empleado_deudor: empleadoDeudorFinal ? empleadoDeudorFinal.id : null,
           nombre_empleado_deudor: nombreEmpleadoDeudor,
           subtotal_bruto: branchSubtotal,
           descuento_total: branchDescuento,
@@ -1566,7 +1628,7 @@ export default function POS() {
             fecha: fechaVentaIso,
             despachado_por: cajeroResponsable,
             recibido_por: nombreFinalCliente,
-            cedula_recibe: clienteDataObj?.cedula || clienteDataObj?.identificacion || '',
+            cedula_recibe: clienteDataObj?.cedula || clienteDataObj?.identificacion || empleadoVinculadoAlCliente?.cedula || '',
             observaciones: 'Entrega inicial en mostrador al momento de facturar',
             items_despachados: pendingItems.filter(it => it.cantidad_entregada > 0).map(it => ({
               id_producto: it.id_producto,
@@ -1586,8 +1648,8 @@ export default function POS() {
             numero_factura: humanId,
             id_cliente: targetClienteId,
             cliente_nombre: nombreFinalCliente,
-            cliente_telefono: clienteDataObj?.telefono1 || '',
-            cliente_identificacion: clienteDataObj?.cedula || clienteDataObj?.identificacion || '',
+            cliente_telefono: clienteDataObj?.telefono1 || empleadoVinculadoAlCliente?.telefono || '',
+            cliente_identificacion: clienteDataObj?.cedula || clienteDataObj?.identificacion || empleadoVinculadoAlCliente?.cedula || '',
             sucursal: branchId,
             motivo: totalEntregadoInicial > 0 
               ? 'Entrega parcial en mostrador; saldo en custodia para retiro/montaje posterior'
@@ -1667,13 +1729,13 @@ export default function POS() {
         }
 
         // PASO 5: Si es crédito a empleado, incluir deuda en RRHH en el paquete atómico
-        if (metodoPago === 'Crédito Empleado' && selectedEmpleadoDeudor) {
+        if (metodoPago === 'Crédito Empleado' && empleadoDeudorFinal) {
           const deudaKey = push(ref(rtdb, 'deudas_empleados')).key;
           atomicBatch[`deudas_empleados/${deudaKey}`] = {
             id_factura: saleId,
             numero_factura: humanId,
-            id_empleado: selectedEmpleadoDeudor.value,
-            nombre_empleado: selectedEmpleadoDeudor.label,
+            id_empleado: empleadoDeudorFinal.id,
+            nombre_empleado: empleadoDeudorFinal.nombre_completo,
             tipo: 'Crédito',
             motivo: `Compra interna - Factura ${humanId} (${getBranchName(branchId)})`,
             items_resumen: branchItems.map(i => `${i.qty}x ${i.name}`).join(', '),
@@ -2177,9 +2239,14 @@ export default function POS() {
               <div className="min-w-0">
                 <div className="flex justify-between items-center mb-1 flex-wrap gap-1">
                   <label className="block text-xs font-bold text-gray-500 uppercase">Cliente</label>
-                  {clienteActualObj && (
+                  {(clienteActualObj || isClienteEmpleado) && (
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {(clienteActualObj.descuento_fijo || 0) > 0 ? (
+                      {isClienteEmpleado && (
+                        <span className="text-[11px] font-black text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200 flex items-center gap-1">
+                          👤 Empleado RRHH
+                        </span>
+                      )}
+                      {clienteActualObj && ((clienteActualObj.descuento_fijo || 0) > 0 ? (
                         <>
                           {descuentoEval.aplica ? (
                             <span className="text-[11px] font-black text-amber-700 flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
@@ -2196,11 +2263,11 @@ export default function POS() {
                             </span>
                           )}
                         </>
-                      ) : (
+                      ) : !isClienteEmpleado ? (
                         <span className="text-[11px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full flex items-center gap-1" title="Cliente registrado sin privilegios de descuento otorgados por gerencia">
                           <Lock size={10} /> Sin descuento asignado
                         </span>
-                      )}
+                      ) : null)}
                     </div>
                   )}
                 </div>
@@ -2224,23 +2291,28 @@ export default function POS() {
                   </button>
                 </div>
 
-                {/* DATOS SECUNDARIOS DEL CLIENTE SELECCIONADO (DEBAJO DEL BUSCADOR) */}
+                {/* DATOS SECUNDARIOS DEL CLIENTE / EMPLEADO SELECCIONADO (DEBAJO DEL BUSCADOR) */}
                 {clienteActualObj ? (
                   <div className="mt-2 p-2.5 bg-blue-50/60 rounded-xl border border-blue-100 text-xs text-gray-600 space-y-1 animate-in fade-in">
                     <div className="flex items-center gap-3 flex-wrap font-medium">
-                      {clienteActualObj.telefono1 && (
+                      {(clienteActualObj.telefono1 || empleadoVinculadoAlCliente?.telefono) && (
                         <span className="flex items-center gap-1 text-gray-700">
-                          <Phone size={12} className="text-blue-500 shrink-0" /> {clienteActualObj.telefono1}
+                          <Phone size={12} className="text-blue-500 shrink-0" /> {clienteActualObj.telefono1 || empleadoVinculadoAlCliente?.telefono}
                         </span>
                       )}
-                      {clienteActualObj.cedula && (
+                      {(clienteActualObj.cedula || empleadoVinculadoAlCliente?.cedula) && (
                         <span className="flex items-center gap-1 text-gray-700">
-                          <CreditCard size={12} className="text-blue-500 shrink-0" /> Céd: {clienteActualObj.cedula}
+                          <CreditCard size={12} className="text-blue-500 shrink-0" /> Céd: {clienteActualObj.cedula || empleadoVinculadoAlCliente?.cedula}
                         </span>
                       )}
                       {clienteActualObj.credito_habilitado && (
                         <span className="font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full text-[10px] uppercase">
                           💳 Crédito: C$ {Number(clienteActualObj.limite_credito || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        </span>
+                      )}
+                      {isClienteEmpleado && (
+                        <span className="font-bold text-purple-700 bg-purple-100/80 px-2 py-0.5 rounded-full text-[10px] uppercase">
+                          🪪 {empleadoVinculadoAlCliente.funcion || 'Personal'} • Elegible Crédito Empleado
                         </span>
                       )}
                     </div>
@@ -2250,6 +2322,27 @@ export default function POS() {
                         <span className="truncate">{clienteActualObj.direccion}</span>
                       </div>
                     )}
+                  </div>
+                ) : empleadoVinculadoAlCliente ? (
+                  <div className="mt-2 p-2.5 bg-purple-50/70 rounded-xl border border-purple-200 text-xs text-purple-800 space-y-1 animate-in fade-in">
+                    <div className="flex items-center gap-3 flex-wrap font-medium">
+                      <span className="font-bold text-purple-800 bg-purple-100 px-2 py-0.5 rounded-full text-[10px] uppercase">
+                        🪪 {empleadoVinculadoAlCliente.funcion || 'Personal'}
+                      </span>
+                      {empleadoVinculadoAlCliente.telefono && (
+                        <span className="flex items-center gap-1">
+                          <Phone size={12} className="text-purple-500 shrink-0" /> {empleadoVinculadoAlCliente.telefono}
+                        </span>
+                      )}
+                      {empleadoVinculadoAlCliente.cedula && (
+                        <span className="flex items-center gap-1">
+                          <CreditCard size={12} className="text-purple-500 shrink-0" /> Céd: {empleadoVinculadoAlCliente.cedula}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-purple-700 font-semibold">
+                      Sincronizado automáticamente desde RRHH • Elegible para Crédito a Empleado
+                    </div>
                   </div>
                 ) : isMostrador ? (
                   <div className="mt-1.5 text-[11px] text-gray-400 font-medium px-1 flex items-center gap-1">
@@ -2268,16 +2361,20 @@ export default function POS() {
                   <option value="Efectivo">Efectivo</option>
                   <option value="Tarjeta">Tarjeta / POS</option>
                   <option value="Transferencia">Transferencia</option>
-                  {selectedCliente?.value !== 'MOSTRADOR' && (
+                  {isClienteRegistrado && (
                     <option value="Crédito">
                       Crédito (CxC) {clienteActualObj?.credito_habilitado ? '✅ Autorizado' : '⚠️ Sin autorizar'}
                     </option>
                   )}
-                  <option value="Crédito Empleado">Crédito a Empleado</option>
+                  <option value="Crédito Empleado" disabled={!isClienteEmpleado}>
+                    {isClienteEmpleado
+                      ? 'Crédito a Empleado (Deducción RRHH)'
+                      : 'Crédito a Empleado (Seleccione un empleado en Cliente)'}
+                  </option>
                 </select>
               </div>
 
-              {metodoPago === 'Crédito' && selectedCliente?.value !== 'MOSTRADOR' && (
+              {metodoPago === 'Crédito' && isClienteRegistrado && (
                 <div className="col-span-1 md:col-span-2">
                   <div className={`p-3 rounded-xl border text-xs flex items-center justify-between ${clienteActualObj?.credito_habilitado && (clienteActualObj?.limite_credito || 0) > 0 ? 'bg-green-50 border-green-200 text-green-800' : 'bg-red-50 border-red-200 text-red-800'}`}>
                     <div className="flex items-center gap-2">
@@ -2294,15 +2391,21 @@ export default function POS() {
 
               {metodoPago === 'Crédito Empleado' && (
                 <div className="col-span-1 md:col-span-2">
-                  <label className="block text-xs font-bold text-purple-600 mb-1 uppercase">Empleado deudor (Deducción RRHH)</label>
-                  <TokenizedSearchSelect
-                    options={empleadoDeudorOptions}
-                    value={selectedEmpleadoDeudor?.value || selectedEmpleadoDeudor?.id}
-                    onChange={(sel) => setSelectedEmpleadoDeudor(sel ? { value: sel.id, label: sel.label } : null)}
-                    placeholder="Buscar empleado por nombre, cédula o cargo..."
-                    icon={User}
-                    showDetailsBelow={true}
-                  />
+                  {empleadoVinculadoAlCliente ? (
+                    <div className="p-3 rounded-xl border border-purple-200 bg-purple-50 text-xs text-purple-900 flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 size={16} className="text-purple-600 shrink-0" />
+                        <span>
+                          Crédito a Empleado aplicado automáticamente a <strong>{empleadoVinculadoAlCliente.nombre_completo}</strong> ({empleadoVinculadoAlCliente.funcion || 'Personal'}). Al facturar se registrará la deuda en Deducciones RRHH.
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-800 flex items-center gap-2">
+                      <ShieldAlert size={16} className="shrink-0" />
+                      <span>El cliente seleccionado no corresponde a un empleado activo. Selecciona al empleado directamente en el campo <strong>Cliente</strong>.</span>
+                    </div>
+                  )}
                 </div>
               )}
 
