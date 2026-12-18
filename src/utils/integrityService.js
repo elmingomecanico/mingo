@@ -513,3 +513,269 @@ export const reverseAndDeleteCashMov = async (mc) => {
 
   await update(ref(rtdb), multiUpdates);
 };
+
+/**
+ * Registra en auditoría quién autorizó (o ejecutó como Admin/SuperAdmin) una operación sensible desde POS.
+ */
+export const logPosSupervisorAudit = async ({
+  accion = 'OPERACION_POS',
+  detalle = '',
+  sucursal = 'SUC-01',
+  cajero = 'Caja POS',
+  autorizadoPor = null,
+  referencia = '',
+  monto = 0
+} = {}) => {
+  try {
+    const auditKey = push(ref(rtdb, 'auditoria_pos_autorizaciones')).key;
+    await update(ref(rtdb), {
+      [`auditoria_pos_autorizaciones/${auditKey}`]: {
+        id: auditKey,
+        fecha: new Date().toISOString(),
+        accion,
+        detalle,
+        sucursal,
+        cajero,
+        autorizado_por_id: autorizadoPor?.id || null,
+        autorizado_por_nombre: autorizadoPor?.nombre_completo || autorizadoPor?.usuario || 'N/A',
+        autorizado_por_rol: autorizadoPor?.rol || 'N/A',
+        referencia,
+        monto: Number(monto || 0)
+      }
+    });
+  } catch (err) {
+    console.warn('No se pudo registrar auditoría POS:', err);
+  }
+};
+
+/**
+ * Procesa una devolución total o parcial de productos desde Caja POS:
+ * - Si condicion === 'buen_estado': reingresa al stock vendible y registra Entrada por Devolución en Kardex.
+ * - Si condicion === 'danado': NO reingresa al stock vendible y registra merma/garantía en Kardex.
+ * - Maneja reembolso por 'caja_pos' (egreso en turno y contabilidad deduplicado), 'descontar_credito' (CxC / Deuda Empleado) o 'sin_salida'.
+ */
+export const processProductReturn = async ({
+  venta,
+  returnItems = [],
+  condicion = 'buen_estado',
+  motivo = '',
+  metodoReembolso = 'sin_salida',
+  activeTurno = null,
+  cajeroNombre = 'Caja POS',
+  autorizadoPor = null
+}) => {
+  if (!venta || !venta.id) throw new Error('Factura inválida para devolución');
+  const validItems = (returnItems || []).filter((it) => Number(it.qtyToReturn) > 0);
+  if (validItems.length === 0) throw new Error('Selecciona al menos un producto con cantidad mayor a 0 para devolver');
+  if (metodoReembolso === 'caja_pos' && !activeTurno?.id) {
+    throw new Error('No hay un turno de caja abierto para reembolsar en efectivo');
+  }
+
+  const nowIso = new Date().toISOString();
+  const branchId = venta.sucursal || activeTurno?.sucursal || 'SUC-01';
+  const numFactura = venta.numero_factura || venta.id;
+  const authName = autorizadoPor?.nombre_completo || autorizadoPor?.usuario || cajeroNombre;
+  const reingresaStock = condicion === 'buen_estado';
+  const devKey = push(ref(rtdb, 'devoluciones')).key;
+  const multiUpdates = {};
+
+  let montoDevolucion = 0;
+  const processedItems = [];
+  const updatedVentaItems = Array.isArray(venta.items) ? venta.items.map((it) => ({ ...it })) : [];
+
+  for (const rItem of validItems) {
+    const qty = Math.round(Number(rItem.qtyToReturn) * 1000) / 1000;
+    const itemIdx = typeof rItem.index === 'number' ? rItem.index : -1;
+    const origItem = itemIdx >= 0 ? updatedVentaItems[itemIdx] : null;
+    if (!origItem) continue;
+
+    const origQty = Number(origItem.cantidad ?? origItem.qty ?? 0);
+    const alreadyReturned = Number(origItem.cantidad_devuelta || 0);
+    const availableToReturn = Math.max(0, Math.round((origQty - alreadyReturned) * 1000) / 1000);
+    if (qty > availableToReturn + 0.0001) {
+      throw new Error(`La cantidad a devolver de "${origItem.name || origItem.nombre}" excede lo disponible (${availableToReturn}).`);
+    }
+
+    const lineSubtotal =
+      origItem.subtotal !== undefined && origItem.subtotal !== null
+        ? Number(origItem.subtotal)
+        : Math.max(0, origQty * Number(origItem.precio_unitario ?? origItem.price ?? 0) - Number(origItem.descuento || 0));
+    const unitNet = origQty > 0 ? lineSubtotal / origQty : Number(origItem.precio_unitario ?? origItem.price ?? 0);
+    const itemRefund = Math.round(unitNet * qty * 100) / 100;
+    montoDevolucion = Math.round((montoDevolucion + itemRefund) * 100) / 100;
+
+    origItem.cantidad_devuelta = Math.round((alreadyReturned + qty) * 1000) / 1000;
+
+    const prodId = origItem.id_producto || origItem.id;
+    const prodName = origItem.name || origItem.nombre || 'Producto';
+
+    if (origItem.type !== 'servicio' && prodId) {
+      const stockRef = ref(rtdb, `inventario/${branchId}/${prodId}/stock_actual`);
+      let stockAnterior = 0;
+      let stockNuevo = 0;
+
+      if (reingresaStock) {
+        const txRes = await runTransaction(stockRef, (cur) => {
+          return Math.round(((Number(cur) || 0) + qty) * 1000) / 1000;
+        });
+        stockNuevo = Math.round((Number(txRes.snapshot.val()) || 0) * 1000) / 1000;
+        stockAnterior = Math.round((stockNuevo - qty) * 1000) / 1000;
+      } else {
+        const snapStock = await get(stockRef);
+        const curVal = Math.round((Number(snapStock.val()) || 0) * 1000) / 1000;
+        stockAnterior = curVal;
+        stockNuevo = curVal;
+      }
+
+      const kardexKey = push(ref(rtdb, 'kardex')).key;
+      multiUpdates[`kardex/${kardexKey}`] = {
+        fecha: nowIso,
+        id_sucursal: branchId,
+        id_producto: prodId,
+        nombre_producto: prodName,
+        tipo_movimiento: reingresaStock
+          ? 'Entrada por Devolución (Buen Estado)'
+          : 'Devolución por Daño / Garantía (Sin Reingreso)',
+        cantidad: qty,
+        id_referencia: `DEV-${numFactura}`,
+        stock_anterior: stockAnterior,
+        stock_nuevo: stockNuevo,
+        motivo: motivo || (reingresaStock ? 'Producto no le sirvió al cliente' : 'Producto dañado / garantía'),
+        usuario: `${cajeroNombre} (Aut: ${authName})`
+      };
+    }
+
+    processedItems.push({
+      id_producto: prodId || null,
+      nombre: prodName,
+      tipo: origItem.type || 'producto',
+      cantidad_devuelta: qty,
+      monto_reembolso: itemRefund
+    });
+  }
+
+  const prevDevs = Array.isArray(venta.devoluciones_registradas) ? venta.devoluciones_registradas : [];
+  const devSummary = {
+    id: devKey,
+    fecha: nowIso,
+    condicion,
+    reingreso_stock: reingresaStock,
+    motivo: motivo.trim(),
+    metodo_reembolso: metodoReembolso,
+    monto_devolucion: montoDevolucion,
+    items: processedItems,
+    cajero: cajeroNombre,
+    autorizado_por: authName
+  };
+
+  const totalDevueltoPrev = Number(venta.total_devuelto || 0);
+  multiUpdates[`ventas/${venta.id}/items`] = updatedVentaItems;
+  multiUpdates[`ventas/${venta.id}/total_devuelto`] = Math.round((totalDevueltoPrev + montoDevolucion) * 100) / 100;
+  multiUpdates[`ventas/${venta.id}/devoluciones_registradas`] = [...prevDevs, devSummary];
+
+  multiUpdates[`devoluciones/${devKey}`] = {
+    ...devSummary,
+    id_venta: venta.id,
+    numero_factura: numFactura,
+    sucursal: branchId,
+    nombre_cliente: venta.nombre_empleado_deudor || venta.nombre_cliente || 'CLIENTE DE MOSTRADOR'
+  };
+
+  // Reembolso en efectivo desde turno activo POS
+  if (metodoReembolso === 'caja_pos' && activeTurno?.id && montoDevolucion > 0) {
+    const movKey = push(ref(rtdb, `turnos_caja/${activeTurno.id}/movimientos`)).key;
+    const contKey = push(ref(rtdb, 'movimientos_contables')).key;
+    const motivoMov = `Devolución ${numFactura} (${reingresaStock ? 'Buen estado' : 'Daño'}): ${motivo.trim()}`;
+
+    const movData = {
+      id: movKey,
+      id_turno: activeTurno.id,
+      numero_turno: activeTurno.numero_turno || 'N/A',
+      sucursal: activeTurno.sucursal || branchId,
+      fecha: nowIso,
+      tipo: 'Devolución Cliente',
+      moneda: 'NIO',
+      monto: montoDevolucion,
+      tipo_cambio: 1,
+      monto_cordobas: montoDevolucion,
+      autorizado_por: authName,
+      recibido_por: venta.nombre_cliente || 'Cliente',
+      cajero: cajeroNombre,
+      motivo: motivoMov,
+      id_devolucion: devKey
+    };
+
+    multiUpdates[`turnos_caja/${activeTurno.id}/movimientos/${movKey}`] = movData;
+    multiUpdates[`movimientos_caja/${movKey}`] = movData;
+    multiUpdates[`movimientos_contables/${contKey}`] = {
+      fecha: nowIso,
+      sucursal: activeTurno.sucursal || branchId,
+      tipo: 'Egreso',
+      categoria: 'Devoluciones de Clientes',
+      concepto: `${motivoMov} - ${venta.nombre_cliente || 'Cliente'}`,
+      descripcion: `${motivoMov} - ${venta.nombre_cliente || 'Cliente'}`,
+      monto: montoDevolucion,
+      metodo_pago: 'Efectivo',
+      numero_comprobante: `DEV-${numFactura}`,
+      beneficiario: venta.nombre_cliente || 'Cliente',
+      id_referencia: devKey,
+      id_movimiento_caja: movKey,
+      id_turno: activeTurno.id,
+      id_caja: activeTurno.id_caja || null,
+      cajero: cajeroNombre,
+      autorizado_por: authName,
+      usuario: cajeroNombre
+    };
+
+    await runTransaction(ref(rtdb, `turnos_caja/${activeTurno.id}/total_salidas_efectivo`), (cur) => {
+      return Math.round(((Number(cur) || 0) + montoDevolucion) * 100) / 100;
+    });
+  }
+
+  // Descontar de deuda existente (Crédito Empleado o CxC)
+  if (metodoReembolso === 'descontar_credito' && montoDevolucion > 0) {
+    if (venta.metodo_pago === 'Crédito Empleado') {
+      const deudasSnap = await get(ref(rtdb, 'deudas_empleados'));
+      if (deudasSnap.exists()) {
+        const dVal = deudasSnap.val();
+        const foundKey = Object.keys(dVal).find(
+          (k) => dVal[k]?.id_factura === venta.id || (numFactura && dVal[k]?.numero_factura === numFactura)
+        );
+        if (foundKey) {
+          const curDeuda = dVal[foundKey];
+          const newSaldo = Math.max(0, Math.round((Number(curDeuda.saldo_pendiente || 0) - montoDevolucion) * 100) / 100);
+          multiUpdates[`deudas_empleados/${foundKey}/saldo_pendiente`] = newSaldo;
+          if (newSaldo <= 0) multiUpdates[`deudas_empleados/${foundKey}/estado`] = 'Pagado';
+        }
+      }
+    } else if (venta.metodo_pago === 'Crédito') {
+      const cxcSnap = await get(ref(rtdb, 'cxc'));
+      if (cxcSnap.exists()) {
+        const cVal = cxcSnap.val();
+        const foundKey = Object.keys(cVal).find(
+          (k) => cVal[k]?.id_factura === venta.id || (numFactura && cVal[k]?.numero_factura === numFactura)
+        );
+        if (foundKey) {
+          const curCxc = cVal[foundKey];
+          const newSaldo = Math.max(0, Math.round((Number(curCxc.saldo_pendiente || 0) - montoDevolucion) * 100) / 100);
+          multiUpdates[`cxc/${foundKey}/saldo_pendiente`] = newSaldo;
+          if (newSaldo <= 0) multiUpdates[`cxc/${foundKey}/estado`] = 'Pagado';
+        }
+      }
+    }
+  }
+
+  await update(ref(rtdb), multiUpdates);
+
+  await logPosSupervisorAudit({
+    accion: 'DEVOLUCION_PRODUCTO',
+    detalle: `${processedItems.map((i) => `${i.cantidad_devuelta}x ${i.nombre}`).join(', ')} | ${reingresaStock ? 'Reingresó a stock' : 'Daño sin reingreso'} | ${motivo}`,
+    sucursal: branchId,
+    cajero: cajeroNombre,
+    autorizadoPor,
+    referencia: numFactura,
+    monto: montoDevolucion
+  });
+
+  return devSummary;
+};

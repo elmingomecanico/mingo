@@ -65,13 +65,20 @@ export default function Kardex() {
 
           const suc = node.id_sucursal || pathSucursal || 'SUC-01';
           const rawTipo = (node.tipo_movimiento || node.tipo || 'Salida').toString();
-          const isEntrada = rawTipo.toLowerCase().includes('entrada');
+          const rawLower = rawTipo.toLowerCase();
+          const isEntrada = rawLower.includes('entrada');
           
           let tipoMov = isEntrada ? 'Entrada por Compra' : 'Salida por Venta';
-          if (rawTipo.toLowerCase().includes('traspaso')) {
+          if (rawLower.includes('traspaso')) {
             tipoMov = isEntrada ? 'Entrada por Traspaso' : 'Salida por Traspaso';
-          } else if (rawTipo.toLowerCase().includes('ajuste')) {
+          } else if (rawLower.includes('ajuste')) {
             tipoMov = isEntrada ? 'Entrada por Ajuste' : 'Salida por Ajuste';
+          } else if (rawLower.includes('daño') || rawLower.includes('garantía') || rawLower.includes('sin reingreso')) {
+            tipoMov = 'Devolución por Daño (Merma)';
+          } else if (rawLower.includes('devoluci')) {
+            tipoMov = 'Entrada por Devolución';
+          } else if (rawLower.includes('anulaci')) {
+            tipoMov = isEntrada ? 'Entrada por Anulación' : 'Salida por Anulación';
           }
 
           let refId = node.id_referencia || '';

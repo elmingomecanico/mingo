@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3 } from 'lucide-react';
+import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins } from 'lucide-react';
 import { ref, onValue, push, set, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +14,7 @@ import CashOpenModal from './CashOpenModal';
 import CashCloseModal from './CashCloseModal';
 import CashMovementModal from './CashMovementModal';
 import MoneyCounterModal from './MoneyCounterModal';
+import POSOperationsModal from './POSOperationsModal';
 import TokenizedSearchSelect from './TokenizedSearchSelect';
 import ProductConfigModal from './ProductConfigModal';
 import { canSellNegative, canApplyDiscount, getMaxAllowedDiscount } from '../pages/Inventario';
@@ -222,6 +223,7 @@ export default function POS() {
   const [isCashCloseModalOpen, setIsCashCloseModalOpen] = useState(false);
   const [isCashMovementModalOpen, setIsCashMovementModalOpen] = useState(false);
   const [isMoneyCounterOpen, setIsMoneyCounterOpen] = useState(false);
+  const [posOpsModal, setPosOpsModal] = useState({ open: false, tab: 'facturas' });
   const [isPaymentCashModalOpen, setIsPaymentCashModalOpen] = useState(false);
   const [tipoCambio, setTipoCambio] = useState(36.6240);
   const [monedaFactura, setMonedaFactura] = useState('NIO'); // 'NIO' | 'USD'
@@ -2203,6 +2205,24 @@ export default function POS() {
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
+                  onClick={() => setPosOpsModal({ open: true, tab: 'facturas' })}
+                  className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-900 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
+                  title="Ver facturas, devolver productos dañados o sin uso, o anular facturas duplicadas"
+                >
+                  <RotateCcw size={15} />
+                  Facturas / Devoluciones
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPosOpsModal({ open: true, tab: 'deudas' })}
+                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 border border-purple-400/40 cursor-pointer"
+                  title="Registrar deuda o adelanto manual a empleado o cliente (con autorización)"
+                >
+                  <HandCoins size={15} />
+                  Deuda / Adelanto
+                </button>
+                <button
+                  type="button"
                   onClick={() => setIsMoneyCounterOpen(true)}
                   className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 backdrop-blur-sm transition-all"
                   title="Contador de billetes y monedas en Córdobas y Dólares"
@@ -3426,6 +3446,24 @@ export default function POS() {
         onConfirm={(cashDetails) => {
           setIsPaymentCashModalOpen(false);
           processSale(cashDetails);
+        }}
+      />
+
+      {/* CENTRO DE OPERACIONES DIRECTAS DESDE POS (FACTURAS, DEVOLUCIONES, ANULACIONES Y DEUDAS) */}
+      <POSOperationsModal
+        isOpen={posOpsModal.open}
+        initialTab={posOpsModal.tab}
+        onClose={() => setPosOpsModal((prev) => ({ ...prev, open: false }))}
+        activeTurno={activeTurno}
+        sucursal={sucursal}
+        sucursalesList={sucursalesList}
+        user={currentUserRealtime || user}
+        clientes={clientes}
+        empleados={empleados}
+        onReprintSale={(sale) => {
+          setCompletedSalesList([sale]);
+          setCompletedSale(sale);
+          setPosOpsModal({ open: false, tab: 'facturas' });
         }}
       />
 
