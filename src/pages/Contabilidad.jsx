@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, push, set, update, remove, runTransaction } from 'firebase/database';
+import { ref, onValue, push, set, update, remove, runTransaction, get } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { 
@@ -61,7 +61,34 @@ export default function Contabilidad() {
   const [proveedoresList, setProveedoresList] = useState([]);
   const [sucursalesList, setSucursalesList] = useState([]);
   const [turnosCaja, setTurnosCaja] = useState([]);
+  const [movimientosCaja, setMovimientosCaja] = useState([]);
+  const [usuariosList, setUsuariosList] = useState([]);
+  const [usuariosMap, setUsuariosMap] = useState({});
   const [loading, setLoading] = useState(true);
+
+  const isSuperAdmin = user?.rol === 'SuperAdmin';
+  const [editMovModal, setEditMovModal] = useState(null);
+  const [editMovForm, setEditMovForm] = useState({
+    tipo: 'Egreso',
+    categoria: '',
+    concepto: '',
+    monto: '',
+    metodo_pago: 'Efectivo',
+    sucursal: 'SUC-01',
+    beneficiario: '',
+    numero_comprobante: '',
+    fechaLocal: '',
+    motivo_edicion: ''
+  });
+  const [editVentaModal, setEditVentaModal] = useState(null);
+  const [editVentaForm, setEditVentaForm] = useState({
+    metodo_pago: 'Efectivo',
+    sucursal: 'SUC-01',
+    nombre_cliente: '',
+    empleado_deudor: '',
+    fechaLocal: '',
+    motivo_edicion: ''
+  });
 
   // Filtros
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
@@ -286,10 +313,34 @@ export default function Contabilidad() {
       }
     });
 
+    const movCajaRef = ref(rtdb, 'movimientos_caja');
+    const unsubMovCaja = onValue(movCajaRef, (snap) => {
+      if (snap.exists()) {
+        setMovimientosCaja(Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setMovimientosCaja([]);
+      }
+    });
+
+    const usrRef = ref(rtdb, 'usuarios');
+    const unsubUsr = onValue(usrRef, (snap) => {
+      if (snap.exists()) {
+        const val = snap.val();
+        const uList = Object.entries(val).map(([id, v]) => ({ id, ...v }));
+        const uMap = {};
+        uList.forEach(u => { uMap[u.id] = u.nombre_completo || u.usuario || u.id; });
+        setUsuariosList(uList);
+        setUsuariosMap(uMap);
+      } else {
+        setUsuariosList([]);
+        setUsuariosMap({});
+      }
+    });
+
     return () => {
       unsubProv(); unsubMov(); unsubVen(); unsubComp(); unsubCxp(); unsubCxc();
       unsubBanc(); unsubMovBanc(); unsubApertura(); unsubInv(); unsubProd();
-      unsubSuc(); unsubTurnos();
+      unsubSuc(); unsubTurnos(); unsubMovCaja(); unsubUsr();
     };
   }, []);
 
@@ -312,18 +363,71 @@ export default function Contabilidad() {
         beneficiario: m.beneficiario || '-',
         sucursal: m.sucursal || 'SUC-01',
         usuario: m.usuario || 'Sistema',
-        esManual: true
+        esManual: true,
+        rawMov: m
       });
       if (m.id_referencia) registeredRefs.add(m.id_referencia);
     });
 
-    // 2. Ventas POS al contado (las ventas a crédito ingresan al flujo en los abonos de CxC para evitar duplicidad)
+    // 1b. Respaldo de movimientos_caja si alguno no tuviera asiento en movimientos_contables
+    movimientosCaja.forEach(mc => {
+      if (!mc || registeredRefs.has(mc.id)) return;
+      const montoMc = Number(mc.monto_cordobas ?? mc.monto ?? 0);
+      const isAdelantoMc = (mc.tipo || '').toLowerCase().includes('adelanto') || (mc.tipo || '').toLowerCase().includes('préstamo');
+      list.push({
+        id: `mcaja-${mc.id}`,
+        fecha: mc.fecha,
+        tipo: 'Egreso',
+        categoria: isAdelantoMc
+          ? 'Nómina y Adelantos de Salario'
+          : (mc.tipo === 'Entrega a Gerencia' ? 'Retiro a Gerencia' : 'Caja Chica'),
+        concepto: `${mc.tipo || 'Salida Caja'} - ${mc.motivo || 'Movimiento de caja'}${mc.recibido_por ? ` (${mc.recibido_por})` : ''}`,
+        monto: montoMc,
+        metodo_pago: 'Efectivo',
+        comprobante: mc.numero_turno || mc.id,
+        beneficiario: mc.recibido_por || '-',
+        sucursal: mc.sucursal || 'SUC-01',
+        usuario: mc.cajero || 'Cajero',
+        esManual: false
+      });
+    });
+
+    // 2. Ventas POS: contado/banco entran como Ingreso; crédito/crédito empleado se muestran como Créditos (no afectan caja hasta cobro/deducción)
     ventas.forEach(v => {
-      if (v.metodo_pago !== 'Crédito' && v.metodo_pago !== 'Crédito Empleado' && !registeredRefs.has(v.id)) {
-        const cliNombre = v.nombre_cliente || v.cliente?.nombre || 'Cliente de Mostrador';
-        const breakdown = getSaleBreakdown(v);
+      if (!v || v.estado === 'Anulada' || registeredRefs.has(v.id)) return;
+      const isEmpCredit = v.metodo_pago === 'Crédito Empleado';
+      const isClientCredit = v.metodo_pago === 'Crédito';
+      const cliNombre = isEmpCredit
+        ? (v.nombre_empleado_deudor || usuariosMap[v.empleado_deudor] || v.nombre_cliente || 'Empleado')
+        : (v.nombre_cliente || v.cliente?.nombre || 'Cliente de Mostrador');
+      const breakdown = getSaleBreakdown(v);
+
+      if (isClientCredit || isEmpCredit) {
         list.push({
           id: `ven-${v.id}`,
+          ventaId: v.id,
+          fecha: v.fecha,
+          tipo: 'Crédito',
+          afectaCaja: false,
+          esCredito: true,
+          categoria: isEmpCredit ? 'Crédito a Empleado (Deducción RRHH)' : 'Venta a Crédito Cliente (CxC)',
+          concepto: `Factura ${v.numero_factura || v.id} - ${cliNombre} (${isEmpCredit ? 'Cargo a Nómina' : 'CxC'})`,
+          monto: Number(v.total || 0),
+          metodo_pago: v.metodo_pago,
+          comprobante: v.numero_factura || v.id,
+          beneficiario: cliNombre,
+          sucursal: v.sucursal || 'SUC-01',
+          usuario: v.cajero || 'Cajero POS',
+          cajero: v.cajero || 'Cajero POS',
+          esVentaPOS: true,
+          breakdown,
+          esManual: false,
+          rawVenta: v
+        });
+      } else {
+        list.push({
+          id: `ven-${v.id}`,
+          ventaId: v.id,
           fecha: v.fecha,
           tipo: 'Ingreso',
           categoria: 'Ventas Mostrador y Taller (POS)',
@@ -337,7 +441,8 @@ export default function Contabilidad() {
           cajero: v.cajero || 'Cajero POS',
           esVentaPOS: true,
           breakdown,
-          esManual: false
+          esManual: false,
+          rawVenta: v
         });
       }
     });
@@ -471,7 +576,193 @@ export default function Contabilidad() {
     .filter(t => t.tipo === 'Egreso')
     .reduce((sum, t) => sum + t.monto, 0);
 
+  const totalCreditosEmitidos = filteredTransactions
+    .filter(t => t.tipo === 'Crédito')
+    .reduce((sum, t) => sum + t.monto, 0);
+
   const flujoNeto = totalIngresos - totalEgresos;
+
+  const toLocalDateTimeInput = (iso) => {
+    const d = iso ? new Date(iso) : new Date();
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const handleOpenEditMov = (tx) => {
+    const m = tx.rawMov || {};
+    setEditMovModal(tx);
+    setEditMovForm({
+      tipo: m.tipo || tx.tipo || 'Egreso',
+      categoria: m.categoria || tx.categoria || '',
+      concepto: m.concepto || m.descripcion || tx.concepto || '',
+      monto: String(m.monto ?? tx.monto ?? ''),
+      metodo_pago: m.metodo_pago || tx.metodo_pago || 'Efectivo',
+      sucursal: m.sucursal || tx.sucursal || 'SUC-01',
+      beneficiario: m.beneficiario || tx.beneficiario || '',
+      numero_comprobante: m.numero_comprobante || tx.comprobante || '',
+      fechaLocal: toLocalDateTimeInput(m.fecha || tx.fecha),
+      motivo_edicion: ''
+    });
+  };
+
+  const handleSaveEditMov = async (e) => {
+    e.preventDefault();
+    if (!editMovModal || !isSuperAdmin) return;
+    const newMonto = Number(editMovForm.monto);
+    if (!newMonto || newMonto <= 0) return toast.error('El monto debe ser mayor a 0');
+
+    try {
+      const m = editMovModal.rawMov || {};
+      const oldMonto = Number(m.monto ?? editMovModal.monto ?? 0);
+      const oldTipo = m.tipo || editMovModal.tipo;
+      const newFechaIso = editMovForm.fechaLocal
+        ? new Date(editMovForm.fechaLocal).toISOString()
+        : (m.fecha || new Date().toISOString());
+
+      await update(ref(rtdb, `movimientos_contables/${editMovModal.id}`), {
+        tipo: editMovForm.tipo,
+        categoria: editMovForm.categoria.trim() || 'General',
+        concepto: editMovForm.concepto.trim(),
+        monto: newMonto,
+        metodo_pago: editMovForm.metodo_pago,
+        sucursal: editMovForm.sucursal,
+        beneficiario: editMovForm.beneficiario.trim() || 'N/A',
+        numero_comprobante: editMovForm.numero_comprobante.trim() || 'N/A',
+        fecha: newFechaIso,
+        editado_por: user?.nombre_completo || 'SuperAdmin',
+        fecha_edicion: new Date().toISOString(),
+        motivo_edicion: editMovForm.motivo_edicion.trim() || 'Corrección administrativa'
+      });
+
+      // Sincronizar si proviene de un turno POS (movimientos_caja)
+      if (m.id_turno && m.id_referencia) {
+        const mcPayload = {
+          monto: newMonto,
+          monto_cordobas: newMonto,
+          sucursal: editMovForm.sucursal,
+          motivo: editMovForm.concepto.trim(),
+          recibido_por: editMovForm.beneficiario.trim() || 'N/A',
+          fecha: newFechaIso
+        };
+        await update(ref(rtdb, `turnos_caja/${m.id_turno}/movimientos/${m.id_referencia}`), mcPayload).catch(() => {});
+        await update(ref(rtdb, `movimientos_caja/${m.id_referencia}`), mcPayload).catch(() => {});
+
+        const deltaMonto = newMonto - oldMonto;
+        if (Math.abs(deltaMonto) > 0.001) {
+          await runTransaction(ref(rtdb, `turnos_caja/${m.id_turno}/total_salidas_efectivo`), (cur) => {
+            return Math.max(0, Number(((Number(cur) || 0) + deltaMonto).toFixed(2)));
+          });
+        }
+      }
+
+      // Sincronizar si afectó saldo bancario directamente
+      if (m.id_cuenta_bancaria) {
+        const oldSigned = oldTipo === 'Ingreso' ? oldMonto : -oldMonto;
+        const newSigned = editMovForm.tipo === 'Ingreso' ? newMonto : -newMonto;
+        const deltaSigned = newSigned - oldSigned;
+        if (Math.abs(deltaSigned) > 0.001) {
+          await runTransaction(ref(rtdb, `cuentas_bancarias/${m.id_cuenta_bancaria}/saldo_actual`), (cur) => {
+            return Number(((Number(cur) || 0) + deltaSigned).toFixed(2));
+          });
+        }
+      }
+
+      toast.success('Movimiento contable corregido y sincronizado');
+      setEditMovModal(null);
+    } catch (err) {
+      toast.error('Error al corregir movimiento: ' + err.message);
+    }
+  };
+
+  const handleOpenEditVenta = (tx) => {
+    const v = tx.rawVenta || {};
+    setEditVentaModal(tx);
+    setEditVentaForm({
+      metodo_pago: v.metodo_pago || 'Efectivo',
+      sucursal: v.sucursal || 'SUC-01',
+      nombre_cliente: v.nombre_cliente || '',
+      empleado_deudor: v.empleado_deudor || '',
+      fechaLocal: toLocalDateTimeInput(v.fecha || tx.fecha),
+      motivo_edicion: ''
+    });
+  };
+
+  const handleSaveEditVenta = async (e) => {
+    e.preventDefault();
+    if (!editVentaModal || !isSuperAdmin) return;
+    if (editVentaForm.metodo_pago === 'Crédito Empleado' && !editVentaForm.empleado_deudor) {
+      return toast.error('Selecciona el empleado deudor para Crédito Empleado');
+    }
+
+    try {
+      const v = editVentaModal.rawVenta || {};
+      const ventaId = editVentaModal.ventaId || v.id;
+      const empNombre = editVentaForm.metodo_pago === 'Crédito Empleado'
+        ? (usuariosMap[editVentaForm.empleado_deudor] || 'Empleado')
+        : null;
+      const finalClienteName = (editVentaForm.metodo_pago === 'Crédito Empleado' && empNombre && (!editVentaForm.nombre_cliente || editVentaForm.nombre_cliente === 'CLIENTE DE MOSTRADOR'))
+        ? `${empNombre} (Empleado)`
+        : editVentaForm.nombre_cliente.trim();
+      const newFechaIso = editVentaForm.fechaLocal
+        ? new Date(editVentaForm.fechaLocal).toISOString()
+        : (v.fecha || new Date().toISOString());
+
+      await update(ref(rtdb, `ventas/${ventaId}`), {
+        metodo_pago: editVentaForm.metodo_pago,
+        sucursal: editVentaForm.sucursal,
+        sucursal_nombre: formatSucursalLabel(editVentaForm.sucursal, sucursalesList),
+        nombre_cliente: finalClienteName || 'CLIENTE DE MOSTRADOR',
+        empleado_deudor: editVentaForm.metodo_pago === 'Crédito Empleado' ? editVentaForm.empleado_deudor : null,
+        nombre_empleado_deudor: empNombre,
+        fecha: newFechaIso,
+        editado_por: user?.nombre_completo || 'SuperAdmin',
+        fecha_edicion: new Date().toISOString(),
+        motivo_edicion: editVentaForm.motivo_edicion.trim() || 'Corrección administrativa de factura'
+      });
+
+      if (editVentaForm.metodo_pago === 'Crédito Empleado' && editVentaForm.empleado_deudor) {
+        const deudasSnap = await get(ref(rtdb, 'deudas_empleados'));
+        let foundKey = null;
+        if (deudasSnap.exists()) {
+          const val = deudasSnap.val();
+          foundKey = Object.keys(val).find(k => val[k]?.id_factura === ventaId);
+        }
+        if (foundKey) {
+          await update(ref(rtdb, `deudas_empleados/${foundKey}`), {
+            id_empleado: editVentaForm.empleado_deudor,
+            nombre_empleado: empNombre,
+            sucursal: editVentaForm.sucursal
+          });
+        } else {
+          const deudaRef = push(ref(rtdb, 'deudas_empleados'));
+          const montoV = Number(v.total || editVentaModal.monto || 0);
+          await set(deudaRef, {
+            id_factura: ventaId,
+            numero_factura: v.numero_factura || editVentaModal.comprobante || '',
+            id_empleado: editVentaForm.empleado_deudor,
+            nombre_empleado: empNombre,
+            tipo: 'Crédito',
+            motivo: `Compra interna - Factura ${v.numero_factura || ventaId} (${formatSucursalLabel(editVentaForm.sucursal, sucursalesList)})`,
+            monto_total: montoV,
+            saldo_pendiente: montoV,
+            cuota_por_pago: montoV,
+            fecha_creacion: newFechaIso,
+            sucursal: editVentaForm.sucursal,
+            desembolso_origen: 'sin_desembolso',
+            desembolso_etiqueta: `Crédito POS (${v.numero_factura || ventaId})`,
+            desembolso_registrado: false,
+            estado: 'Activo'
+          });
+        }
+      }
+
+      toast.success('Factura POS corregida correctamente');
+      setEditVentaModal(null);
+    } catch (err) {
+      toast.error('Error al corregir factura: ' + err.message);
+    }
+  };
 
   // Desglose por método de pago en el período
   const desgloseMetodos = filteredTransactions.reduce((acc, t) => {
@@ -1105,7 +1396,10 @@ export default function Contabilidad() {
                 onChange={e => setFiltroPeriodo(e.target.value)}
                 className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
               >
-                <option value="hoy">Hoy</option>
+                <option value="hoy">Hoy ({getLocalDateKey()})</option>
+                <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+                <option value="fecha">Fecha Específica</option>
+                <option value="rango">Rango Desde - Hasta</option>
                 <option value="semana">Últimos 7 días</option>
                 <option value="mes">Este Mes</option>
                 <option value="año">Este Año</option>
@@ -1121,6 +1415,7 @@ export default function Contabilidad() {
                 <option value="Todos">Todos los Movimientos</option>
                 <option value="Ingreso">Solo Entradas (+)</option>
                 <option value="Egreso">Solo Salidas (-)</option>
+                <option value="Crédito">Solo Créditos (CxC / Empleados)</option>
               </select>
 
               {/* Filtro Método */}
@@ -1134,6 +1429,8 @@ export default function Contabilidad() {
                 <option value="Transferencia">Transferencia</option>
                 <option value="Tarjeta">Tarjeta / POS</option>
                 <option value="Cheque">Cheque</option>
+                <option value="Crédito">Crédito Cliente (CxC)</option>
+                <option value="Crédito Empleado">Crédito Empleado (RRHH)</option>
               </select>
 
               {/* Filtro Sucursal */}
@@ -1156,8 +1453,15 @@ export default function Contabilidad() {
               </select>
             </div>
 
-            <div className="text-xs text-gray-400 font-bold whitespace-nowrap">
-              {filteredTransactions.length} asientos encontrados
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold whitespace-nowrap">
+              {totalCreditosEmitidos > 0 && (
+                <span className="bg-purple-50 text-purple-800 border border-purple-200 px-2.5 py-1 rounded-lg">
+                  Créditos período: C$ {totalCreditosEmitidos.toLocaleString('es-NI', { minimumFractionDigits: 2 })}
+                </span>
+              )}
+              <span className="text-gray-400">
+                {filteredTransactions.length} asientos encontrados
+              </span>
             </div>
           </div>
 
@@ -1195,6 +1499,7 @@ export default function Contabilidad() {
                   ) : (
                     filteredTransactions.map((t) => {
                       const isIngreso = t.tipo === 'Ingreso';
+                      const isCredito = t.tipo === 'Crédito';
                       const fechaObj = new Date(t.fecha);
                       const fechaFmt = isNaN(fechaObj.getTime()) ? t.fecha : fechaObj.toLocaleString('es-NI', {
                         day: '2-digit', month: '2-digit', year: 'numeric',
@@ -1207,9 +1512,15 @@ export default function Contabilidad() {
                             {fechaFmt}
                           </td>
                           <td className="p-3.5 text-center">
-                            <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-full ${isIngreso ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
-                              {isIngreso ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
-                              {isIngreso ? 'Entrada' : 'Salida'}
+                            <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-full ${
+                              isCredito
+                                ? 'bg-purple-50 text-purple-800 border border-purple-200'
+                                : isIngreso
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                            }`}>
+                              {isCredito ? <CreditCard size={12} /> : isIngreso ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
+                              {isCredito ? 'Crédito' : isIngreso ? 'Entrada' : 'Salida'}
                             </span>
                           </td>
                           <td className="p-3.5">
@@ -1229,24 +1540,55 @@ export default function Contabilidad() {
                           <td className="p-3.5 text-xs text-gray-600 font-semibold">
                             {formatSucursalLabel(t.sucursal, sucursalesList)}
                           </td>
-                          <td className={`p-3.5 text-right font-black text-sm ${isIngreso ? 'text-emerald-600' : 'text-rose-600'}`}>
-                            {isIngreso ? '+ ' : '- '}C$ {t.monto.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          <td className={`p-3.5 text-right font-black text-sm ${
+                            isCredito ? 'text-purple-700' : isIngreso ? 'text-emerald-600' : 'text-rose-600'
+                          }`}>
+                            <div>
+                              {isCredito ? '' : isIngreso ? '+ ' : '- '}C$ {t.monto.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                            {isCredito && (
+                              <span className="block text-[10px] font-semibold text-gray-400">No afecta caja hoy</span>
+                            )}
                           </td>
                           <td className="p-3.5 text-xs text-gray-500">
                             {t.usuario}
                           </td>
                           <td className="p-3.5 text-center">
-                            {t.esManual ? (
-                              <button
-                                onClick={() => handleDeleteManualMov(t.id, t.concepto)}
-                                className="text-gray-400 hover:text-rose-600 p-1 rounded transition-colors"
-                                title="Anular este asiento contable manual"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            ) : (
-                              <span className="text-[10px] text-gray-300 font-mono" title="Registro automático del sistema">Auto</span>
-                            )}
+                            <div className="inline-flex items-center gap-1">
+                              {isSuperAdmin && t.esManual && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditMov(t)}
+                                  className="text-gray-400 hover:text-blue-600 p-1 rounded transition-colors cursor-pointer"
+                                  title="Corregir asiento contable (SuperAdmin)"
+                                >
+                                  <Edit2 size={14} />
+                                </button>
+                              )}
+                              {isSuperAdmin && t.esVentaPOS && t.ventaId && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditVenta(t)}
+                                  className="text-gray-400 hover:text-indigo-600 p-1 rounded transition-colors cursor-pointer"
+                                  title="Corregir sucursal, método o empleado deudor de factura (SuperAdmin)"
+                                >
+                                  <Edit2 size={14} />
+                                </button>
+                              )}
+                              {t.esManual ? (
+                                <button
+                                  onClick={() => handleDeleteManualMov(t.id, t.concepto)}
+                                  className="text-gray-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
+                                  title="Anular este asiento contable manual"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              ) : (
+                                !isSuperAdmin && (
+                                  <span className="text-[10px] text-gray-300 font-mono" title="Registro automático del sistema">Auto</span>
+                                )
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2275,6 +2617,255 @@ export default function Contabilidad() {
                 >
                   {editingCxp ? 'Guardar Cambios' : 'Registrar Deuda'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL CORREGIR MOVIMIENTO CONTABLE (SUPERADMIN) ================= */}
+      {editMovModal && isSuperAdmin && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in overflow-hidden">
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="p-4 sm:p-5 border-b border-gray-100 bg-blue-50/70 flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-2">
+                <Edit2 className="text-blue-600" size={18} />
+                <h3 className="text-base font-black text-gray-800">Corregir Movimiento Contable (SuperAdmin)</h3>
+              </div>
+              <button type="button" onClick={() => setEditMovModal(null)} className="text-gray-400 hover:text-gray-700 font-bold text-xl">&times;</button>
+            </div>
+            <form onSubmit={handleSaveEditMov} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Tipo</label>
+                    <select
+                      value={editMovForm.tipo}
+                      onChange={e => setEditMovForm(p => ({ ...p, tipo: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-bold bg-white"
+                    >
+                      <option value="Ingreso">Ingreso (+)</option>
+                      <option value="Egreso">Egreso (-)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto (C$) *</label>
+                    <input
+                      required
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      value={editMovForm.monto}
+                      onChange={e => setEditMovForm(p => ({ ...p, monto: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-black"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Categoría</label>
+                  <select
+                    value={editMovForm.categoria}
+                    onChange={e => setEditMovForm(p => ({ ...p, categoria: e.target.value }))}
+                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold bg-white"
+                  >
+                    {[
+                      ...new Set([
+                        editMovForm.categoria,
+                        ...CATEGORIAS_GASTOS_DEFAULT,
+                        ...CATEGORIAS_INGRESOS_DEFAULT,
+                        'Retiro a Gerencia',
+                        'Caja Chica',
+                        'Pago a Proveedor (CxP)'
+                      ].filter(Boolean))
+                    ].map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Concepto / Descripción *</label>
+                  <input
+                    required
+                    type="text"
+                    value={editMovForm.concepto}
+                    onChange={e => setEditMovForm(p => ({ ...p, concepto: e.target.value }))}
+                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Sucursal</label>
+                    <select
+                      value={editMovForm.sucursal}
+                      onChange={e => setEditMovForm(p => ({ ...p, sucursal: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-xs font-bold bg-white"
+                    >
+                      {sucursalesList.map(s => (
+                        <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Método</label>
+                    <select
+                      value={editMovForm.metodo_pago}
+                      onChange={e => setEditMovForm(p => ({ ...p, metodo_pago: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-xs font-bold bg-white"
+                    >
+                      <option value="Efectivo">Efectivo</option>
+                      <option value="Transferencia">Transferencia</option>
+                      <option value="Tarjeta">Tarjeta</option>
+                      <option value="Cheque">Cheque</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Beneficiario</label>
+                    <input
+                      type="text"
+                      value={editMovForm.beneficiario}
+                      onChange={e => setEditMovForm(p => ({ ...p, beneficiario: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Comprobante</label>
+                    <input
+                      type="text"
+                      value={editMovForm.numero_comprobante}
+                      onChange={e => setEditMovForm(p => ({ ...p, numero_comprobante: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Fecha y Hora</label>
+                    <input
+                      type="datetime-local"
+                      value={editMovForm.fechaLocal}
+                      onChange={e => setEditMovForm(p => ({ ...p, fechaLocal: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Motivo de Corrección</label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Categoría incorrecta"
+                      value={editMovForm.motivo_edicion}
+                      onChange={e => setEditMovForm(p => ({ ...p, motivo_edicion: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+                <button type="button" onClick={() => setEditMovModal(null)} className="px-4 py-2 rounded-xl text-gray-600 font-bold text-sm hover:bg-gray-100">Cancelar</button>
+                <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-xl font-bold text-sm shadow-sm cursor-pointer">Guardar Corrección</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL CORREGIR FACTURA POS (SUPERADMIN) ================= */}
+      {editVentaModal && isSuperAdmin && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in overflow-hidden">
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="p-4 sm:p-5 border-b border-gray-100 bg-indigo-50/70 flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-2">
+                <Edit2 className="text-indigo-600" size={18} />
+                <h3 className="text-base font-black text-gray-800">
+                  Corregir Factura POS ({editVentaModal.comprobante})
+                </h3>
+              </div>
+              <button type="button" onClick={() => setEditVentaModal(null)} className="text-gray-400 hover:text-gray-700 font-bold text-xl">&times;</button>
+            </div>
+            <form onSubmit={handleSaveEditVenta} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
+                <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl p-3">
+                  Corrige la sucursal, fecha, método de pago o asigna el empleado deudor sin tener que eliminar y refacturar toda la venta.
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Método de Pago</label>
+                    <select
+                      value={editVentaForm.metodo_pago}
+                      onChange={e => setEditVentaForm(p => ({ ...p, metodo_pago: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-bold bg-white"
+                    >
+                      <option value="Efectivo">Efectivo</option>
+                      <option value="Transferencia">Transferencia</option>
+                      <option value="Tarjeta">Tarjeta</option>
+                      <option value="Crédito">Crédito (CxC)</option>
+                      <option value="Crédito Empleado">Crédito Empleado (RRHH)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Sucursal</label>
+                    <select
+                      value={editVentaForm.sucursal}
+                      onChange={e => setEditVentaForm(p => ({ ...p, sucursal: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-xs font-bold bg-white"
+                    >
+                      {sucursalesList.map(s => (
+                        <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {editVentaForm.metodo_pago === 'Crédito Empleado' && (
+                  <div>
+                    <label className="block text-xs font-bold text-purple-700 uppercase mb-1">Empleado Deudor (RRHH) *</label>
+                    <select
+                      required
+                      value={editVentaForm.empleado_deudor}
+                      onChange={e => setEditVentaForm(p => ({ ...p, empleado_deudor: e.target.value }))}
+                      className="w-full border border-purple-300 bg-purple-50/40 p-2.5 rounded-xl text-sm font-bold"
+                    >
+                      <option value="">-- Seleccionar empleado --</option>
+                      {usuariosList.map(u => (
+                        <option key={u.id} value={u.id}>{u.nombre_completo}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Nombre Cliente en Factura</label>
+                  <input
+                    type="text"
+                    value={editVentaForm.nombre_cliente}
+                    onChange={e => setEditVentaForm(p => ({ ...p, nombre_cliente: e.target.value }))}
+                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Fecha y Hora</label>
+                    <input
+                      type="datetime-local"
+                      value={editVentaForm.fechaLocal}
+                      onChange={e => setEditVentaForm(p => ({ ...p, fechaLocal: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Motivo de Corrección</label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Sucursal o método equivocado"
+                      value={editVentaForm.motivo_edicion}
+                      onChange={e => setEditVentaForm(p => ({ ...p, motivo_edicion: e.target.value }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+                <button type="button" onClick={() => setEditVentaModal(null)} className="px-4 py-2 rounded-xl text-gray-600 font-bold text-sm hover:bg-gray-100">Cancelar</button>
+                <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl font-bold text-sm shadow-sm cursor-pointer">Guardar Corrección</button>
               </div>
             </form>
           </div>

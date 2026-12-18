@@ -162,6 +162,19 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
             <span className="font-bold">{sale.metodo_pago || 'Efectivo'}</span>
           </div>
         )}
+        {(sale.metodo_pago === 'Crédito Empleado' || sale.nombre_empleado_deudor || sale.empleado_deudor) && (
+          <div className="mt-1 p-1.5 border border-gray-400 rounded bg-gray-50 print:bg-white space-y-0.5">
+            <div className="flex justify-between font-bold text-[10px]">
+              <span>EMPLEADO DEUDOR:</span>
+              <span className="truncate max-w-[150px] text-right">
+                {sale.nombre_empleado_deudor || sale.nombre_cliente || sale.empleado_deudor}
+              </span>
+            </div>
+            <div className="text-[8.5px] text-gray-700 font-semibold text-center">
+              Cargo automático a nómina / deducción en RRHH
+            </div>
+          </div>
+        )}
         {cfg.mostrar_regalias && sale.regalia && (
           <div className={`flex justify-between text-purple-950 font-bold ${dividerClass} pt-1 mt-1`}>
             <span>REGALÍA:</span>
@@ -439,6 +452,16 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
 
           <p className="text-[7.5px] italic text-gray-700 pt-0.5 border-t border-black border-dotted">
             Conserve este comprobante para retirar o instalar en taller sus repuestos pendientes.
+          </p>
+        </div>
+      )}
+
+      {/* FIRMA EN CRÉDITO EMPLEADO */}
+      {(sale.metodo_pago === 'Crédito Empleado' || sale.nombre_empleado_deudor) && (
+        <div className="mt-3 pt-2 border-t border-gray-400 border-dashed text-center text-[9px] space-y-3">
+          <div className="pt-4 border-b border-black w-4/5 mx-auto"></div>
+          <p className="font-bold uppercase">
+            Firma Recibido: {sale.nombre_empleado_deudor || sale.nombre_cliente || 'Empleado'}
           </p>
         </div>
       )}

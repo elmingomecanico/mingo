@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ref, onValue, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search } from 'lucide-react';
+import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search, Users } from 'lucide-react';
 import { useReactToPrint } from 'react-to-print';
 import toast from 'react-hot-toast';
 import CashTicketPrinter from '../components/CashTicketPrinter';
 import ReporteGerencialCajas from '../components/reportes/ReporteGerencialCajas';
+import ReporteEmpleadosDeudas from '../components/reportes/ReporteEmpleadosDeudas';
 import { useAuth } from '../context/AuthContext';
 import { reverseAndDeleteSale } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
@@ -153,7 +154,7 @@ export default function Reportes() {
     if (searchVentas.trim()) {
       const q = searchVentas.toLowerCase();
       const itemsText = (v.items || []).map(i => `${i.name || ''} ${i.nombre || ''} ${i.detalle_servicio || ''}`).join(' ');
-      const txt = `${v.numero_factura || ''} ${v.nombre_cliente || ''} ${v.cajero || ''} ${v.nombre_mecanico || ''} ${itemsText}`.toLowerCase();
+      const txt = `${v.numero_factura || ''} ${v.nombre_cliente || ''} ${v.nombre_empleado_deudor || ''} ${v.cajero || ''} ${v.nombre_mecanico || ''} ${itemsText}`.toLowerCase();
       if (!txt.includes(q)) return false;
     }
     return true;
@@ -246,6 +247,18 @@ export default function Reportes() {
           <Lock size={18} />
           Auditoría de Cierres de Caja ({filteredTurnos.length})
         </button>
+
+        <button
+          onClick={() => setActiveTab('empleados')}
+          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap transition-all ${
+            activeTab === 'empleados'
+              ? 'border-indigo-600 text-indigo-600'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
+          }`}
+        >
+          <Users size={18} />
+          Estado de Cuenta Empleados
+        </button>
       </div>
 
       {/* CONTENIDO SEGÚN LA PESTAÑA */}
@@ -260,8 +273,19 @@ export default function Reportes() {
         />
       )}
 
+      {activeTab === 'empleados' && (
+        <ReporteEmpleadosDeudas
+          user={user}
+          filtroSucursalProp={filtroSucursal}
+          onChangeSucursal={(val) => {
+            setFiltroSucursal(val);
+            setFiltroCajero('Todos');
+          }}
+        />
+      )}
+
       {/* Tarjetas de Métricas para Historial de Ventas y Cierres */}
-      {activeTab !== 'gerencial' && (
+      {(activeTab === 'ventas' || activeTab === 'cierres') && (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
           <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-gray-100 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow">
             <div className="flex items-center justify-between">
@@ -465,6 +489,11 @@ export default function Reportes() {
                         </td>
                         <td className="p-4 text-gray-700 font-semibold text-xs">
                           {venta.metodo_pago || 'Efectivo'}
+                          {(venta.metodo_pago === 'Crédito Empleado' || venta.nombre_empleado_deudor) && (
+                            <span className="block text-[10px] font-bold text-purple-700 mt-0.5">
+                              Emp: {venta.nombre_empleado_deudor || venta.nombre_cliente || 'Empleado'}
+                            </span>
+                          )}
                         </td>
                         <td className="p-4 text-gray-600 break-words max-w-xs" title={itemsSummary}>
                           {itemsSummary}

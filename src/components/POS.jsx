@@ -1442,6 +1442,12 @@ export default function POS() {
 
         const saleId = push(ref(rtdb, 'ventas')).key;
         const fechaVentaIso = new Date().toISOString();
+        const nombreEmpleadoDeudor = (metodoPago === 'Crédito Empleado' && selectedEmpleadoDeudor)
+          ? selectedEmpleadoDeudor.label
+          : null;
+        const resolvedNombreCliente = (metodoPago === 'Crédito Empleado' && nombreEmpleadoDeudor && targetClienteId === 'MOSTRADOR')
+          ? `${nombreEmpleadoDeudor} (Empleado)`
+          : nombreFinalCliente;
 
         const newSale = {
           id: saleId,
@@ -1457,7 +1463,7 @@ export default function POS() {
           id_sucursal_operativa: sucursal,
           sucursal_operativa_nombre: getBranchName(sucursal, sucursalesList),
           id_cliente: targetClienteId,
-          nombre_cliente: nombreFinalCliente,
+          nombre_cliente: resolvedNombreCliente,
           cajero: cajeroResponsable,
           metodo_pago: metodoPago,
           moneda: monedaFactura || 'NIO',
@@ -1471,6 +1477,7 @@ export default function POS() {
           id_mecanico: serviciosConMecanico.length > 0 && selectedMecanico ? selectedMecanico.value : null,
           nombre_mecanico: serviciosConMecanico.length > 0 && selectedMecanico ? selectedMecanico.label : null,
           empleado_deudor: selectedEmpleadoDeudor ? selectedEmpleadoDeudor.value : null,
+          nombre_empleado_deudor: nombreEmpleadoDeudor,
           subtotal_bruto: branchSubtotal,
           descuento_total: branchDescuento,
           total: branchTotal,
@@ -1664,14 +1671,20 @@ export default function POS() {
           const deudaKey = push(ref(rtdb, 'deudas_empleados')).key;
           atomicBatch[`deudas_empleados/${deudaKey}`] = {
             id_factura: saleId,
+            numero_factura: humanId,
             id_empleado: selectedEmpleadoDeudor.value,
+            nombre_empleado: selectedEmpleadoDeudor.label,
             tipo: 'Crédito',
             motivo: `Compra interna - Factura ${humanId} (${getBranchName(branchId)})`,
+            items_resumen: branchItems.map(i => `${i.qty}x ${i.name}`).join(', '),
             monto_total: branchTotal,
             saldo_pendiente: branchTotal,
             cuota_por_pago: branchTotal,
             fecha_creacion: fechaVentaIso,
             sucursal: branchId,
+            desembolso_origen: 'sin_desembolso',
+            desembolso_etiqueta: `Crédito POS (${humanId})`,
+            desembolso_registrado: false,
             estado: 'Activo'
           };
         }

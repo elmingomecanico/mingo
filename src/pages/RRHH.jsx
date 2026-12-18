@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -135,6 +136,19 @@ export default function RRHH() {
   // Modal unificado para elegir de dónde sale el dinero al Aprobar solicitud o Vincular salida existente
   const [desembolsoModal, setDesembolsoModal] = useState(null);
   const [desembolsoSubmitting, setDesembolsoSubmitting] = useState(false);
+
+  // Modal SuperAdmin para editar/corregir deuda existente de empleado
+  const [editingDeuda, setEditingDeuda] = useState(null);
+  const [editDeudaForm, setEditDeudaForm] = useState({
+    id_empleado: '',
+    tipo: 'Adelanto',
+    monto_total: '',
+    cuota_por_pago: '',
+    saldo_pendiente: '',
+    sucursal: 'SUC-01',
+    motivo: '',
+    estado: 'Activo'
+  });
 
   // Modal para rechazar solicitud con motivo
   const [solicitudARechazar, setSolicitudARechazar] = useState(null);
@@ -933,6 +947,66 @@ export default function RRHH() {
       id_cuenta_bancaria: defaultBanco?.id || '',
       comprobante: ''
     };
+  };
+
+  const openEditDeudaModal = (ad) => {
+    const emp = usuarios.find(u => u.id === ad.id_empleado);
+    setEditingDeuda(ad);
+    setEditDeudaForm({
+      id_empleado: ad.id_empleado || '',
+      tipo: ad.tipo || 'Adelanto',
+      monto_total: String(ad.monto_total ?? ''),
+      cuota_por_pago: String(ad.cuota_por_pago ?? ''),
+      saldo_pendiente: String(ad.saldo_pendiente ?? ''),
+      sucursal: ad.sucursal || emp?.id_sucursal || 'SUC-01',
+      motivo: ad.motivo || '',
+      estado: ad.estado || 'Activo'
+    });
+  };
+
+  const handleSaveEditDeuda = async (e) => {
+    e.preventDefault();
+    if (!editingDeuda || user?.rol !== 'SuperAdmin') return;
+    const montoTotal = Number(editDeudaForm.monto_total || 0);
+    const cuotaPago = Number(editDeudaForm.cuota_por_pago || 0);
+    const saldoPend = Number(editDeudaForm.saldo_pendiente || 0);
+    if (montoTotal <= 0 || saldoPend < 0) {
+      return toast.error('Verifica el monto original y saldo pendiente');
+    }
+    try {
+      const emp = usuarios.find(u => u.id === editDeudaForm.id_empleado);
+      await update(ref(rtdb, `deudas_empleados/${editingDeuda.id}`), {
+        id_empleado: editDeudaForm.id_empleado,
+        nombre_empleado: emp?.nombre_completo || editingDeuda.nombre_empleado || '',
+        tipo: editDeudaForm.tipo,
+        monto_total: montoTotal,
+        cuota_por_pago: cuotaPago,
+        saldo_pendiente: saldoPend,
+        sucursal: editDeudaForm.sucursal,
+        motivo: editDeudaForm.motivo.trim(),
+        estado: saldoPend <= 0 ? 'Pagado' : editDeudaForm.estado,
+        editado_por: user?.nombre_completo || 'SuperAdmin',
+        fecha_edicion: new Date().toISOString()
+      });
+      toast.success('Deuda de empleado corregida correctamente');
+      setEditingDeuda(null);
+    } catch (err) {
+      toast.error('Error al actualizar deuda: ' + err.message);
+    }
+  };
+
+  const handleDeleteDeudaSuperAdmin = async (ad) => {
+    if (user?.rol !== 'SuperAdmin') return;
+    const empName = ad.nombre_empleado || usuarios.find(u => u.id === ad.id_empleado)?.nombre_completo || 'Empleado';
+    if (!window.confirm(`¿Eliminar el registro de ${ad.tipo} por C$ ${Number(ad.monto_total || 0).toFixed(2)} para ${empName}?`)) {
+      return;
+    }
+    try {
+      await remove(ref(rtdb, `deudas_empleados/${ad.id}`));
+      toast.success('Registro eliminado correctamente');
+    } catch (err) {
+      toast.error('Error al eliminar registro: ' + err.message);
+    }
   };
 
   const openVincularSalidaModal = (ad) => {
@@ -2232,25 +2306,33 @@ export default function RRHH() {
       {/* ========================================================================= */}
       {activeTab === 'deudas' && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-gray-100">
+          <div className="flex flex-wrap justify-between items-center gap-3 bg-white p-4 rounded-2xl border border-gray-100">
             <div>
               <h2 className="font-bold text-gray-800 text-sm">Control de Deudas y Deducciones</h2>
               <p className="text-xs text-gray-500">Adelantos de salario, préstamos en cuotas y créditos de repuestos.</p>
             </div>
-            <button onClick={() => {
-              const defs = getDefaultDesembolsoState('Adelanto', sucursalActiva || 'SUC-01');
-              setDeudaForm({
-                id_empleado: '',
-                tipo: 'Adelanto',
-                monto_total: '',
-                cuota_por_pago: '',
-                motivo: '',
-                ...defs
-              });
-              setIsDeudaModalOpen(true);
-            }} className="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-purple-200 text-xs cursor-pointer">
-              <HandCoins size={16} /> Registrar Deuda Manual
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/reportes"
+                className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-4 py-2.5 rounded-xl font-bold flex items-center gap-1.5 text-xs transition-colors"
+              >
+                <FileText size={15} /> Ver Reporte Gerencial por Empleado
+              </Link>
+              <button onClick={() => {
+                const defs = getDefaultDesembolsoState('Adelanto', sucursalActiva || 'SUC-01');
+                setDeudaForm({
+                  id_empleado: '',
+                  tipo: 'Adelanto',
+                  monto_total: '',
+                  cuota_por_pago: '',
+                  motivo: '',
+                  ...defs
+                });
+                setIsDeudaModalOpen(true);
+              }} className="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-purple-200 text-xs cursor-pointer">
+                <HandCoins size={16} /> Registrar Deuda Manual
+              </button>
+            </div>
           </div>
           
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -2269,6 +2351,7 @@ export default function RRHH() {
                       <th className="p-4">Cuota x Pago</th>
                       <th className="p-4">Saldo Pendiente</th>
                       <th className="p-4">Estado</th>
+                      {user?.rol === 'SuperAdmin' && <th className="p-4 text-center">SuperAdmin</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -2329,6 +2412,28 @@ export default function RRHH() {
                               {ad.estado}
                             </span>
                           </td>
+                          {user?.rol === 'SuperAdmin' && (
+                            <td className="p-4 text-center">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditDeudaModal(ad)}
+                                  className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                                  title="Editar / corregir registro (SuperAdmin)"
+                                >
+                                  <Edit3 size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteDeudaSuperAdmin(ad)}
+                                  className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                  title="Eliminar registro erróneo (SuperAdmin)"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       )
                     })}
@@ -4062,6 +4167,120 @@ export default function RRHH() {
                       ? 'Aprobar y Registrar Salida'
                       : 'Confirmar y Descontar'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDICIÓN SUPERADMIN PARA DEUDAS DE EMPLEADO */}
+      {editingDeuda && user?.rol === 'SuperAdmin' && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in overflow-hidden">
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="p-4 sm:p-5 border-b border-gray-100 bg-indigo-50 flex justify-between items-center shrink-0">
+              <h3 className="font-black text-base text-gray-800 flex items-center gap-2">
+                <Edit3 size={18} className="text-indigo-600" /> Corregir Deuda / Adelanto (SuperAdmin)
+              </h3>
+              <button type="button" onClick={() => setEditingDeuda(null)} className="text-gray-400 hover:text-gray-700 font-bold text-xl">&times;</button>
+            </div>
+            <form onSubmit={handleSaveEditDeuda} className="p-5 space-y-3.5 overflow-y-auto">
+              <div>
+                <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Empleado</label>
+                <select
+                  value={editDeudaForm.id_empleado}
+                  onChange={(e) => setEditDeudaForm(p => ({ ...p, id_empleado: e.target.value }))}
+                  className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold bg-white"
+                >
+                  {usuarios.map(u => (
+                    <option key={u.id} value={u.id}>{u.nombre_completo}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Tipo</label>
+                  <select
+                    value={editDeudaForm.tipo}
+                    onChange={(e) => setEditDeudaForm(p => ({ ...p, tipo: e.target.value }))}
+                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold bg-white"
+                  >
+                    <option value="Adelanto">Adelanto</option>
+                    <option value="Préstamo">Préstamo</option>
+                    <option value="Crédito">Crédito</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Estado</label>
+                  <select
+                    value={editDeudaForm.estado}
+                    onChange={(e) => setEditDeudaForm(p => ({ ...p, estado: e.target.value }))}
+                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold bg-white"
+                  >
+                    <option value="Activo">Activo</option>
+                    <option value="Pagado">Pagado</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Original (C$)</label>
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    value={editDeudaForm.monto_total}
+                    onChange={(e) => setEditDeudaForm(p => ({ ...p, monto_total: e.target.value }))}
+                    className="w-full border border-gray-200 p-2 rounded-xl text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Cuota (C$)</label>
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    value={editDeudaForm.cuota_por_pago}
+                    onChange={(e) => setEditDeudaForm(p => ({ ...p, cuota_por_pago: e.target.value }))}
+                    className="w-full border border-gray-200 p-2 rounded-xl text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Pendiente (C$)</label>
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editDeudaForm.saldo_pendiente}
+                    onChange={(e) => setEditDeudaForm(p => ({ ...p, saldo_pendiente: e.target.value }))}
+                    className="w-full border border-rose-300 bg-rose-50/40 p-2 rounded-xl text-sm font-black text-rose-700"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Sucursal</label>
+                <select
+                  value={editDeudaForm.sucursal}
+                  onChange={(e) => setEditDeudaForm(p => ({ ...p, sucursal: e.target.value }))}
+                  className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold bg-white"
+                >
+                  {sucursalesList.map(s => (
+                    <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Motivo / Detalle</label>
+                <input
+                  type="text"
+                  value={editDeudaForm.motivo}
+                  onChange={(e) => setEditDeudaForm(p => ({ ...p, motivo: e.target.value }))}
+                  className="w-full border border-gray-200 p-2.5 rounded-xl text-sm"
+                />
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingDeuda(null)} className="px-4 py-2 rounded-xl text-gray-600 font-bold text-sm hover:bg-gray-100">Cancelar</button>
+                <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl font-bold text-sm cursor-pointer">Guardar Corrección</button>
               </div>
             </form>
           </div>
