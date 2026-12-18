@@ -8,7 +8,7 @@ import {
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import {
-  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel
+  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatSucursalShort
 } from '../../utils/dateUtils';
 
 export default function ReporteEmpleadosDeudas({
@@ -585,25 +585,21 @@ export default function ReporteEmpleadosDeudas({
         </div>
 
         <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full text-left text-sm whitespace-nowrap">
-            <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100 text-xs uppercase">
+          <table className="w-full text-left text-xs sm:text-sm">
+            <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100 text-[11px] uppercase">
               <tr>
-                <th className="p-3.5">Fecha</th>
-                <th className="p-3.5">Empleado</th>
-                <th className="p-3.5">Sucursal</th>
-                <th className="p-3.5">Tipo</th>
-                <th className="p-3.5">Detalle / Factura</th>
-                <th className="p-3.5">Origen del Dinero</th>
-                <th className="p-3.5 text-right">Original</th>
-                <th className="p-3.5 text-right">Cuota</th>
-                <th className="p-3.5 text-right">Pendiente</th>
-                <th className="p-3.5 text-center">Estado</th>
-                {isSuperAdmin && <th className="p-3.5 text-center no-print">SuperAdmin</th>}
+                <th className="px-3 py-3">Fecha / Sede</th>
+                <th className="px-3 py-3">Empleado / Tipo</th>
+                <th className="px-3 py-3">Detalle / Factura</th>
+                <th className="px-3 py-3">Origen del Dinero</th>
+                <th className="px-3 py-3 text-right">Original / Cuota</th>
+                <th className="px-3 py-3 text-right">Pendiente / Estado</th>
+                {isSuperAdmin && <th className="px-3 py-3 text-center no-print sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">SuperAdmin</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filteredDeudas.length === 0 ? (
-                <tr><td colSpan={isSuperAdmin ? 11 : 10} className="p-8 text-center text-gray-400">No hay movimientos para mostrar.</td></tr>
+                <tr><td colSpan={isSuperAdmin ? 7 : 6} className="p-8 text-center text-gray-400">No hay movimientos para mostrar.</td></tr>
               ) : (
                 filteredDeudas.map(d => {
                   const empObj = usuariosMap[d.id_empleado];
@@ -614,16 +610,21 @@ export default function ReporteEmpleadosDeudas({
                   const itemsTxt = d.items_resumen || (ventaRel?.items ? ventaRel.items.map(i => `${i.cantidad}x ${i.name}`).join(', ') : '');
 
                   return (
-                    <tr key={d.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="p-3.5 text-xs text-gray-600 font-mono">
-                        {d.fecha_creacion ? new Date(d.fecha_creacion).toLocaleDateString('es-NI') : '-'}
+                    <tr key={d.id} className="group hover:bg-gray-50 transition-colors">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <div className="text-xs text-gray-700 font-mono font-bold">
+                          {d.fecha_creacion ? new Date(d.fecha_creacion).toLocaleDateString('es-NI') : '-'}
+                        </div>
+                        <span
+                          className="inline-block mt-1 bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase"
+                          title={formatSucursalLabel(branchId, sucursales)}
+                        >
+                          {formatSucursalShort(branchId, sucursales)}
+                        </span>
                       </td>
-                      <td className="p-3.5 font-bold text-gray-800">{empName}</td>
-                      <td className="p-3.5 text-xs text-gray-600 font-semibold">
-                        {formatSucursalLabel(branchId, sucursales)}
-                      </td>
-                      <td className="p-3.5">
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                      <td className="px-3 py-2.5 whitespace-normal max-w-[190px]">
+                        <div className="font-bold text-gray-800">{empName}</div>
+                        <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           d.tipo === 'Adelanto'
                             ? 'border-orange-200 text-orange-700 bg-orange-50'
                             : d.tipo === 'Préstamo'
@@ -633,7 +634,7 @@ export default function ReporteEmpleadosDeudas({
                           {d.tipo}
                         </span>
                       </td>
-                      <td className="p-3.5 whitespace-normal min-w-[200px] max-w-[280px] text-xs">
+                      <td className="px-3 py-2.5 whitespace-normal min-w-[180px] max-w-[270px] break-words text-xs">
                         {facturaNum && (
                           <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded mr-1">
                             {facturaNum}
@@ -644,39 +645,37 @@ export default function ReporteEmpleadosDeudas({
                           <div className="text-[11px] text-gray-500 mt-0.5 leading-snug">{itemsTxt}</div>
                         )}
                       </td>
-                      <td className="p-3.5 text-xs">
+                      <td className="px-3 py-2.5 whitespace-normal max-w-[165px] text-xs">
                         {d.desembolso_registrado ? (
-                          <span className="inline-flex items-center gap-1 font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                            <CheckCircle2 size={11} /> {d.desembolso_etiqueta || 'Registrado'}
+                          <span className="inline-flex items-center gap-1 font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full leading-snug">
+                            <CheckCircle2 size={11} className="shrink-0" /> {d.desembolso_etiqueta || 'Registrado'}
                           </span>
                         ) : d.tipo === 'Crédito' || d.desembolso_origen === 'sin_desembolso' ? (
-                          <span className="inline-flex items-center gap-1 font-semibold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">
-                            <BookOpen size={11} /> {d.desembolso_etiqueta || 'Crédito POS / sin salida'}
+                          <span className="inline-flex items-center gap-1 font-semibold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full leading-snug">
+                            <BookOpen size={11} className="shrink-0" /> {d.desembolso_etiqueta || 'Crédito POS / sin salida'}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                            <AlertCircle size={11} /> Sin salida en caja/banco
+                          <span className="inline-flex items-center gap-1 font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full leading-snug">
+                            <AlertCircle size={11} className="shrink-0" /> Sin salida en caja/banco
                           </span>
                         )}
                       </td>
-                      <td className="p-3.5 text-right text-xs text-gray-600 font-medium">
-                        C$ {Number(d.monto_total || 0).toFixed(2)}
+                      <td className="px-3 py-2.5 text-right text-xs whitespace-nowrap">
+                        <div className="text-gray-700 font-bold">C$ {Number(d.monto_total || 0).toFixed(2)}</div>
+                        <div className="text-[11px] text-gray-400 mt-0.5">Cuota: C$ {Number(d.cuota_por_pago || 0).toFixed(2)}</div>
                       </td>
-                      <td className="p-3.5 text-right text-xs text-gray-600">
-                        C$ {Number(d.cuota_por_pago || 0).toFixed(2)}
-                      </td>
-                      <td className="p-3.5 text-right font-black text-rose-600">
-                        C$ {Number(d.saldo_pendiente || 0).toFixed(2)}
-                      </td>
-                      <td className="p-3.5 text-center">
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        <div className="font-black text-rose-600 text-sm">
+                          C$ {Number(d.saldo_pendiente || 0).toFixed(2)}
+                        </div>
+                        <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           d.estado === 'Activo' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
                         }`}>
                           {d.estado || 'Activo'}
                         </span>
                       </td>
                       {isSuperAdmin && (
-                        <td className="p-3.5 text-center no-print">
+                        <td className="px-3 py-2.5 text-center no-print sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"

@@ -10,7 +10,7 @@ import ReporteEmpleadosDeudas from '../components/reportes/ReporteEmpleadosDeuda
 import { useAuth } from '../context/AuthContext';
 import { reverseAndDeleteSale } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
-import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort } from '../utils/dateUtils';
 
 export default function Reportes() {
   const { user } = useAuth();
@@ -425,31 +425,27 @@ export default function Reportes() {
             <span className="text-xs font-bold text-gray-500">{filteredVentas.length} factura(s)</span>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm whitespace-nowrap">
-              <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-100 text-xs uppercase">
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-100 text-[11px] uppercase">
                 <tr>
-                  <th className="p-4">Factura</th>
-                  <th className="p-4">Fecha y Hora</th>
-                  <th className="p-4">Trabajador / Cajero</th>
-                  <th className="p-4">Turno</th>
-                  <th className="p-4">Sucursal</th>
-                  <th className="p-4">Método</th>
-                  <th className="p-4">Productos / Servicios</th>
-                  <th className="p-4">Desglose</th>
-                  <th className="p-4 text-right">Total</th>
-                  <th className="p-4 text-center">Estado</th>
-                  <th className="p-4 text-center">Acciones</th>
+                  <th className="px-3 py-3">Factura / Fecha</th>
+                  <th className="px-3 py-3">Cajero / Turno</th>
+                  <th className="px-3 py-3">Sede / Método</th>
+                  <th className="px-3 py-3">Productos / Servicios</th>
+                  <th className="px-3 py-3">Desglose</th>
+                  <th className="px-3 py-3 text-right">Total / Estado</th>
+                  <th className="px-3 py-3 text-center sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {loading ? (
                   <tr>
-                    <td colSpan="11" className="p-8 text-center text-gray-400">Cargando reporte de ventas...</td>
+                    <td colSpan="7" className="p-8 text-center text-gray-400">Cargando reporte de ventas...</td>
                   </tr>
                 ) : filteredVentas.length === 0 ? (
                   <tr>
-                    <td colSpan="11" className="p-8 text-center text-gray-400">No hay ventas registradas para estos filtros.</td>
+                    <td colSpan="7" className="p-8 text-center text-gray-400">No hay ventas registradas para estos filtros.</td>
                   </tr>
                 ) : (
                   filteredVentas.map(venta => {
@@ -460,61 +456,62 @@ export default function Reportes() {
                       : 'Sin detalles';
                     
                     return (
-                      <tr key={venta.id} className="hover:bg-gray-50 transition-colors">
-                        <td className="p-4 font-mono font-bold text-gray-800">
-                          {venta.numero_factura || venta.id.substring(venta.id.length - 6).toUpperCase()}
+                      <tr key={venta.id} className="group hover:bg-gray-50 transition-colors">
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="font-mono font-bold text-gray-800 text-xs sm:text-sm">
+                            {venta.numero_factura || venta.id.substring(venta.id.length - 6).toUpperCase()}
+                          </div>
+                          <div className="text-[11px] text-gray-500 mt-0.5">
+                            {date.toLocaleDateString('es-NI')} {date.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' })}
+                          </div>
                         </td>
-                        <td className="p-4 text-gray-700">{date.toLocaleDateString('es-NI')} {date.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' })}</td>
-                        <td className="p-4 text-xs font-bold text-gray-800">
-                          {venta.cajero || 'Caja POS'}
+                        <td className="px-3 py-2.5 text-xs whitespace-nowrap">
+                          <div className="font-bold text-gray-800">{venta.cajero || 'Caja POS'}</div>
                           {venta.nombre_mecanico && (
-                            <span className="block text-[10px] font-medium text-indigo-600">
+                            <div className="text-[10px] font-medium text-indigo-600">
                               Mec: {venta.nombre_mecanico}
-                            </span>
+                            </div>
                           )}
-                        </td>
-                        <td className="p-4">
-                          {venta.numero_turno ? (
-                            <span className="font-mono text-xs bg-purple-50 text-purple-700 px-2 py-0.5 rounded font-bold">
+                          {venta.numero_turno && (
+                            <span className="inline-block mt-1 font-mono text-[10px] bg-purple-50 text-purple-700 px-1.5 py-0.5 rounded font-bold">
                               {venta.numero_turno} {venta.codigo_caja ? `(${venta.codigo_caja})` : ''}
                             </span>
-                          ) : (
-                            <span className="text-gray-400 text-xs">-</span>
                           )}
                         </td>
-                        <td className="p-4 text-gray-600">
-                          <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2 py-1 rounded text-xs font-semibold">
-                            {formatSucursalLabel(venta.sucursal, sucursalesList)}
+                        <td className="px-3 py-2.5 text-xs whitespace-nowrap">
+                          <span
+                            className="inline-block bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-extrabold uppercase"
+                            title={formatSucursalLabel(venta.sucursal, sucursalesList)}
+                          >
+                            {formatSucursalShort(venta.sucursal, sucursalesList)}
                           </span>
-                        </td>
-                        <td className="p-4 text-gray-700 font-semibold text-xs">
-                          {venta.metodo_pago || 'Efectivo'}
+                          <div className="text-gray-700 font-semibold mt-1">{venta.metodo_pago || 'Efectivo'}</div>
                           {(venta.metodo_pago === 'Crédito Empleado' || venta.nombre_empleado_deudor) && (
-                            <span className="block text-[10px] font-bold text-purple-700 mt-0.5">
+                            <div className="text-[10px] font-bold text-purple-700 mt-0.5">
                               Emp: {venta.nombre_empleado_deudor || venta.nombre_cliente || 'Empleado'}
-                            </span>
+                            </div>
                           )}
                         </td>
-                        <td className="p-4 text-gray-600 break-words max-w-xs" title={itemsSummary}>
+                        <td className="px-3 py-2.5 whitespace-normal min-w-[180px] max-w-[270px] break-words leading-snug text-gray-600 text-xs" title={itemsSummary}>
                           {itemsSummary}
                         </td>
-                        <td className="p-4 text-[11px] font-mono">
+                        <td className="px-3 py-2.5 text-[11px] font-mono whitespace-nowrap">
                           {b.productos > 0 && <span className="block text-amber-800">Rep: C$ {b.productos.toFixed(2)}</span>}
                           {b.serviciosTaller > 0 && <span className="block text-indigo-700">Taller: C$ {b.serviciosTaller.toFixed(2)}</span>}
                           {b.serviciosGenerales > 0 && <span className="block text-sky-700">Otros: C$ {b.serviciosGenerales.toFixed(2)}</span>}
                         </td>
-                        <td className="p-4 text-right font-black text-blue-700 font-mono">
-                          C$ {Number(venta.total || 0).toFixed(2)}
-                        </td>
-                        <td className="p-4 text-center">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full font-bold text-xs bg-emerald-100 text-emerald-800">
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                          <div className="font-black text-blue-700 font-mono text-sm">
+                            C$ {Number(venta.total || 0).toFixed(2)}
+                          </div>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full font-bold text-[10px] bg-emerald-100 text-emerald-800 mt-1">
                             {venta.estado || 'Completado'}
                           </span>
                         </td>
-                        <td className="p-4 text-center">
+                        <td className="px-3 py-2.5 text-center sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                           <button
                             onClick={() => handleDeleteVenta(venta)}
-                            className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                             title="Anular / Eliminar Venta"
                           >
                             <Trash2 size={16} />

@@ -15,7 +15,7 @@ import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BancosManager from '../components/contabilidad/BancosManager';
 import AsientoApertura from '../components/contabilidad/AsientoApertura';
 import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov } from '../utils/integrityService';
-import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort } from '../utils/dateUtils';
 
 const CATEGORIAS_GASTOS_DEFAULT = [
   'Servicios Básicos (Luz, Agua, Internet)',
@@ -1576,34 +1576,30 @@ export default function Contabilidad() {
             </div>
           </div>
 
-          {/* TABLA DEL LIBRO DIARIO */}
+          {/* TABLA DEL LIBRO DIARIO (COMPACTA Y RESPONSIVA) */}
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
             <div className="overflow-x-auto custom-scrollbar">
-              <table className="w-full text-left text-sm whitespace-nowrap">
-                <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100 text-xs uppercase">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100 text-[11px] uppercase">
                   <tr>
-                    <th className="p-3.5">Fecha y Hora</th>
-                    <th className="p-3.5 text-center">Tipo</th>
-                    <th className="p-3.5">Categoría</th>
-                    <th className="p-3.5">Concepto / Descripción</th>
-                    <th className="p-3.5">Comprobante</th>
-                    <th className="p-3.5">Método</th>
-                    <th className="p-3.5">Sucursal</th>
-                    <th className="p-3.5 text-right">Monto</th>
-                    <th className="p-3.5">Usuario</th>
-                    <th className="p-3.5 text-center">Acción</th>
+                    <th className="px-3 py-3">Fecha / Usuario</th>
+                    <th className="px-3 py-3">Tipo / Categoría</th>
+                    <th className="px-3 py-3">Concepto / Comprobante</th>
+                    <th className="px-3 py-3">Método / Sede</th>
+                    <th className="px-3 py-3 text-right">Monto</th>
+                    <th className="px-3 py-3 text-center sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">Acción</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {loading ? (
                     <tr>
-                      <td colSpan="10" className="p-8 text-center text-gray-400 font-medium">
+                      <td colSpan="6" className="p-8 text-center text-gray-400 font-medium">
                         Cargando libro diario contable...
                       </td>
                     </tr>
                   ) : filteredTransactions.length === 0 ? (
                     <tr>
-                      <td colSpan="10" className="p-8 text-center text-gray-400 font-medium">
+                      <td colSpan="6" className="p-8 text-center text-gray-400 font-medium">
                         No hay movimientos registrados para los filtros seleccionados.
                       </td>
                     </tr>
@@ -1612,46 +1608,50 @@ export default function Contabilidad() {
                       const isIngreso = t.tipo === 'Ingreso';
                       const isCredito = t.tipo === 'Crédito';
                       const fechaObj = new Date(t.fecha);
-                      const fechaFmt = isNaN(fechaObj.getTime()) ? t.fecha : fechaObj.toLocaleString('es-NI', {
-                        day: '2-digit', month: '2-digit', year: 'numeric',
-                        hour: '2-digit', minute: '2-digit'
-                      });
+                      const fechaDia = isNaN(fechaObj.getTime()) ? t.fecha : fechaObj.toLocaleDateString('es-NI');
+                      const fechaHora = isNaN(fechaObj.getTime()) ? '' : fechaObj.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' });
 
                       return (
-                        <tr key={t.id} className="hover:bg-gray-50 transition-colors">
-                          <td className="p-3.5 text-xs text-gray-600 font-mono">
-                            {fechaFmt}
+                        <tr key={t.id} className="group hover:bg-gray-50 transition-colors">
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <div className="text-xs text-gray-700 font-mono font-bold">{fechaDia} <span className="font-normal text-gray-400">{fechaHora}</span></div>
+                            <div className="text-[11px] text-gray-500 mt-0.5 truncate max-w-[145px]" title={t.usuario}>{t.usuario}</div>
                           </td>
-                          <td className="p-3.5 text-center">
-                            <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-full ${
+                          <td className="px-3 py-2.5 whitespace-normal max-w-[175px]">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full ${
                               isCredito
                                 ? 'bg-purple-50 text-purple-800 border border-purple-200'
                                 : isIngreso
                                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                   : 'bg-rose-50 text-rose-700 border border-rose-200'
                             }`}>
-                              {isCredito ? <CreditCard size={12} /> : isIngreso ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
+                              {isCredito ? <CreditCard size={11} /> : isIngreso ? <ArrowUpRight size={11} /> : <ArrowDownRight size={11} />}
                               {isCredito ? 'Crédito' : isIngreso ? 'Entrada' : 'Salida'}
                             </span>
+                            <div className="mt-1">
+                              <span className="inline-block text-[11px] font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded leading-snug">
+                                {t.categoria}
+                              </span>
+                            </div>
                           </td>
-                          <td className="p-3.5 whitespace-normal max-w-[180px]">
-                            <span className="inline-block text-xs font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded leading-snug">
-                              {t.categoria}
+                          <td className="px-3 py-2.5 whitespace-normal min-w-[200px] max-w-[330px] break-words leading-snug" title={t.concepto}>
+                            <div className="font-medium text-gray-800 text-xs sm:text-sm">{t.concepto}</div>
+                            {t.comprobante && t.comprobante !== '-' && t.comprobante !== 'N/A' && (
+                              <span className="inline-block mt-1 font-mono text-[10px] text-blue-700 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded font-bold">
+                                {t.comprobante}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <div className="text-xs font-bold text-gray-700">{t.metodo_pago}</div>
+                            <span
+                              className="inline-block mt-1 bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase"
+                              title={formatSucursalLabel(t.sucursal, sucursalesList)}
+                            >
+                              {formatSucursalShort(t.sucursal, sucursalesList)}
                             </span>
                           </td>
-                          <td className="p-3.5 whitespace-normal font-medium text-gray-800 min-w-[230px] max-w-[340px] break-words leading-snug" title={t.concepto}>
-                            {t.concepto}
-                          </td>
-                          <td className="p-3.5 font-mono text-xs text-gray-500">
-                            {t.comprobante}
-                          </td>
-                          <td className="p-3.5 text-xs font-semibold text-gray-600">
-                            {t.metodo_pago}
-                          </td>
-                          <td className="p-3.5 text-xs text-gray-600 font-semibold">
-                            {formatSucursalLabel(t.sucursal, sucursalesList)}
-                          </td>
-                          <td className={`p-3.5 text-right font-black text-sm ${
+                          <td className={`px-3 py-2.5 text-right font-black text-sm whitespace-nowrap ${
                             isCredito ? 'text-purple-700' : isIngreso ? 'text-emerald-600' : 'text-rose-600'
                           }`}>
                             <div>
@@ -1661,10 +1661,7 @@ export default function Contabilidad() {
                               <span className="block text-[10px] font-semibold text-gray-400">No afecta caja hoy</span>
                             )}
                           </td>
-                          <td className="p-3.5 text-xs text-gray-500">
-                            {t.usuario}
-                          </td>
-                          <td className="p-3.5 text-center">
+                          <td className="px-3 py-2.5 text-center sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                             {isSuperAdmin ? (
                               <div className="inline-flex items-center gap-1">
                                 {t.esManual && (
@@ -1796,24 +1793,23 @@ export default function Contabilidad() {
           {/* TABLA DE CxP */}
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
             <div className="overflow-x-auto custom-scrollbar">
-              <table className="w-full text-left text-sm whitespace-nowrap">
-                <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100 text-xs uppercase">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-gray-50 text-gray-500 font-bold border-b border-gray-100 text-[11px] uppercase">
                   <tr>
-                    <th className="p-3.5">Proveedor</th>
-                    <th className="p-3.5">Sucursal</th>
-                    <th className="p-3.5">Factura / Folio #</th>
-                    <th className="p-3.5">Emisión</th>
-                    <th className="p-3.5">Vencimiento</th>
-                    <th className="p-3.5 text-right">Monto Original</th>
-                    <th className="p-3.5 text-right">Saldo Pendiente</th>
-                    <th className="p-3.5 text-center">Estado</th>
-                    <th className="p-3.5 text-center">Acciones</th>
+                    <th className="px-2.5 py-3">Proveedor</th>
+                    <th className="px-2.5 py-3">Sede</th>
+                    <th className="px-2.5 py-3">Factura / Folio</th>
+                    <th className="px-2.5 py-3">Emisión / Vence</th>
+                    <th className="px-2.5 py-3 text-right">Original</th>
+                    <th className="px-2.5 py-3 text-right">Saldo Pendiente</th>
+                    <th className="px-2.5 py-3 text-center">Estado</th>
+                    <th className="px-2.5 py-3 text-center sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {cxpTabList.length === 0 ? (
                     <tr>
-                      <td colSpan="9" className="p-8 text-center text-gray-400">
+                      <td colSpan="8" className="p-8 text-center text-gray-400">
                         No hay cuentas por pagar registradas para esta sucursal y período.
                       </td>
                     </tr>
@@ -1823,25 +1819,27 @@ export default function Contabilidad() {
                       const isPendiente = item.estado === 'Pendiente';
                       const fechaVenc = item.fecha_vencimiento ? new Date(item.fecha_vencimiento) : null;
                       const isVencida = isPendiente && fechaVenc && fechaVenc < new Date();
-                      const branchObj = sucursalesList.find(s => s.id === getDocBranch(item));
-                      const branchTag = branchObj ? `[${branchObj.codigo_visible || branchObj.id}] ${branchObj.short || branchObj.nombre || ''}` : getDocBranch(item);
+                      const branchId = getDocBranch(item);
                       const isManual = Boolean(item.es_manual || item.es_saldo_inicial || item.origen === 'saldo_inicial_cuaderno' || item.origen === 'manual');
                       const isCuaderno = Boolean(item.es_saldo_inicial || item.origen === 'saldo_inicial_cuaderno');
 
                       return (
-                        <tr key={item.id} className="hover:bg-gray-50 transition-colors">
-                          <td className="p-3.5 whitespace-normal min-w-[180px] max-w-[260px]">
+                        <tr key={item.id} className="group hover:bg-gray-50 transition-colors">
+                          <td className="px-2.5 py-2.5 whitespace-normal min-w-[160px] max-w-[240px]">
                             <div className="font-bold text-gray-800">{nombreProv}</div>
                             {item.concepto && (
                               <div className="text-[11px] text-gray-500 mt-0.5 leading-snug">{item.concepto}</div>
                             )}
                           </td>
-                          <td className="p-3.5">
-                            <span className="bg-gray-100 text-gray-700 font-semibold px-2 py-0.5 rounded text-xs">
-                              {branchTag}
+                          <td className="px-2.5 py-2.5 whitespace-nowrap">
+                            <span
+                              className="bg-slate-100 text-slate-700 border border-slate-200 font-bold px-2 py-0.5 rounded text-[11px] uppercase"
+                              title={formatSucursalLabel(branchId, sucursalesList)}
+                            >
+                              {formatSucursalShort(branchId, sucursalesList)}
                             </span>
                           </td>
-                          <td className="p-3.5">
+                          <td className="px-2.5 py-2.5 whitespace-nowrap">
                             <div className="font-mono text-xs text-blue-600 font-bold">{item.numero_factura}</div>
                             {isCuaderno ? (
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5">
@@ -1853,27 +1851,27 @@ export default function Contabilidad() {
                               </span>
                             ) : null}
                           </td>
-                          <td className="p-3.5 text-xs text-gray-500">
-                            {item.fecha_emision ? new Date(item.fecha_emision).toLocaleDateString('es-NI') : '-'}
+                          <td className="px-2.5 py-2.5 text-xs whitespace-nowrap">
+                            <div className="text-gray-600 font-medium">
+                              {item.fecha_emision ? new Date(item.fecha_emision).toLocaleDateString('es-NI') : '-'}
+                            </div>
+                            <div className={isVencida ? 'text-rose-600 font-bold flex items-center gap-1 mt-0.5 text-[11px]' : 'text-gray-400 text-[11px] mt-0.5'}>
+                              {isVencida && <AlertCircle size={11} />}
+                              {fechaVenc ? `Vence: ${fechaVenc.toLocaleDateString('es-NI')}` : 'Sin vencimiento'}
+                            </div>
                           </td>
-                          <td className="p-3.5 text-xs">
-                            <span className={isVencida ? 'text-rose-600 font-bold flex items-center gap-1' : 'text-gray-500'}>
-                              {isVencida && <AlertCircle size={12} />}
-                              {fechaVenc ? fechaVenc.toLocaleDateString('es-NI') : 'Sin vencimiento'}
-                            </span>
-                          </td>
-                          <td className="p-3.5 text-right font-medium text-gray-600">
+                          <td className="px-2.5 py-2.5 text-right font-medium text-gray-600 whitespace-nowrap">
                             C$ {Number(item.monto_total || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
                           </td>
-                          <td className="p-3.5 text-right font-black text-rose-600">
+                          <td className="px-2.5 py-2.5 text-right font-black text-rose-600 whitespace-nowrap">
                             C$ {Number(item.saldo_pendiente || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
                           </td>
-                          <td className="p-3.5 text-center">
+                          <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${isPendiente ? (isVencida ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800') : 'bg-green-100 text-green-800'}`}>
                               {isPendiente ? (isVencida ? 'Vencida' : 'Pendiente') : 'Pagada'}
                             </span>
                           </td>
-                          <td className="p-3.5 text-center">
+                          <td className="px-2.5 py-2.5 text-center sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
                               {isPendiente && (
                                 <button
@@ -1886,9 +1884,9 @@ export default function Contabilidad() {
                                       observacion: ''
                                     });
                                   }}
-                                  className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                                  className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                                 >
-                                  Abonar / Pagar
+                                  Abonar
                                 </button>
                               )}
                               {isManual && (

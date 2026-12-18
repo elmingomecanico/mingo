@@ -138,3 +138,10 @@ export const formatSucursalLabel = (sucId, sucursalesList = []) => {
   const code = found.codigo_visible || found.short || found.id;
   return `${name} (${code})`;
 };
+
+export const formatSucursalShort = (sucId, sucursalesList = []) => {
+  if (!sucId || sucId === 'Todas') return 'Todas';
+  const found = (sucursalesList || []).find((s) => s.id === sucId);
+  if (!found) return sucId;
+  return found.codigo_visible || found.short || found.id || sucId;
+};

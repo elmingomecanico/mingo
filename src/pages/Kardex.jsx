@@ -496,11 +496,12 @@ export default function Kardex() {
                         </span>
                       </td>
 
-                      <td className="px-3 py-3 text-gray-600">
-                        <span className="bg-gray-100 font-semibold px-2 py-0.5 rounded text-xs" title={sucursalesMap[mov.id_sucursal]?.nombre || mov.id_sucursal}>
-                          {sucursalesMap[mov.id_sucursal]?.codigo_visible 
-                            ? `[${sucursalesMap[mov.id_sucursal].codigo_visible}] ${sucursalesMap[mov.id_sucursal]?.short || sucursalesMap[mov.id_sucursal]?.nombre || ''}`
-                            : mov.id_sucursal}
+                      <td className="px-3 py-3 text-gray-600 whitespace-nowrap">
+                        <span
+                          className="bg-slate-100 text-slate-700 border border-slate-200 font-bold px-2 py-0.5 rounded text-xs uppercase"
+                          title={sucursalesMap[mov.id_sucursal]?.nombre || mov.id_sucursal}
+                        >
+                          {sucursalesMap[mov.id_sucursal]?.codigo_visible || sucursalesMap[mov.id_sucursal]?.short || mov.id_sucursal}
                         </span>
                       </td>
 
