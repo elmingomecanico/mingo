@@ -1307,11 +1307,9 @@ export const buildClienteMergePlan = async ({ sourceId, target }) => {
   } else {
     const emp = target.empleado;
     if (!emp || !emp.id) throw new Error('Empleado destino inválido');
+    targetId = `EMP_${emp.id}`;
     targetName = emp.nombre_completo || sourceName;
-    updates[`clientes/${sourceId}/nombre`] = targetName;
-    updates[`clientes/${sourceId}/id_empleado`] = emp.id;
-    if (!source.cedula && emp.cedula) updates[`clientes/${sourceId}/cedula`] = emp.cedula;
-    if (!source.telefono1 && emp.telefono) updates[`clientes/${sourceId}/telefono1`] = emp.telefono;
+    updates[`clientes/${sourceId}`] = null;
   }
 
   const refs = [
@@ -1324,7 +1322,7 @@ export const buildClienteMergePlan = async ({ sourceId, target }) => {
     if (!snap.exists()) continue;
     for (const [id, row] of Object.entries(snap.val())) {
       if (!row || row.id_cliente !== sourceId) continue;
-      if (isClienteTarget) updates[`${col}/${id}/id_cliente`] = targetId;
+      updates[`${col}/${id}/id_cliente`] = targetId;
       const isEmpCredit = col === 'ventas' && row.metodo_pago === 'Crédito Empleado';
       if (!isEmpCredit) updates[`${col}/${id}/${nameField}`] = targetName;
       counts[key] += 1;
@@ -1356,7 +1354,7 @@ export const buildClienteMergePlan = async ({ sourceId, target }) => {
     targetType: target.type,
     targetId,
     targetName,
-    deletesSource: isClienteTarget,
+    deletesSource: true,
     counts,
     totalMovimientos,
     updates

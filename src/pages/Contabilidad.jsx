@@ -2430,7 +2430,7 @@ export default function Contabilidad() {
                 </div>
               </div>
 
-              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 rounded-b-2xl sm:rounded-b-3xl flex justify-end gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsMovModalOpen(false)}
@@ -2558,7 +2558,7 @@ export default function Contabilidad() {
                 </div>
               </div>
 
-              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 rounded-b-2xl sm:rounded-b-3xl flex justify-end gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => setAbonoModal(null)}
@@ -2794,7 +2794,7 @@ export default function Contabilidad() {
                 </div>
               </div>
 
-              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 rounded-b-2xl sm:rounded-b-3xl flex justify-end gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsNewCxpModalOpen(false)}
@@ -2952,7 +2952,7 @@ export default function Contabilidad() {
                   </div>
                 </div>
               </div>
-              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 rounded-b-2xl sm:rounded-b-3xl flex justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setEditMovModal(null)} className="px-4 py-2 rounded-xl text-gray-600 font-bold text-sm hover:bg-gray-100">Cancelar</button>
                 <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-xl font-bold text-sm shadow-sm cursor-pointer">Guardar Corrección</button>
               </div>
@@ -2963,9 +2963,9 @@ export default function Contabilidad() {
 
       {/* ================= MODAL CORREGIR FACTURA POS (SUPERADMIN) ================= */}
       {editVentaModal && isSuperAdmin && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in overflow-hidden">
-          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-            <div className="p-4 sm:p-5 border-b border-gray-100 bg-indigo-50/70 flex justify-between items-center shrink-0">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl overflow-visible flex flex-col max-h-[92vh]">
+            <div className="p-4 sm:p-5 border-b border-gray-100 bg-indigo-50/70 rounded-t-2xl sm:rounded-t-3xl flex justify-between items-center shrink-0">
               <div className="flex items-center gap-2">
                 <Edit2 className="text-indigo-600" size={18} />
                 <h3 className="text-base font-black text-gray-800">
@@ -2974,8 +2974,8 @@ export default function Contabilidad() {
               </div>
               <button type="button" onClick={() => setEditVentaModal(null)} className="text-gray-400 hover:text-gray-700 font-bold text-xl">&times;</button>
             </div>
-            <form onSubmit={handleSaveEditVenta} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-              <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
+            <form onSubmit={handleSaveEditVenta} className="flex flex-col flex-1 min-h-0 overflow-visible">
+              <div className="p-4 sm:p-5 space-y-3.5 overflow-visible flex-1">
                 <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl p-3">
                   Corrige la sucursal, fecha, método de pago o asigna el empleado deudor sin tener que eliminar y refacturar toda la venta.
                 </div>
@@ -3028,11 +3028,24 @@ export default function Contabilidad() {
                   <TokenizedSearchSelect
                     options={ventaClienteOptions}
                     value={editVentaForm.id_cliente}
-                    onChange={(opt) => setEditVentaForm(p => ({
-                      ...p,
-                      id_cliente: opt ? (opt.id || opt.value) : 'MOSTRADOR',
-                      nombre_cliente: opt ? opt.label : 'CLIENTE DE MOSTRADOR'
-                    }))}
+                    onChange={(opt) => {
+                      const nextId = opt ? (opt.id || opt.value) : 'MOSTRADOR';
+                      const nextLabel = opt ? opt.label : 'CLIENTE DE MOSTRADOR';
+                      let linkedEmpId = '';
+                      if (String(nextId).startsWith('EMP_')) {
+                        linkedEmpId = String(nextId).slice(4);
+                      } else {
+                        const cliObj = clientesList.find(c => c.id === nextId);
+                        const empObj = cliObj ? findMatchingEmployeeForClient(cliObj, usuariosList.filter(u => u.estado === 'Activo')) : null;
+                        if (empObj) linkedEmpId = empObj.id;
+                      }
+                      setEditVentaForm(p => ({
+                        ...p,
+                        id_cliente: nextId,
+                        nombre_cliente: nextLabel,
+                        ...(linkedEmpId ? { empleado_deudor: linkedEmpId } : {})
+                      }));
+                    }}
                     defaultOption={{ id: editVentaForm.id_cliente, label: editVentaForm.nombre_cliente }}
                     placeholder="Buscar cliente o empleado por nombre, cédula o teléfono..."
                     showDetailsBelow={true}
@@ -3061,7 +3074,7 @@ export default function Contabilidad() {
                   </div>
                 </div>
               </div>
-              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 rounded-b-2xl sm:rounded-b-3xl flex justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setEditVentaModal(null)} className="px-4 py-2 rounded-xl text-gray-600 font-bold text-sm hover:bg-gray-100">Cancelar</button>
                 <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl font-bold text-sm shadow-sm cursor-pointer">Guardar Corrección</button>
               </div>
