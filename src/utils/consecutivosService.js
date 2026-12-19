@@ -1,6 +1,6 @@
 import { ref, get, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { DEFAULT_CONSECUTIVOS, formatConsecutive } from '../components/catalogos/ConsecutivosManager';
+import { DEFAULT_CONSECUTIVOS, formatConsecutive, normalizeConsecutivePrefix } from '../components/catalogos/ConsecutivosManager';
 
 /**
  * Consume de manera 100% ATÓMICA el siguiente número consecutivo oficial para una entidad
@@ -43,8 +43,10 @@ export const consumeNextConsecutiveAtomic = async (entidad, branchObj = null) =>
   let humanCode = formatConsecutive(finalCfg, consumedNum);
 
   if (entidad === 'ventas' && finalCfg.incluir_prefijo_sucursal && branchObj) {
-    const branchPrefix = branchObj.prefijo_factura || `${branchObj.id}-`;
-    humanCode = `${branchPrefix}${humanCode}`;
+    const branchPrefix = normalizeConsecutivePrefix(
+      branchObj.prefijo_factura || branchObj.codigo_visible || branchObj.id
+    );
+    humanCode = formatConsecutive({ ...finalCfg, prefijo: branchPrefix }, consumedNum);
   }
 
   return {

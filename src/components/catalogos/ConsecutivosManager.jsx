@@ -54,12 +54,19 @@ export const DEFAULT_CONSECUTIVOS = {
   }
 };
 
+export const normalizeConsecutivePrefix = (raw) => {
+  const clean = (raw ?? '').toString().trim();
+  if (!clean) return '';
+  if (/[-_/#]$/.test(clean)) return clean;
+  return `${clean}-`;
+};
+
 export const formatConsecutive = (config, currentNum = null) => {
   if (!config) return '';
   const num = currentNum !== null ? currentNum : (config.siguiente_numero || 1);
   const pad = Number(config.digitos_relleno) || 4;
   const numStr = num.toString().padStart(pad, '0');
-  const pref = config.prefijo !== undefined ? config.prefijo : '';
+  const pref = config.prefijo !== undefined ? normalizeConsecutivePrefix(config.prefijo) : '';
   return `${pref}${numStr}`;
 };
 
@@ -265,15 +272,19 @@ export default function ConsecutivosManager({ user }) {
                     })}
                     className="rounded text-blue-600"
                   />
-                  <span>Incluir prefijo de sucursal (ej: SUC01-FAC-0001)</span>
+                  <span>Usar prefijo propio de cada sucursal en lugar del general (ej: F-0001)</span>
                 </label>
               </div>
             </div>
 
             {/* Muestra previa en vivo */}
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 text-xs flex justify-between items-center">
-              <span className="font-bold text-gray-500">Ejemplo de cómo saldrá la factura:</span>
-              <span className="font-mono text-base font-black text-blue-900 bg-white px-3 py-1 rounded-lg border shadow-xs">
+            <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 text-xs flex justify-between items-center gap-2">
+              <span className="font-bold text-gray-500">
+                {config.ventas.incluir_prefijo_sucursal
+                  ? 'Ejemplo (se reemplazará el prefijo por el de cada sucursal):'
+                  : 'Ejemplo de cómo saldrá la factura:'}
+              </span>
+              <span className="font-mono text-base font-black text-blue-900 bg-white px-3 py-1 rounded-lg border shadow-xs shrink-0">
                 {formatConsecutive(config.ventas)}
               </span>
             </div>
