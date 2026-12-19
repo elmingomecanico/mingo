@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ref, onValue, set, update, push, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Users, Plus, Edit2, Trash2, Search, Phone, FileText, CreditCard, Percent, ShieldCheck, Gift, CheckSquare, UserCheck } from 'lucide-react';
+import { Users, Plus, Edit2, Trash2, Search, Phone, FileText, CreditCard, Percent, ShieldCheck, Gift, CheckSquare, UserCheck, GitMerge, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { validateClienteDeletion } from '../utils/integrityService';
+import { validateClienteDeletion, buildClienteMergePlan, executeClienteMerge } from '../utils/integrityService';
+import { useAuth } from '../context/AuthContext';
+import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import { useConfirm } from '../context/ConfirmContext';
 import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
 
@@ -16,6 +18,12 @@ const defaultMetodosDescuento = {
 
 export default function Clientes() {
   const { confirm } = useConfirm();
+  const { user } = useAuth();
+  const canMerge = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const [mergeSource, setMergeSource] = useState(null);
+  const [mergeTarget, setMergeTarget] = useState(null);
+  const [mergePlan, setMergePlan] = useState(null);
+  const [mergeBusy, setMergeBusy] = useState(false);
   const [clientes, setClientes] = useState([]);
   const [empleados, setEmpleados] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -191,6 +199,96 @@ export default function Clientes() {
       toast.error("Error al eliminar: " + error.message);
     }
   };
+
+  const handleOpenMerge = (cliente) => {
+    setMergeSource(cliente);
+    setMergeTarget(null);
+    setMergePlan(null);
+  };
+
+  const handleSelectMergeTarget = async (opt) => {
+    setMergeTarget(opt);
+    setMergePlan(null);
+    if (!opt || !mergeSource) return;
+    setMergeBusy(true);
+    try {
+      const target = opt.esEmpleadoVirtual
+        ? { type: 'empleado', empleado: opt.empleado }
+        : { type: 'cliente', id: opt.id };
+      const plan = await buildClienteMergePlan({ sourceId: mergeSource.id, target });
+      setMergePlan(plan);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setMergeBusy(false);
+    }
+  };
+
+  const handleConfirmMerge = async () => {
+    if (!mergePlan) return;
+    const ok = await confirm({
+      title: '¿Unificar clientes?',
+      message: mergePlan.deletesSource
+        ? `Se moverán ${mergePlan.totalMovimientos} movimiento(s) de "${mergePlan.sourceName}" hacia "${mergePlan.targetName}" y se eliminará el registro duplicado "${mergePlan.sourceName}".`
+        : `El registro "${mergePlan.sourceName}" pasará a llamarse "${mergePlan.targetName}" y quedará vinculado al empleado, conservando sus ${mergePlan.totalMovimientos} movimiento(s).`,
+      confirmText: 'Sí, Unificar',
+      cancelText: 'Cancelar',
+      isDanger: false,
+      type: 'warning'
+    });
+    if (!ok) return;
+    setMergeBusy(true);
+    try {
+      await executeClienteMerge(mergePlan, user?.nombre_completo || 'Administrador');
+      toast.success(`Clientes unificados: ${mergePlan.totalMovimientos} movimiento(s) actualizados`);
+      setMergeSource(null);
+      setMergeTarget(null);
+      setMergePlan(null);
+    } catch (err) {
+      toast.error('Error al unificar: ' + err.message);
+    } finally {
+      setMergeBusy(false);
+    }
+  };
+
+  const mergeOptions = useMemo(() => {
+    if (!mergeSource) return [];
+    const matchedEmpIds = new Set();
+    const opts = clientes
+      .filter((c) => c.id !== mergeSource.id)
+      .map((c) => {
+        const emp = findMatchingEmployeeForClient(c, empleados);
+        if (emp) matchedEmpIds.add(emp.id);
+        return {
+          id: c.id,
+          value: c.id,
+          label: c.nombre,
+          sublabel: [emp ? 'Empleado' : 'Cliente', c.cedula ? `Céd: ${c.cedula}` : '', c.telefono1 ? `Tel: ${c.telefono1}` : ''].filter(Boolean).join(' • '),
+          badge: emp ? 'Empleado' : null,
+          badgeColor: 'purple',
+          searchFields: [c.nombre, c.cedula, c.telefono1]
+        };
+      });
+    // El duplicado puede estar vinculado a un empleado: no ofrecerlo dos veces
+    const srcEmp = findMatchingEmployeeForClient(mergeSource, empleados);
+    if (srcEmp) matchedEmpIds.add(srcEmp.id);
+    empleados
+      .filter((e) => !matchedEmpIds.has(e.id))
+      .forEach((e) => {
+        opts.push({
+          id: `EMP_${e.id}`,
+          value: `EMP_${e.id}`,
+          label: e.nombre_completo,
+          sublabel: [e.funcion || 'Colaborador', e.cedula ? `Céd: ${e.cedula}` : ''].filter(Boolean).join(' • '),
+          badge: 'Empleado (RRHH)',
+          badgeColor: 'purple',
+          esEmpleadoVirtual: true,
+          empleado: e,
+          searchFields: [e.nombre_completo, e.cedula, 'empleado']
+        });
+      });
+    return opts;
+  }, [mergeSource, clientes, empleados]);
 
   const unifiedClientes = useMemo(() => {
     const matchedEmpIds = new Set();
@@ -410,6 +508,15 @@ export default function Clientes() {
                           </span>
                         ) : (
                           <div className="flex justify-center gap-1">
+                            {canMerge && (
+                              <button
+                                onClick={() => handleOpenMerge(cliente)}
+                                className="text-purple-600 hover:bg-purple-50 p-2 rounded-lg transition-colors"
+                                title="Unificar con otro cliente / empleado (corrige duplicados)"
+                              >
+                                <GitMerge size={18} />
+                              </button>
+                            )}
                             <button 
                               onClick={() => handleOpenModal(cliente)} 
                               className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors"
@@ -435,6 +542,69 @@ export default function Clientes() {
           </table>
         </div>
       </div>
+
+      {/* MODAL UNIFICAR CLIENTE DUPLICADO */}
+      {mergeSource && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl flex flex-col max-h-[92vh] overflow-visible">
+            <div className="p-4 border-b border-gray-100 bg-purple-50 flex items-center justify-between rounded-t-2xl">
+              <h3 className="font-black text-base text-gray-800 flex items-center gap-2">
+                <GitMerge size={18} className="text-purple-600" /> Unificar cliente duplicado
+              </h3>
+              <button onClick={() => setMergeSource(null)} className="text-gray-400 hover:text-gray-700 p-1 cursor-pointer">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+                Registro a corregir: <strong>{mergeSource.nombre}</strong>. Elige la persona correcta; todas sus facturas, cuentas por cobrar, órdenes y entregas se pasarán a ella.
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Cliente / Empleado correcto</label>
+                <TokenizedSearchSelect
+                  options={mergeOptions}
+                  value={mergeTarget?.id || null}
+                  onChange={handleSelectMergeTarget}
+                  placeholder="Buscar por nombre, cédula o teléfono..."
+                  showDetailsBelow={true}
+                />
+              </div>
+
+              {mergeBusy && <p className="text-xs text-gray-500">Analizando movimientos...</p>}
+
+              {mergePlan && (
+                <div className="space-y-2 text-xs">
+                  <div className="grid grid-cols-3 gap-2">
+                    {Object.entries(mergePlan.counts).filter(([, n]) => n > 0).map(([k, n]) => (
+                      <div key={k} className="bg-gray-50 border border-gray-200 rounded-xl p-2 text-center">
+                        <span className="block font-black text-base text-purple-700">{n}</span>
+                        <span className="text-[10px] font-bold text-gray-500 uppercase">{k.replace(/_/g, ' ')}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl text-purple-900">
+                    {mergePlan.deletesSource
+                      ? <>Resultado: todo quedará a nombre de <strong>{mergePlan.targetName}</strong> y se <strong>eliminará</strong> el registro duplicado "{mergePlan.sourceName}".</>
+                      : <>Resultado: "{mergePlan.sourceName}" se renombrará a <strong>{mergePlan.targetName}</strong> y quedará vinculado como cliente del empleado (sin duplicados).</>}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="p-4 border-t border-gray-100 flex justify-end gap-2">
+              <button onClick={() => setMergeSource(null)} className="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 cursor-pointer">
+                Cancelar
+              </button>
+              <button
+                onClick={handleConfirmMerge}
+                disabled={!mergePlan || mergeBusy}
+                className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              >
+                <GitMerge size={15} /> Unificar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL CONFIGURACIÓN GERENCIA */}
       {isModalOpen && (

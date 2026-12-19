@@ -14,7 +14,8 @@ import Select from 'react-select';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BancosManager from '../components/contabilidad/BancosManager';
 import AsientoApertura from '../components/contabilidad/AsientoApertura';
-import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov } from '../utils/integrityService';
+import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov, reassignSaleClientReferences } from '../utils/integrityService';
+import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, toNicaraguaDateTimeInput } from '../utils/dateUtils';
 
 const CATEGORIAS_GASTOS_DEFAULT = [
@@ -65,6 +66,7 @@ export default function Contabilidad() {
   const [movimientosCaja, setMovimientosCaja] = useState([]);
   const [usuariosList, setUsuariosList] = useState([]);
   const [usuariosMap, setUsuariosMap] = useState({});
+  const [clientesList, setClientesList] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const isSuperAdmin = user?.rol === 'SuperAdmin';
@@ -338,7 +340,12 @@ export default function Contabilidad() {
       }
     });
 
+    const unsubCli = onValue(ref(rtdb, 'clientes'), (snap) => {
+      setClientesList(snap.exists() ? Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })) : []);
+    });
+
     return () => {
+      unsubCli();
       unsubProv(); unsubMov(); unsubVen(); unsubComp(); unsubCxp(); unsubCxc();
       unsubBanc(); unsubMovBanc(); unsubApertura(); unsubInv(); unsubProd();
       unsubSuc(); unsubTurnos(); unsubMovCaja(); unsubUsr();
@@ -691,6 +698,39 @@ export default function Contabilidad() {
     }
   };
 
+  const ventaClienteOptions = (() => {
+    const matchedEmpIds = new Set();
+    const activos = usuariosList.filter(u => u.estado === 'Activo');
+    const opts = [
+      { id: 'MOSTRADOR', value: 'MOSTRADOR', label: 'CLIENTE DE MOSTRADOR', sublabel: 'Venta rápida sin registro' },
+      ...clientesList.map(c => {
+        const emp = findMatchingEmployeeForClient(c, activos);
+        if (emp) matchedEmpIds.add(emp.id);
+        return {
+          id: c.id,
+          value: c.id,
+          label: c.nombre,
+          sublabel: [emp ? 'Empleado' : '', c.cedula ? `Céd: ${c.cedula}` : '', c.telefono1 ? `Tel: ${c.telefono1}` : ''].filter(Boolean).join(' • '),
+          badge: emp ? 'Empleado' : null,
+          badgeColor: 'purple',
+          searchFields: [c.nombre, c.cedula, c.telefono1, emp ? 'empleado' : '']
+        };
+      })
+    ];
+    activos.filter(u => !matchedEmpIds.has(u.id)).forEach(u => {
+      opts.push({
+        id: `EMP_${u.id}`,
+        value: `EMP_${u.id}`,
+        label: u.nombre_completo,
+        sublabel: [u.funcion || 'Colaborador', u.cedula ? `Céd: ${u.cedula}` : ''].filter(Boolean).join(' • '),
+        badge: 'Empleado',
+        badgeColor: 'purple',
+        searchFields: [u.nombre_completo, u.cedula, 'empleado']
+      });
+    });
+    return opts;
+  })();
+
   const handleOpenEditVenta = (tx) => {
     const v = tx.rawVenta || {};
     setEditVentaModal(tx);
@@ -698,6 +738,7 @@ export default function Contabilidad() {
       metodo_pago: v.metodo_pago || 'Efectivo',
       sucursal: v.sucursal || 'SUC-01',
       nombre_cliente: v.nombre_cliente || '',
+      id_cliente: v.id_cliente || 'MOSTRADOR',
       empleado_deudor: v.empleado_deudor || '',
       fechaLocal: toLocalDateTimeInput(v.fecha || tx.fecha),
       motivo_edicion: ''
@@ -728,6 +769,7 @@ export default function Contabilidad() {
         metodo_pago: editVentaForm.metodo_pago,
         sucursal: editVentaForm.sucursal,
         sucursal_nombre: formatSucursalLabel(editVentaForm.sucursal, sucursalesList),
+        id_cliente: editVentaForm.id_cliente || 'MOSTRADOR',
         nombre_cliente: finalClienteName || 'CLIENTE DE MOSTRADOR',
         empleado_deudor: editVentaForm.metodo_pago === 'Crédito Empleado' ? editVentaForm.empleado_deudor : null,
         nombre_empleado_deudor: empNombre,
@@ -736,6 +778,14 @@ export default function Contabilidad() {
         fecha_edicion: new Date().toISOString(),
         motivo_edicion: editVentaForm.motivo_edicion.trim() || 'Corrección administrativa de factura'
       });
+
+      if ((editVentaForm.id_cliente || 'MOSTRADOR') !== (v.id_cliente || 'MOSTRADOR') || finalClienteName !== v.nombre_cliente) {
+        await reassignSaleClientReferences({
+          venta: { ...v, id: ventaId },
+          newClienteId: editVentaForm.id_cliente || 'MOSTRADOR',
+          newClienteNombre: finalClienteName || 'CLIENTE DE MOSTRADOR'
+        });
+      }
 
       if (v.id_turno && v.metodo_pago !== editVentaForm.metodo_pago) {
         const montoVenta = Number(v.total || editVentaModal.monto || 0);
@@ -2974,13 +3024,20 @@ export default function Contabilidad() {
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Nombre Cliente en Factura</label>
-                  <input
-                    type="text"
-                    value={editVentaForm.nombre_cliente}
-                    onChange={e => setEditVentaForm(p => ({ ...p, nombre_cliente: e.target.value }))}
-                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm"
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Cliente de la Factura</label>
+                  <TokenizedSearchSelect
+                    options={ventaClienteOptions}
+                    value={editVentaForm.id_cliente}
+                    onChange={(opt) => setEditVentaForm(p => ({
+                      ...p,
+                      id_cliente: opt ? (opt.id || opt.value) : 'MOSTRADOR',
+                      nombre_cliente: opt ? opt.label : 'CLIENTE DE MOSTRADOR'
+                    }))}
+                    defaultOption={{ id: editVentaForm.id_cliente, label: editVentaForm.nombre_cliente }}
+                    placeholder="Buscar cliente o empleado por nombre, cédula o teléfono..."
+                    showDetailsBelow={true}
                   />
+                  <p className="text-[10px] text-gray-400 mt-1">Cambia el cliente de esta factura y de sus registros vinculados (CxC, Orden de Trabajo, Entrega).</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>

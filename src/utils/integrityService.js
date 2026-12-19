@@ -1196,3 +1196,190 @@ export const executeInvoiceFolioMigration = async (plan, usuarioNombre = 'SuperA
   await update(ref(rtdb), finalUpdates);
   return { applied: plan.mappings.length, totalUpdates: plan.totalUpdates };
 };
+
+const normNameForMerge = (v) =>
+  String(v || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+
+/**
+ * Reasigna las referencias de una factura (CxC, Orden de Trabajo, Entrega pendiente) a otro cliente
+ * cuando el SuperAdmin corrige el cliente de una venta.
+ */
+export const reassignSaleClientReferences = async ({ venta, newClienteId, newClienteNombre }) => {
+  if (!venta || !venta.id) return;
+  const numFactura = venta.numero_factura;
+  const updates = {};
+
+  const [cxcSnap, otSnap, entSnap] = await Promise.all([
+    get(ref(rtdb, 'cxc')),
+    get(ref(rtdb, 'ordenes_trabajo')),
+    get(ref(rtdb, 'pendientes_entrega'))
+  ]);
+
+  if (cxcSnap.exists()) {
+    for (const [id, row] of Object.entries(cxcSnap.val())) {
+      if (row && (row.id_factura === venta.id || (numFactura && row.numero_factura === numFactura))) {
+        updates[`cxc/${id}/id_cliente`] = newClienteId;
+        updates[`cxc/${id}/nombre_cliente`] = newClienteNombre;
+      }
+    }
+  }
+  if (otSnap.exists()) {
+    for (const [id, row] of Object.entries(otSnap.val())) {
+      if (row && (row.id_factura === venta.id || (numFactura && row.numero_factura === numFactura))) {
+        updates[`ordenes_trabajo/${id}/id_cliente`] = newClienteId;
+        updates[`ordenes_trabajo/${id}/nombre_cliente`] = newClienteNombre;
+      }
+    }
+  }
+  if (entSnap.exists()) {
+    for (const [id, row] of Object.entries(entSnap.val())) {
+      if (row && (row.id_venta === venta.id || (numFactura && row.numero_factura === numFactura))) {
+        updates[`pendientes_entrega/${id}/id_cliente`] = newClienteId;
+        updates[`pendientes_entrega/${id}/cliente_nombre`] = newClienteNombre;
+      }
+    }
+  }
+
+  if (Object.keys(updates).length > 0) {
+    await update(ref(rtdb), updates);
+  }
+};
+
+/**
+ * Construye (solo lectura) el plan para unificar un cliente duplicado (`sourceId`) en otro destino:
+ * - target.type === 'cliente': mueve TODAS las referencias al cliente destino y elimina el duplicado.
+ * - target.type === 'empleado': el registro duplicado pasa a ser el cliente oficial del empleado
+ *   (se renombra con el nombre del empleado y se vincula por `id_empleado`), sin perder movimientos.
+ */
+export const buildClienteMergePlan = async ({ sourceId, target }) => {
+  if (!sourceId || !target) throw new Error('Datos de unificación incompletos');
+
+  const [cliSnap, ventasSnap, cxcSnap, entSnap, otSnap, movSnap, devSnap] = await Promise.all([
+    get(ref(rtdb, 'clientes')),
+    get(ref(rtdb, 'ventas')),
+    get(ref(rtdb, 'cxc')),
+    get(ref(rtdb, 'pendientes_entrega')),
+    get(ref(rtdb, 'ordenes_trabajo')),
+    get(ref(rtdb, 'movimientos_contables')),
+    get(ref(rtdb, 'devoluciones'))
+  ]);
+
+  const clientes = cliSnap.exists() ? cliSnap.val() : {};
+  const source = clientes[sourceId];
+  if (!source) throw new Error('El cliente a unificar ya no existe');
+
+  const sourceName = source.nombre || '';
+  const sourceNorm = normNameForMerge(sourceName);
+  const isClienteTarget = target.type === 'cliente';
+
+  let targetId = sourceId;
+  let targetName = '';
+  const updates = {};
+  const counts = { ventas: 0, cxc: 0, pendientes_entrega: 0, ordenes_trabajo: 0, movimientos_contables: 0, devoluciones: 0 };
+
+  if (isClienteTarget) {
+    const tgt = clientes[target.id];
+    if (!tgt) throw new Error('El cliente destino ya no existe');
+    if (target.id === sourceId) throw new Error('El origen y el destino no pueden ser el mismo cliente');
+    targetId = target.id;
+    targetName = tgt.nombre || '';
+
+    // Completar datos faltantes en el destino
+    ['cedula', 'telefono1', 'telefono2', 'direccion'].forEach((f) => {
+      if (!tgt[f] && source[f]) updates[`clientes/${targetId}/${f}`] = source[f];
+    });
+    if (!tgt.id_empleado && source.id_empleado) updates[`clientes/${targetId}/id_empleado`] = source.id_empleado;
+    const tgtSinCredito = !tgt.credito_habilitado || !(Number(tgt.limite_credito) > 0);
+    if (tgtSinCredito && source.credito_habilitado && Number(source.limite_credito) > 0) {
+      updates[`clientes/${targetId}/credito_habilitado`] = true;
+      updates[`clientes/${targetId}/limite_credito`] = Number(source.limite_credito);
+    }
+    if (!(Number(tgt.descuento_fijo) > 0) && Number(source.descuento_fijo) > 0) {
+      updates[`clientes/${targetId}/descuento_fijo`] = Number(source.descuento_fijo);
+      if (source.descuento_metodos) updates[`clientes/${targetId}/descuento_metodos`] = source.descuento_metodos;
+    }
+    updates[`clientes/${sourceId}`] = null;
+  } else {
+    const emp = target.empleado;
+    if (!emp || !emp.id) throw new Error('Empleado destino inválido');
+    targetName = emp.nombre_completo || sourceName;
+    updates[`clientes/${sourceId}/nombre`] = targetName;
+    updates[`clientes/${sourceId}/id_empleado`] = emp.id;
+    if (!source.cedula && emp.cedula) updates[`clientes/${sourceId}/cedula`] = emp.cedula;
+    if (!source.telefono1 && emp.telefono) updates[`clientes/${sourceId}/telefono1`] = emp.telefono;
+  }
+
+  const refs = [
+    ['ventas', ventasSnap, 'nombre_cliente', 'ventas'],
+    ['cxc', cxcSnap, 'nombre_cliente', 'cxc'],
+    ['pendientes_entrega', entSnap, 'cliente_nombre', 'pendientes_entrega'],
+    ['ordenes_trabajo', otSnap, 'nombre_cliente', 'ordenes_trabajo']
+  ];
+  for (const [col, snap, nameField, key] of refs) {
+    if (!snap.exists()) continue;
+    for (const [id, row] of Object.entries(snap.val())) {
+      if (!row || row.id_cliente !== sourceId) continue;
+      if (isClienteTarget) updates[`${col}/${id}/id_cliente`] = targetId;
+      const isEmpCredit = col === 'ventas' && row.metodo_pago === 'Crédito Empleado';
+      if (!isEmpCredit) updates[`${col}/${id}/${nameField}`] = targetName;
+      counts[key] += 1;
+    }
+  }
+
+  if (movSnap.exists()) {
+    for (const [id, row] of Object.entries(movSnap.val())) {
+      if (row && row.beneficiario && normNameForMerge(row.beneficiario) === sourceNorm && sourceNorm) {
+        updates[`movimientos_contables/${id}/beneficiario`] = targetName;
+        counts.movimientos_contables += 1;
+      }
+    }
+  }
+  if (devSnap.exists()) {
+    for (const [id, row] of Object.entries(devSnap.val())) {
+      if (row && row.nombre_cliente && normNameForMerge(row.nombre_cliente) === sourceNorm && sourceNorm) {
+        updates[`devoluciones/${id}/nombre_cliente`] = targetName;
+        counts.devoluciones += 1;
+      }
+    }
+  }
+
+  const totalMovimientos = Object.values(counts).reduce((s, n) => s + n, 0);
+
+  return {
+    sourceId,
+    sourceName,
+    targetType: target.type,
+    targetId,
+    targetName,
+    deletesSource: isClienteTarget,
+    counts,
+    totalMovimientos,
+    updates
+  };
+};
+
+export const executeClienteMerge = async (plan, usuarioNombre = 'SuperAdmin') => {
+  if (!plan || !plan.updates) throw new Error('Plan de unificación inválido');
+  const auditKey = push(ref(rtdb, 'auditoria_fusion_clientes')).key;
+  await update(ref(rtdb), {
+    ...plan.updates,
+    [`auditoria_fusion_clientes/${auditKey}`]: {
+      id: auditKey,
+      fecha: new Date().toISOString(),
+      usuario: usuarioNombre,
+      origen_id: plan.sourceId,
+      origen_nombre: plan.sourceName,
+      destino_tipo: plan.targetType,
+      destino_id: plan.targetId,
+      destino_nombre: plan.targetName,
+      origen_eliminado: plan.deletesSource,
+      movimientos_actualizados: plan.counts
+    }
+  });
+  return { totalMovimientos: plan.totalMovimientos };
+};
