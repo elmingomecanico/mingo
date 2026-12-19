@@ -8,7 +8,7 @@ import {
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import {
-  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatSucursalShort
+  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatSucursalShort, formatDateNI
 } from '../../utils/dateUtils';
 
 export default function ReporteEmpleadosDeudas({
@@ -613,7 +613,7 @@ export default function ReporteEmpleadosDeudas({
                     <tr key={d.id} className="group hover:bg-gray-50 transition-colors">
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <div className="text-xs text-gray-700 font-mono font-bold">
-                          {d.fecha_creacion ? new Date(d.fecha_creacion).toLocaleDateString('es-NI') : '-'}
+                          {d.fecha_creacion ? formatDateNI(d.fecha_creacion) : '-'}
                         </div>
                         <span
                           className="inline-block mt-1 bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase"

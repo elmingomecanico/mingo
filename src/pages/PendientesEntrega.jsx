@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { registrarPendienteEntrega, procesarDespachoEntrega } from '../utils/entregasService';
 import DeliveryOrderPrinter from '../components/inventario/DeliveryOrderPrinter';
-import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
 
 export default function PendientesEntrega() {
   const { user } = useAuth();
@@ -572,7 +572,7 @@ export default function PendientesEntrega() {
                           <Building2 size={12} className="text-blue-600" /> Sucursal: {record.sucursal}
                         </span>
                         <span className="flex items-center gap-1">
-                          <Calendar size={12} className="text-slate-400" /> {record.fecha_creacion ? new Date(record.fecha_creacion).toLocaleDateString('es-NI') : '-'}
+                          <Calendar size={12} className="text-slate-400" /> {record.fecha_creacion ? formatDateNI(record.fecha_creacion) : '-'}
                         </span>
                       </div>
                     </div>
@@ -695,7 +695,7 @@ export default function PendientesEntrega() {
                                   Entregado a: <strong>{desp.recibido_por}</strong> {desp.cedula_recibe ? `(Cédula: ${desp.cedula_recibe})` : ''} • Despachó: {desp.despachado_por}
                                 </p>
                                 <p className="text-[10px] text-slate-400">
-                                  {desp.fecha ? new Date(desp.fecha).toLocaleString('es-NI') : '-'}
+                                  {desp.fecha ? formatDateTimeNI(desp.fecha) : '-'}
                                 </p>
                               </div>
 

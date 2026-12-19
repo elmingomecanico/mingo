@@ -13,6 +13,7 @@ import { useReactToPrint } from 'react-to-print';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../../utils/consecutivosService';
 import { DEFAULT_CONSECUTIVOS, formatConsecutive } from '../catalogos/ConsecutivosManager';
 import { notifyMovementByEmail } from '../../utils/emailNotificationService';
+import { formatDateNI, formatTimeNI, formatDateTimeNI } from '../../utils/dateUtils';
 
 export default function TraspasosManager({ user, sucursalesProp = null, productsProp = null, inventoryProp = null }) {
   // Datos principales
@@ -634,8 +635,8 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
                       </td>
 
                       <td className="p-4 text-gray-700">
-                        <div className="font-bold">{date.toLocaleDateString()}</div>
-                        <div className="text-[11px] text-gray-400">{date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+                        <div className="font-bold">{formatDateNI(t.fecha || date)}</div>
+                        <div className="text-[11px] text-gray-400">{formatTimeNI(t.fecha || date)}</div>
                       </td>
 
                       <td className="p-4">
@@ -1072,7 +1073,7 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
                     </strong>
                   </div>
                   <p className="text-[11px] text-gray-500 mt-1">
-                    Fecha: {new Date(selectedTraspaso.fecha).toLocaleString()}
+                    Fecha: {formatDateTimeNI(selectedTraspaso.fecha)}
                   </p>
                 </div>
               </div>

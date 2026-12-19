@@ -2,6 +2,7 @@
 import { ref, get, push, set } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
+import { getLocalDateKey } from '../utils/dateUtils';
 
 const AuthContext = createContext();
 
@@ -33,7 +34,7 @@ export function AuthProvider({ children }) {
     localStorage.setItem('mingo_sucursal_activa', JSON.stringify({ userId: user.id, sucursalId }));
     try {
       const ahora = new Date();
-      const fecha = new Date(ahora.getTime() - ahora.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const fecha = getLocalDateKey(ahora);
       await set(push(ref(rtdb, 'bitacora_accesos_sucursal')), {
         id_usuario: user.id,
         usuario: user.usuario || '',

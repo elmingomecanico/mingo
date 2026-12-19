@@ -20,7 +20,7 @@ import { reverseAndDeletePurchase } from '../utils/integrityService';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 import {
-  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel
+  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel, formatDateNI
 } from '../utils/dateUtils';
 
 export default function Compras() {
@@ -68,7 +68,7 @@ export default function Compras() {
   const [cart, setCart] = useState([]);
   const [selectedProveedor, setSelectedProveedor] = useState(null);
   const [numeroFactura, setNumeroFactura] = useState('');
-  const [fechaFactura, setFechaFactura] = useState(new Date().toISOString().split('T')[0]);
+  const [fechaFactura, setFechaFactura] = useState(() => getLocalDateKey());
   const [metodoPago, setMetodoPago] = useState('Crédito'); // 'Crédito' | 'Contado'
   const [diasCredito, setDiasCredito] = useState(30);
   const [regimenIva, setRegimenIva] = useState('exento'); // 'exento' | 'mas_iva' | 'incluido'
@@ -1799,7 +1799,7 @@ export default function Compras() {
                       filteredCompras.map(comp => (
                         <tr key={comp.id} className="hover:bg-gray-50 transition-colors">
                           <td className="p-4 text-gray-600 text-xs font-mono">
-                            {comp.fecha ? new Date(comp.fecha).toLocaleDateString('es-NI') : '-'}
+                            {comp.fecha ? formatDateNI(comp.fecha) : '-'}
                           </td>
                           <td className="p-4 font-bold text-gray-800">
                             {comp.nombre_proveedor}

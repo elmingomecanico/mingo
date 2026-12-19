@@ -6,7 +6,7 @@ import {
   Building2, ShieldCheck, ArrowRightLeft, Sparkles, CheckCircle2 
 } from 'lucide-react';
 import {
-  getLocalDateKey, getOffsetDateKey, matchesDateFilter, getPeriodLabel, formatSucursalLabel
+  getLocalDateKey, getOffsetDateKey, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatDateNI, formatTimeNI
 } from '../../utils/dateUtils';
 
 export default function BitacoraAccesosSucursales() {
@@ -327,8 +327,8 @@ export default function BitacoraAccesosSucursales() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {accesosFiltrados.map((item) => {
-                  const horaStr = item.timestamp 
-                    ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                  const horaStr = item.timestamp
+                    ? formatTimeNI(item.timestamp, true, '--:--')
                     : '--:--';
                   const nombreSede = sucursalesMap[item.id_sucursal] || item.nombre_sucursal || item.id_sucursal;
                   const esCambio = item.tipo === 'cambio_sucursal';
@@ -336,7 +336,7 @@ export default function BitacoraAccesosSucursales() {
                   return (
                     <tr key={item.id} className="hover:bg-blue-50/40 transition-colors">
                       <td className="py-3 px-4 font-mono">
-                        <div className="font-bold text-gray-800">{item.fecha}</div>
+                        <div className="font-bold text-gray-800">{formatDateNI(item.fecha || item.timestamp)}</div>
                         <div className="text-[11px] text-gray-400 flex items-center gap-1">
                           <Clock size={11} /> {horaStr}
                         </div>

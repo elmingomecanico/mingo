@@ -8,7 +8,7 @@ import toast from 'react-hot-toast';
 import { rtdb } from '../firebase';
 import { useConfirm } from '../context/ConfirmContext';
 import { reverseAndDeleteSale, processProductReturn, logPosSupervisorAudit } from '../utils/integrityService';
-import { getLocalDateKey, getOffsetDateKey, formatSucursalShort, formatSucursalLabel } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, formatSucursalShort, formatSucursalLabel, formatDateTimeNI } from '../utils/dateUtils';
 import SupervisorAuthModal from './SupervisorAuthModal';
 
 export default function POSOperationsModal({
@@ -731,7 +731,6 @@ export default function POSOperationsModal({
                   ) : (
                     <div className="space-y-2">
                       {filteredVentas.map((v) => {
-                        const dt = v.fecha ? new Date(v.fecha) : null;
                         const itemsTxt = Array.isArray(v.items)
                           ? v.items.map((i) => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}`).join(', ')
                           : '';
@@ -758,7 +757,7 @@ export default function POSOperationsModal({
                                 )}
                               </div>
                               <div className="text-[11px] text-gray-500 flex items-center gap-2 flex-wrap">
-                                <span>{dt && !isNaN(dt.getTime()) ? dt.toLocaleString('es-NI', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-'}</span>
+                                <span>{v.fecha ? formatDateTimeNI(v.fecha) : '-'}</span>
                                 <span>•</span>
                                 <span>Cajero: <strong>{v.cajero || 'POS'}</strong></span>
                                 {itemsTxt && (

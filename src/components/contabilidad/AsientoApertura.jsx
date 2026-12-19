@@ -9,6 +9,7 @@ import {
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useReactToPrint } from 'react-to-print';
+import { getLocalDateKey } from '../../utils/dateUtils';
 
 export default function AsientoApertura({ 
   asientoApertura = null, 
@@ -24,7 +25,7 @@ export default function AsientoApertura({
 
   // Formulario del Asiento Inicial
   const [formData, setFormData] = useState({
-    fecha_corte: new Date().toISOString().split('T')[0],
+    fecha_corte: getLocalDateKey(),
     fondo_caja_principal: '',
     fondo_caja_norte: '',
     inventario_inicial_valorizado: '',
@@ -38,7 +39,7 @@ export default function AsientoApertura({
   useEffect(() => {
     if (asientoApertura) {
       setFormData({
-        fecha_corte: asientoApertura.fecha_corte || new Date().toISOString().split('T')[0],
+        fecha_corte: asientoApertura.fecha_corte || getLocalDateKey(),
         fondo_caja_principal: asientoApertura.fondo_caja_principal || 0,
         fondo_caja_norte: asientoApertura.fondo_caja_norte || 0,
         inventario_inicial_valorizado: asientoApertura.inventario_inicial_valorizado || 0,

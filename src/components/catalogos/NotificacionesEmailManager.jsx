@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { DEFAULT_EMAIL_CONFIG, notifyMovementByEmail } from '../../utils/emailNotificationService';
+import { formatDateTimeNI, formatDateNI } from '../../utils/dateUtils';
 
 const APPS_SCRIPT_SNIPPET = `function doPost(e) {
   var data = JSON.parse(e.postData.contents);
@@ -345,7 +346,7 @@ export default function NotificacionesEmailManager({ user }) {
                 {logs.map((item) => (
                   <tr key={item.id} className="hover:bg-gray-50">
                     <td className="py-2.5 px-3 font-mono text-gray-600">
-                      {item.timestamp ? new Date(item.timestamp).toLocaleString('es-NI') : item.fecha}
+                      {item.timestamp ? formatDateTimeNI(item.timestamp) : formatDateNI(item.fecha)}
                     </td>
                     <td className="py-2.5 px-3 font-bold text-gray-800 uppercase">{item.evento}</td>
                     <td className="py-2.5 px-3">

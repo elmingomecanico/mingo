@@ -5,6 +5,7 @@ import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
 import { useReactToPrint } from 'react-to-print';
 import CashTicketPrinter from './CashTicketPrinter';
+import { formatTimeNI } from '../utils/dateUtils';
 
 export default function CashMovementModal({
   isOpen,
@@ -397,7 +398,7 @@ export default function CashMovementModal({
                             Recibió: <strong className="text-gray-700">{m.recibido_por}</strong> (Aut: {m.autorizado_por})
                           </span>
                           <div className="flex items-center gap-2">
-                            <span>{new Date(m.fecha).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            <span>{formatTimeNI(m.fecha)}</span>
                             <button
                               type="button"
                               onClick={() => setPrintedMovement(m)}

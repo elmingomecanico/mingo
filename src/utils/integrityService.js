@@ -779,3 +779,420 @@ export const processProductReturn = async ({
 
   return devSummary;
 };
+
+const normPrefixForMigration = (raw) => {
+  const clean = (raw ?? '').toString().trim();
+  if (!clean) return '';
+  if (/[-_/#]$/.test(clean)) return clean;
+  return `${clean}-`;
+};
+
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Construye un plan de migración en memoria (SOLO LECTURA) para normalizar folios de facturas
+ * (`F-FAC-0103` → `F-0103`, `M-FAC-0012` → `M-0012`, etc.) según el `prefijo_factura`
+ * configurado en cada sucursal, manteniendo intactas TODAS las referencias cruzadas.
+ */
+export const buildInvoiceFolioMigrationPlan = async () => {
+  const [
+    sucSnap,
+    consVentasSnap,
+    ventasSnap,
+    cxcSnap,
+    deudasSnap,
+    kardexSnap,
+    otSnap,
+    entregasSnap,
+    movContSnap,
+    movBancSnap,
+    devSnap,
+    auditSnap
+  ] = await Promise.all([
+    get(ref(rtdb, 'configuracion/sucursales')),
+    get(ref(rtdb, 'configuracion/consecutivos/ventas')),
+    get(ref(rtdb, 'ventas')),
+    get(ref(rtdb, 'cxc')),
+    get(ref(rtdb, 'deudas_empleados')),
+    get(ref(rtdb, 'kardex')),
+    get(ref(rtdb, 'ordenes_trabajo')),
+    get(ref(rtdb, 'pendientes_entrega')),
+    get(ref(rtdb, 'movimientos_contables')),
+    get(ref(rtdb, 'movimientos_bancarios')),
+    get(ref(rtdb, 'devoluciones')),
+    get(ref(rtdb, 'auditoria_pos_autorizaciones'))
+  ]);
+
+  const sucursales = sucSnap.exists() ? sucSnap.val() : {};
+  const digitos = Math.max(1, Number(consVentasSnap.val()?.digitos_relleno) || 4);
+  const ventas = ventasSnap.exists() ? ventasSnap.val() : {};
+
+  // Folios existentes actualmente por ID de venta
+  const existingFolioToSaleIds = new Map();
+  for (const [saleId, v] of Object.entries(ventas)) {
+    if (!v?.numero_factura) continue;
+    const f = String(v.numero_factura).trim();
+    if (!existingFolioToSaleIds.has(f)) existingFolioToSaleIds.set(f, []);
+    existingFolioToSaleIds.get(f).push(saleId);
+  }
+
+  const candidateMappings = [];
+  const conflicts = [];
+  const targetFolioCount = new Map();
+
+  for (const [saleId, v] of Object.entries(ventas)) {
+    if (!v || !v.numero_factura) continue;
+    const oldFolio = String(v.numero_factura).trim();
+    const branchId = v.sucursal || 'SUC-01';
+    const branchObj = sucursales[branchId];
+    const branchPrefix = normPrefixForMigration(
+      branchObj?.prefijo_factura || branchObj?.codigo_visible || branchId
+    );
+    const digitsMatch = oldFolio.match(/(\d+)$/);
+    if (!branchPrefix || !digitsMatch) continue;
+
+    const numericPart = digitsMatch[1].padStart(digitos, '0');
+    const newFolio = `${branchPrefix}${numericPart}`;
+    if (newFolio === oldFolio) continue;
+
+    targetFolioCount.set(newFolio, (targetFolioCount.get(newFolio) || 0) + 1);
+    candidateMappings.push({
+      saleId,
+      sucursal: branchId,
+      oldFolio,
+      newFolio,
+      cliente: v.nombre_empleado_deudor || v.nombre_cliente || 'Mostrador',
+      fecha: v.fecha || ''
+    });
+  }
+
+  const mappings = [];
+  const oldToNewMap = new Map();
+  const saleIdToNewFolio = new Map();
+
+  for (const m of candidateMappings) {
+    const existingWithTarget = existingFolioToSaleIds.get(m.newFolio) || [];
+    const collidesWithExisting = existingWithTarget.some((id) => id !== m.saleId);
+    const collidesWithBatch = (targetFolioCount.get(m.newFolio) || 0) > 1;
+
+    if (collidesWithExisting || collidesWithBatch) {
+      conflicts.push({
+        ...m,
+        razon: collidesWithExisting
+          ? `El folio destino "${m.newFolio}" ya existe en otra factura.`
+          : `Dos o más facturas resultarían con el mismo folio "${m.newFolio}".`
+      });
+      continue;
+    }
+
+    mappings.push(m);
+    oldToNewMap.set(m.oldFolio, m.newFolio);
+    saleIdToNewFolio.set(m.saleId, m.newFolio);
+  }
+
+  const sortedOldFolios = Array.from(oldToNewMap.keys()).sort((a, b) => b.length - a.length);
+
+  const replaceFoliosInText = (text) => {
+    if (typeof text !== 'string' || !text || sortedOldFolios.length === 0) return text;
+    let updated = text;
+    for (const oldF of sortedOldFolios) {
+      const newF = oldToNewMap.get(oldF);
+      const re = new RegExp(`(?<![A-Za-z0-9])${escapeRegex(oldF)}(?![A-Za-z0-9])`, 'g');
+      updated = updated.replace(re, newF);
+    }
+    return updated;
+  };
+
+  const replacePrefixedFolio = (val) => {
+    if (typeof val !== 'string' || !val) return val;
+    if (oldToNewMap.has(val)) return oldToNewMap.get(val);
+    if (val.startsWith('DEV-') && oldToNewMap.has(val.slice(4))) {
+      return `DEV-${oldToNewMap.get(val.slice(4))}`;
+    }
+    if (val.startsWith('ENT-') && oldToNewMap.has(val.slice(4))) {
+      return `ENT-${oldToNewMap.get(val.slice(4))}`;
+    }
+    return val;
+  };
+
+  const multiUpdates = {};
+  const countsByCollection = {
+    ventas: 0,
+    cxc: 0,
+    deudas_empleados: 0,
+    kardex: 0,
+    ordenes_trabajo: 0,
+    pendientes_entrega: 0,
+    movimientos_contables: 0,
+    movimientos_bancarios: 0,
+    devoluciones: 0,
+    auditoria_pos_autorizaciones: 0
+  };
+
+  // 1. ventas
+  for (const m of mappings) {
+    const v = ventas[m.saleId];
+    multiUpdates[`ventas/${m.saleId}/numero_factura`] = m.newFolio;
+    multiUpdates[`ventas/${m.saleId}/folio_anterior`] = v.folio_anterior || m.oldFolio;
+    if (v.codigo_entrega) {
+      const nextEnt = replacePrefixedFolio(v.codigo_entrega);
+      if (nextEnt !== v.codigo_entrega) {
+        multiUpdates[`ventas/${m.saleId}/codigo_entrega`] = nextEnt;
+      }
+    }
+    countsByCollection.ventas += 1;
+  }
+
+  // 2. cxc
+  if (cxcSnap.exists()) {
+    for (const [id, row] of Object.entries(cxcSnap.val())) {
+      if (!row || typeof row !== 'object') continue;
+      let changed = false;
+      const targetNew = saleIdToNewFolio.get(row.id_factura) || oldToNewMap.get(row.numero_factura);
+      if (targetNew && row.numero_factura !== targetNew) {
+        multiUpdates[`cxc/${id}/numero_factura`] = targetNew;
+        changed = true;
+      }
+      if (row.concepto) {
+        const nextConcepto = replaceFoliosInText(row.concepto);
+        if (nextConcepto !== row.concepto) {
+          multiUpdates[`cxc/${id}/concepto`] = nextConcepto;
+          changed = true;
+        }
+      }
+      if (changed) countsByCollection.cxc += 1;
+    }
+  }
+
+  // 3. deudas_empleados
+  if (deudasSnap.exists()) {
+    for (const [id, row] of Object.entries(deudasSnap.val())) {
+      if (!row || typeof row !== 'object') continue;
+      let changed = false;
+      const targetNew = saleIdToNewFolio.get(row.id_factura) || oldToNewMap.get(row.numero_factura);
+      if (targetNew && row.numero_factura !== targetNew) {
+        multiUpdates[`deudas_empleados/${id}/numero_factura`] = targetNew;
+        changed = true;
+      }
+      for (const field of ['motivo', 'desembolso_etiqueta']) {
+        if (row[field]) {
+          const next = replaceFoliosInText(row[field]);
+          if (next !== row[field]) {
+            multiUpdates[`deudas_empleados/${id}/${field}`] = next;
+            changed = true;
+          }
+        }
+      }
+      if (changed) countsByCollection.deudas_empleados += 1;
+    }
+  }
+
+  // 4. kardex (soporta estructura plana y anidada)
+  const walkKardex = (node, path) => {
+    if (!node || typeof node !== 'object') return;
+    const isLeaf = 'fecha' in node || 'tipo_movimiento' in node || 'id_referencia' in node;
+    if (isLeaf) {
+      let changed = false;
+      if (node.id_referencia) {
+        const nextRef = replacePrefixedFolio(node.id_referencia);
+        if (nextRef !== node.id_referencia) {
+          multiUpdates[`${path}/id_referencia`] = nextRef;
+          changed = true;
+        }
+      }
+      if (node.motivo) {
+        const nextMot = replaceFoliosInText(node.motivo);
+        if (nextMot !== node.motivo) {
+          multiUpdates[`${path}/motivo`] = nextMot;
+          changed = true;
+        }
+      }
+      if (changed) countsByCollection.kardex += 1;
+      return;
+    }
+    for (const [k, child] of Object.entries(node)) {
+      if (child && typeof child === 'object') {
+        walkKardex(child, `${path}/${k}`);
+      }
+    }
+  };
+  if (kardexSnap.exists()) walkKardex(kardexSnap.val(), 'kardex');
+
+  // 5. ordenes_trabajo
+  if (otSnap.exists()) {
+    for (const [id, row] of Object.entries(otSnap.val())) {
+      if (!row || typeof row !== 'object') continue;
+      const targetNew = saleIdToNewFolio.get(row.id_factura) || oldToNewMap.get(row.numero_factura);
+      if (targetNew && row.numero_factura !== targetNew) {
+        multiUpdates[`ordenes_trabajo/${id}/numero_factura`] = targetNew;
+        countsByCollection.ordenes_trabajo += 1;
+      }
+    }
+  }
+
+  // 6. pendientes_entrega
+  if (entregasSnap.exists()) {
+    for (const [id, row] of Object.entries(entregasSnap.val())) {
+      if (!row || typeof row !== 'object') continue;
+      let changed = false;
+      const targetNew = saleIdToNewFolio.get(row.id_venta) || oldToNewMap.get(row.numero_factura) || oldToNewMap.get(row.id_venta_origen);
+      if (targetNew && row.numero_factura !== targetNew) {
+        multiUpdates[`pendientes_entrega/${id}/numero_factura`] = targetNew;
+        changed = true;
+      }
+      if (targetNew && row.id_venta_origen !== targetNew) {
+        multiUpdates[`pendientes_entrega/${id}/id_venta_origen`] = targetNew;
+        changed = true;
+      }
+      if (row.codigo_visible) {
+        const nextCod = replacePrefixedFolio(row.codigo_visible);
+        if (nextCod !== row.codigo_visible) {
+          multiUpdates[`pendientes_entrega/${id}/codigo_visible`] = nextCod;
+          changed = true;
+        }
+      }
+      if (Array.isArray(row.historial_despachos)) {
+        const nextHist = row.historial_despachos.map((d) => {
+          if (!d || typeof d !== 'object') return d;
+          const nd = { ...d };
+          if (nd.id_despacho) nd.id_despacho = replaceFoliosInText(nd.id_despacho);
+          if (nd.observaciones) nd.observaciones = replaceFoliosInText(nd.observaciones);
+          return nd;
+        });
+        if (JSON.stringify(nextHist) !== JSON.stringify(row.historial_despachos)) {
+          multiUpdates[`pendientes_entrega/${id}/historial_despachos`] = nextHist;
+          changed = true;
+        }
+      }
+      if (changed) countsByCollection.pendientes_entrega += 1;
+    }
+  }
+
+  // 7. movimientos_contables
+  if (movContSnap.exists()) {
+    for (const [id, row] of Object.entries(movContSnap.val())) {
+      if (!row || typeof row !== 'object') continue;
+      let changed = false;
+      if (row.numero_comprobante) {
+        const nextComp = replacePrefixedFolio(row.numero_comprobante);
+        if (nextComp !== row.numero_comprobante) {
+          multiUpdates[`movimientos_contables/${id}/numero_comprobante`] = nextComp;
+          changed = true;
+        }
+      }
+      for (const field of ['concepto', 'descripcion']) {
+        if (row[field]) {
+          const next = replaceFoliosInText(row[field]);
+          if (next !== row[field]) {
+            multiUpdates[`movimientos_contables/${id}/${field}`] = next;
+            changed = true;
+          }
+        }
+      }
+      if (changed) countsByCollection.movimientos_contables += 1;
+    }
+  }
+
+  // 8. movimientos_bancarios
+  if (movBancSnap.exists()) {
+    for (const [id, row] of Object.entries(movBancSnap.val())) {
+      if (!row || typeof row !== 'object') continue;
+      let changed = false;
+      for (const field of ['referencia_bancaria', 'comprobante_relacionado']) {
+        if (row[field]) {
+          const next = replacePrefixedFolio(row[field]);
+          if (next !== row[field]) {
+            multiUpdates[`movimientos_bancarios/${id}/${field}`] = next;
+            changed = true;
+          }
+        }
+      }
+      for (const field of ['concepto', 'notas']) {
+        if (row[field]) {
+          const next = replaceFoliosInText(row[field]);
+          if (next !== row[field]) {
+            multiUpdates[`movimientos_bancarios/${id}/${field}`] = next;
+            changed = true;
+          }
+        }
+      }
+      if (changed) countsByCollection.movimientos_bancarios += 1;
+    }
+  }
+
+  // 9. devoluciones
+  if (devSnap.exists()) {
+    for (const [id, row] of Object.entries(devSnap.val())) {
+      if (!row || typeof row !== 'object') continue;
+      const targetNew = saleIdToNewFolio.get(row.id_venta) || oldToNewMap.get(row.numero_factura);
+      if (targetNew && row.numero_factura !== targetNew) {
+        multiUpdates[`devoluciones/${id}/numero_factura`] = targetNew;
+        countsByCollection.devoluciones += 1;
+      }
+    }
+  }
+
+  // 10. auditoria_pos_autorizaciones
+  if (auditSnap.exists()) {
+    for (const [id, row] of Object.entries(auditSnap.val())) {
+      if (!row || typeof row !== 'object') continue;
+      let changed = false;
+      if (row.referencia) {
+        const nextRef = replacePrefixedFolio(row.referencia);
+        if (nextRef !== row.referencia) {
+          multiUpdates[`auditoria_pos_autorizaciones/${id}/referencia`] = nextRef;
+          changed = true;
+        }
+      }
+      if (row.detalle) {
+        const nextDet = replaceFoliosInText(row.detalle);
+        if (nextDet !== row.detalle) {
+          multiUpdates[`auditoria_pos_autorizaciones/${id}/detalle`] = nextDet;
+          changed = true;
+        }
+      }
+      if (changed) countsByCollection.auditoria_pos_autorizaciones += 1;
+    }
+  }
+
+  const totalUpdates = Object.values(countsByCollection).reduce((sum, n) => sum + n, 0);
+
+  return {
+    mappings: mappings.sort((a, b) => a.oldFolio.localeCompare(b.oldFolio)),
+    conflicts,
+    countsByCollection,
+    multiUpdates,
+    totalUpdates
+  };
+};
+
+/**
+ * Ejecuta el plan de migración de folios de forma ATÓMICA (un solo `update` raíz)
+ * y guarda un acta en `auditoria_migraciones_folios`.
+ */
+export const executeInvoiceFolioMigration = async (plan, usuarioNombre = 'SuperAdmin') => {
+  if (!plan || !plan.mappings || plan.mappings.length === 0) {
+    return { applied: 0 };
+  }
+  const auditKey = push(ref(rtdb, 'auditoria_migraciones_folios')).key;
+  const finalUpdates = {
+    ...plan.multiUpdates,
+    [`auditoria_migraciones_folios/${auditKey}`]: {
+      id: auditKey,
+      fecha: new Date().toISOString(),
+      usuario: usuarioNombre,
+      total_facturas: plan.mappings.length,
+      total_registros_actualizados: plan.totalUpdates,
+      resumen_colecciones: plan.countsByCollection,
+      conflictos_omitidos: plan.conflicts.length,
+      equivalencias: plan.mappings.map((m) => ({
+        saleId: m.saleId,
+        sucursal: m.sucursal,
+        anterior: m.oldFolio,
+        nuevo: m.newFolio
+      }))
+    }
+  };
+  await update(ref(rtdb), finalUpdates);
+  return { applied: plan.mappings.length, totalUpdates: plan.totalUpdates };
+};

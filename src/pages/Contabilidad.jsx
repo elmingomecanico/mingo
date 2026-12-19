@@ -15,7 +15,7 @@ import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BancosManager from '../components/contabilidad/BancosManager';
 import AsientoApertura from '../components/contabilidad/AsientoApertura';
 import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov } from '../utils/integrityService';
-import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, toNicaraguaDateTimeInput } from '../utils/dateUtils';
 
 const CATEGORIAS_GASTOS_DEFAULT = [
   'Servicios Básicos (Luz, Agua, Internet)',
@@ -589,12 +589,7 @@ export default function Contabilidad() {
 
   const flujoNeto = totalIngresos - totalEgresos;
 
-  const toLocalDateTimeInput = (iso) => {
-    const d = iso ? new Date(iso) : new Date();
-    if (Number.isNaN(d.getTime())) return '';
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
+  const toLocalDateTimeInput = (iso) => toNicaraguaDateTimeInput(iso || new Date());
 
   const handleOpenEditMov = (tx) => {
     const m = tx.rawMov || {};
@@ -1607,9 +1602,8 @@ export default function Contabilidad() {
                     filteredTransactions.map((t) => {
                       const isIngreso = t.tipo === 'Ingreso';
                       const isCredito = t.tipo === 'Crédito';
-                      const fechaObj = new Date(t.fecha);
-                      const fechaDia = isNaN(fechaObj.getTime()) ? t.fecha : fechaObj.toLocaleDateString('es-NI');
-                      const fechaHora = isNaN(fechaObj.getTime()) ? '' : fechaObj.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' });
+                      const fechaDia = formatDateNI(t.fecha, t.fecha || '-');
+                      const fechaHora = formatTimeNI(t.fecha);
 
                       return (
                         <tr key={t.id} className="group hover:bg-gray-50 transition-colors">
@@ -1853,11 +1847,11 @@ export default function Contabilidad() {
                           </td>
                           <td className="px-2.5 py-2.5 text-xs whitespace-nowrap">
                             <div className="text-gray-600 font-medium">
-                              {item.fecha_emision ? new Date(item.fecha_emision).toLocaleDateString('es-NI') : '-'}
+                              {item.fecha_emision ? formatDateNI(item.fecha_emision) : '-'}
                             </div>
                             <div className={isVencida ? 'text-rose-600 font-bold flex items-center gap-1 mt-0.5 text-[11px]' : 'text-gray-400 text-[11px] mt-0.5'}>
                               {isVencida && <AlertCircle size={11} />}
-                              {fechaVenc ? `Vence: ${fechaVenc.toLocaleDateString('es-NI')}` : 'Sin vencimiento'}
+                              {fechaVenc ? `Vence: ${formatDateNI(item.fecha_vencimiento)}` : 'Sin vencimiento'}
                             </div>
                           </td>
                           <td className="px-2.5 py-2.5 text-right font-medium text-gray-600 whitespace-nowrap">

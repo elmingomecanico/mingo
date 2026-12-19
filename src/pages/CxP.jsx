@@ -9,7 +9,7 @@ import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import {
-  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel
+  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatDateNI
 } from '../utils/dateUtils';
 
 const toLocalNoonIso = (dateStr) => {
@@ -532,9 +532,9 @@ export default function CxP() {
                         </span>
                       </td>
                       <td className="p-4">
-                        <div className="text-gray-700 text-xs">Emi: {cxp.fecha_emision ? new Date(cxp.fecha_emision).toLocaleDateString() : '-'}</div>
+                        <div className="text-gray-700 text-xs">Emi: {cxp.fecha_emision ? formatDateNI(cxp.fecha_emision) : '-'}</div>
                         <div className={`text-xs mt-0.5 font-bold ${isVencida ? 'text-red-500' : 'text-gray-500'}`}>
-                          {cxp.fecha_vencimiento ? `Ven: ${new Date(cxp.fecha_vencimiento).toLocaleDateString()}` : 'Sin vencimiento'}
+                          {cxp.fecha_vencimiento ? `Ven: ${formatDateNI(cxp.fecha_vencimiento)}` : 'Sin vencimiento'}
                         </div>
                       </td>
                       <td className="p-4 text-right text-gray-600 font-medium">C$ {Number(cxp.monto_total || 0).toFixed(2)}</td>

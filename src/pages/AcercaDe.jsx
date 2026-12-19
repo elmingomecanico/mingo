@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { APP_INFO } from '../config/appConfig';
 import logoIcon from '../assets/logo-icon.jpg';
 import rayoAisLogo from '../assets/rayo-ais-logo.jpg';
+import { formatDateTimeNI } from '../utils/dateUtils';
 
 export default function AcercaDe() {
   const { user, sucursalActiva } = useAuth();
@@ -22,7 +23,7 @@ export default function AcercaDe() {
       `Usuario: ${user?.nombre_completo || user?.usuario || 'N/A'} (${user?.rol || 'N/A'})`,
       `Sucursal Activa: ${sucursalActiva || user?.id_sucursal || 'N/A'}`,
       `URL: ${window.location.origin}`,
-      `Fecha/Hora Local: ${new Date().toLocaleString('es-NI')}`,
+      `Fecha/Hora Nicaragua (GMT-6): ${formatDateTimeNI(new Date())}`,
       `Navegador: ${navigator.userAgent}`
     ].join('\n');
 

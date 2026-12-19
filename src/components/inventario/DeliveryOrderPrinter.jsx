@@ -1,6 +1,7 @@
 import React from 'react';
 import { Printer, X, CheckCircle2, MapPin, Phone } from 'lucide-react';
 import logoIcon from '../../assets/logo-icon.jpg';
+import { formatDateTimeNI } from '../../utils/dateUtils';
 
 export default function DeliveryOrderPrinter({ isOpen, onClose, record, despacho }) {
   if (!isOpen || !record || !despacho) return null;
@@ -9,10 +10,7 @@ export default function DeliveryOrderPrinter({ isOpen, onClose, record, despacho
     window.print();
   };
 
-  const fechaFormateada = new Date(despacho.fecha || Date.now()).toLocaleString('es-NI', {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  });
+  const fechaFormateada = formatDateTimeNI(despacho.fecha || new Date());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static">
@@ -182,7 +180,7 @@ export default function DeliveryOrderPrinter({ isOpen, onClose, record, despacho
         {/* PIE DE PÁGINA IMPRESIÓN */}
         <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-[9px] text-slate-400 font-mono">
           <span>Taller El Mingo ERP • Control de Mercancía en Custodia y Entrega</span>
-          <span>Impreso el {new Date().toLocaleString('es-NI')}</span>
+          <span>Impreso el {formatDateTimeNI(new Date())}</span>
         </div>
       </div>
     </div>

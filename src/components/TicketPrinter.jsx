@@ -2,6 +2,7 @@ import React, { forwardRef, useState, useEffect } from 'react';
 import { ref as dbRef, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { DEFAULT_PRINT_CONFIG } from './catalogos/PrintFormatEditor';
+import { formatDateTimeNI } from '../utils/dateUtils';
 
 // Formateador de moneda configurable (maneja espacio tras C$ y decimales)
 export const formatMoney = (amount, cfg, isPU = false) => {
@@ -132,7 +133,7 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
         </div>
         <div className="flex justify-between">
           <span>FECHA:</span>
-          <span>{sale.fecha ? new Date(sale.fecha).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' }) : new Date().toLocaleString()}</span>
+          <span>{sale.fecha ? formatDateTimeNI(sale.fecha) : formatDateTimeNI(new Date())}</span>
         </div>
         <div className="flex justify-between">
           <span>CLIENTE:</span>

@@ -25,6 +25,7 @@ import { consumeNextConsecutiveAtomic } from '../utils/consecutivosService';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 import { findMatchingEmployeeForClient, resolveEmployeeForClientSelection } from '../utils/clientEmployeeMatch';
+import { formatTimeNI } from '../utils/dateUtils';
 
 // Catálogo maestro de sucursales con nombres amigables (sincronizado reactivamente con RTDB)
 export let SUCURSALES = DEFAULT_SUCURSALES;
@@ -2196,7 +2197,7 @@ export default function POS() {
                     </span>
                   </div>
                   <p className="text-[11px] text-emerald-100 mt-0.5">
-                    Terminal: <strong>{activeTurno.nombre_caja || userAssignedCaja?.nombre || 'Caja Principal'}</strong> | Cajero: <strong className="text-white">{activeTurno.cajero_nombre}</strong> | Apertura: {new Date(activeTurno.fecha_apertura).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    Terminal: <strong>{activeTurno.nombre_caja || userAssignedCaja?.nombre || 'Caja Principal'}</strong> | Cajero: <strong className="text-white">{activeTurno.cajero_nombre}</strong> | Apertura: {formatTimeNI(activeTurno.fecha_apertura)}
                   </p>
                 </div>
               </div>

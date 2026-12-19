@@ -1,4 +1,5 @@
 import React, { forwardRef } from 'react';
+import { formatDateTimeNI } from '../utils/dateUtils';
 
 const CashTicketPrinter = forwardRef(({ data, type = 'cierre', isPreview = false }, ref) => {
   if (!data) return null;
@@ -22,7 +23,7 @@ const CashTicketPrinter = forwardRef(({ data, type = 'cierre', isPreview = false
         <div className="py-2 border-b border-black border-dashed text-[11px] space-y-1">
           <div className="flex justify-between">
             <span>FECHA / HORA:</span>
-            <span>{mov.fecha ? new Date(mov.fecha).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' }) : new Date().toLocaleString()}</span>
+            <span>{mov.fecha ? formatDateTimeNI(mov.fecha) : formatDateTimeNI(new Date())}</span>
           </div>
           <div className="flex justify-between">
             <span>TIPO:</span>
@@ -104,11 +105,11 @@ const CashTicketPrinter = forwardRef(({ data, type = 'cierre', isPreview = false
         </div>
         <div className="flex justify-between">
           <span>APERTURA:</span>
-          <span>{turno.fecha_apertura ? new Date(turno.fecha_apertura).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' }) : 'N/A'}</span>
+          <span>{turno.fecha_apertura ? formatDateTimeNI(turno.fecha_apertura) : 'N/A'}</span>
         </div>
         <div className="flex justify-between">
           <span>CIERRE:</span>
-          <span>{turno.fecha_cierre ? new Date(turno.fecha_cierre).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' }) : new Date().toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' })}</span>
+          <span>{turno.fecha_cierre ? formatDateTimeNI(turno.fecha_cierre) : formatDateTimeNI(new Date())}</span>
         </div>
       </div>
 

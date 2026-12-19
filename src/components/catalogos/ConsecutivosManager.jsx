@@ -8,6 +8,7 @@ import {
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { APP_FEATURE_FLAGS } from '../../config/appConfig';
+import { buildInvoiceFolioMigrationPlan, executeInvoiceFolioMigration } from '../../utils/integrityService';
 
 export const DEFAULT_CONSECUTIVOS = {
   ventas: {
@@ -71,9 +72,56 @@ export const formatConsecutive = (config, currentNum = null) => {
 };
 
 export default function ConsecutivosManager({ user }) {
+  const { confirm } = useConfirm();
   const [config, setConfig] = useState(DEFAULT_CONSECUTIVOS);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [analyzingFolios, setAnalyzingFolios] = useState(false);
+  const [applyingFolios, setApplyingFolios] = useState(false);
+  const [migrationPlan, setMigrationPlan] = useState(null);
+  const isSuperAdmin = user?.rol === 'SuperAdmin';
+
+  const handleAnalyzeFolios = async () => {
+    setAnalyzingFolios(true);
+    try {
+      const plan = await buildInvoiceFolioMigrationPlan();
+      setMigrationPlan(plan);
+      if (plan.mappings.length === 0 && plan.conflicts.length === 0) {
+        toast.success('Todas las facturas ya tienen el formato limpio (F-XXXX / M-XXXX).');
+      } else {
+        toast(`Análisis listo: ${plan.mappings.length} factura(s) para renombrar.`);
+      }
+    } catch (err) {
+      toast.error('Error al analizar folios: ' + err.message);
+    } finally {
+      setAnalyzingFolios(false);
+    }
+  };
+
+  const handleApplyFolios = async () => {
+    if (!migrationPlan || migrationPlan.mappings.length === 0 || !isSuperAdmin) return;
+    const ok = await confirm({
+      title: `¿Renombrar ${migrationPlan.mappings.length} factura(s) de forma atómica?`,
+      message: `Se actualizarán ${migrationPlan.mappings.length} factura(s) y ${migrationPlan.totalUpdates} registro(s) relacionados (CxC, Deudas de Empleados, Kardex, OT, Entregas, Contabilidad, Bancos y Devoluciones) en una sola operación atómica.\n\nLos folios anteriores quedarán respaldados en "folio_anterior" y se guardará un acta de auditoría.`,
+      confirmText: 'Sí, Renombrar Todo',
+      cancelText: 'Cancelar',
+      isDanger: false,
+      type: 'warning'
+    });
+    if (!ok) return;
+    setApplyingFolios(true);
+    const toastId = toast.loading('Aplicando renombrado atómico de folios...');
+    try {
+      const res = await executeInvoiceFolioMigration(migrationPlan, user?.nombre_completo || 'SuperAdmin');
+      toast.success(`Migración completada: ${res.applied} factura(s) y ${res.totalUpdates} registro(s) actualizados`, { id: toastId });
+      const fresh = await buildInvoiceFolioMigrationPlan();
+      setMigrationPlan(fresh);
+    } catch (err) {
+      toast.error('Error al aplicar migración: ' + err.message, { id: toastId });
+    } finally {
+      setApplyingFolios(false);
+    }
+  };
 
   useEffect(() => {
     const consRef = ref(rtdb, 'configuracion/consecutivos');
@@ -690,6 +738,100 @@ export default function ConsecutivosManager({ user }) {
         </div>
 
       </div>
+
+      {/* HERRAMIENTA SUPERADMIN: NORMALIZAR FOLIOS HISTÓRICOS DE FACTURAS (F-FAC-XXXX → F-XXXX / M-XXXX) */}
+      {isSuperAdmin && (
+        <div className="bg-white p-5 rounded-2xl border-2 border-amber-200 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-amber-100 pb-3">
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-gray-900 flex items-center gap-2">
+                <Sparkles className="text-amber-600" size={18} />
+                Normalizar Folios Históricos de Facturas (F-XXXX / M-XXXX)
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Renombra facturas antiguas como <code className="font-mono bg-gray-100 px-1 rounded">F-FAC-0103</code> al prefijo exacto de cada sucursal (<code className="font-mono bg-gray-100 px-1 rounded">F-0103</code>, <code className="font-mono bg-gray-100 px-1 rounded">M-XXXX</code>) actualizando todas sus referencias en una sola operación atómica.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleAnalyzeFolios}
+                disabled={analyzingFolios || applyingFolios}
+                className="px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-black transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {analyzingFolios ? 'Analizando...' : 'Analizar y Ver Vista Previa'}
+              </button>
+              {migrationPlan && migrationPlan.mappings.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleApplyFolios}
+                  disabled={applyingFolios || analyzingFolios}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {applyingFolios ? 'Aplicando...' : `Aplicar (${migrationPlan.mappings.length} facturas)`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {migrationPlan && (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {Object.entries(migrationPlan.countsByCollection)
+                  .filter(([, count]) => count > 0)
+                  .map(([col, count]) => (
+                    <div key={col} className="bg-gray-50 border border-gray-200 rounded-xl p-2 text-center">
+                      <span className="block font-black text-base text-blue-700">{count}</span>
+                      <span className="text-[10px] font-bold text-gray-500 uppercase">{col.replace(/_/g, ' ')}</span>
+                    </div>
+                  ))}
+              </div>
+
+              {migrationPlan.conflicts.length > 0 && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 space-y-1">
+                  <div className="font-black flex items-center gap-1.5">
+                    <AlertCircle size={15} /> {migrationPlan.conflicts.length} conflicto(s) detectado(s) (omitidos por seguridad):
+                  </div>
+                  {migrationPlan.conflicts.slice(0, 10).map((c) => (
+                    <div key={c.saleId} className="font-mono text-[11px]">
+                      {c.oldFolio} → {c.newFolio}: {c.razon}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {migrationPlan.mappings.length === 0 ? (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 font-bold flex items-center gap-2">
+                  <CheckCircle2 size={16} /> No hay facturas pendientes por normalizar. Todos los folios ya están limpios.
+                </div>
+              ) : (
+                <div className="max-h-64 overflow-y-auto border border-gray-200 rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-gray-50 text-gray-500 font-bold uppercase text-[10px] sticky top-0">
+                      <tr>
+                        <th className="px-3 py-2">Sucursal</th>
+                        <th className="px-3 py-2">Folio Actual</th>
+                        <th className="px-3 py-2">Nuevo Folio</th>
+                        <th className="px-3 py-2">Cliente</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {migrationPlan.mappings.map((m) => (
+                        <tr key={m.saleId} className="hover:bg-amber-50/40">
+                          <td className="px-3 py-1.5 font-mono font-bold text-gray-600">{m.sucursal}</td>
+                          <td className="px-3 py-1.5 font-mono text-rose-600 line-through">{m.oldFolio}</td>
+                          <td className="px-3 py-1.5 font-mono font-black text-emerald-700">{m.newFolio}</td>
+                          <td className="px-3 py-1.5 text-gray-700 truncate max-w-xs">{m.cliente}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
     </div>
   );

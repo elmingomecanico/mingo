@@ -3,6 +3,7 @@ import { DollarSign, Save, RefreshCw, Calendar, ShieldCheck, Info } from 'lucide
 import { ref, onValue, update } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import toast from 'react-hot-toast';
+import { formatDateTimeNI } from '../../utils/dateUtils';
 
 export default function ExchangeRateManager({ user }) {
   const [tasa, setTasa] = useState('36.6240');
@@ -105,7 +106,7 @@ export default function ExchangeRateManager({ user }) {
           <div className="bg-white p-3 rounded-xl border border-gray-100 text-xs text-gray-600 space-y-1">
             <div className="flex items-center gap-1.5 font-medium">
               <Calendar size={13} className="text-blue-500" />
-              <span>Última modificación: <strong>{new Date(fechaActualizacion).toLocaleString('es-NI')}</strong></span>
+              <span>Última modificación: <strong>{formatDateTimeNI(fechaActualizacion)}</strong></span>
             </div>
             {actualizadoPor && (
               <div className="flex items-center gap-1.5 text-gray-500">

@@ -1,5 +1,6 @@
 import { ref, get, push, set } from 'firebase/database';
 import { rtdb } from '../firebase';
+import { getLocalDateKey } from './dateUtils';
 
 export const DEFAULT_EMAIL_CONFIG = {
   habilitado: true,
@@ -202,7 +203,7 @@ export async function notifyMovementByEmail(payload = {}) {
     // Registrar en bitácora de Firebase para verificación gerencial
     try {
       await set(push(ref(rtdb, 'notificaciones_correo')), {
-        fecha: new Date(ahora.getTime() - ahora.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+        fecha: getLocalDateKey(ahora),
         timestamp: fechaIso,
         evento,
         titulo,

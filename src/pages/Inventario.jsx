@@ -28,6 +28,7 @@ import {
 } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
 import { deleteProductCleanly } from '../utils/integrityService';
+import { formatDateTimeNI } from '../utils/dateUtils';
 import { useConfirm } from '../context/ConfirmContext';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
@@ -1247,7 +1248,7 @@ export default function Inventario() {
                   <tbody className="divide-y divide-gray-100">
                     {ajustes.map(aj => (
                       <tr key={aj.id} className="hover:bg-gray-50">
-                        <td className="p-4 text-gray-600">{aj.fecha ? new Date(aj.fecha).toLocaleString() : '-'}</td>
+                        <td className="p-4 text-gray-600">{aj.fecha ? formatDateTimeNI(aj.fecha) : '-'}</td>
                         <td className="p-4 font-bold text-gray-800">
                           {aj.nombre_producto} <span className="text-xs text-gray-400 font-mono ml-2">({aj.id_producto})</span>
                         </td>

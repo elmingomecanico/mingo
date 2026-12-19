@@ -10,7 +10,7 @@ import ReporteEmpleadosDeudas from '../components/reportes/ReporteEmpleadosDeuda
 import { useAuth } from '../context/AuthContext';
 import { reverseAndDeleteSale } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
-import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, formatDateTimeNI } from '../utils/dateUtils';
 
 export default function Reportes() {
   const { user } = useAuth();
@@ -449,7 +449,6 @@ export default function Reportes() {
                   </tr>
                 ) : (
                   filteredVentas.map(venta => {
-                    const date = new Date(venta.fecha);
                     const b = getSaleBreakdown(venta);
                     const itemsSummary = venta.items 
                       ? venta.items.map(i => `${i.cantidad}x ${i.name || 'Prod'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
@@ -462,7 +461,7 @@ export default function Reportes() {
                             {venta.numero_factura || venta.id.substring(venta.id.length - 6).toUpperCase()}
                           </div>
                           <div className="text-[11px] text-gray-500 mt-0.5">
-                            {date.toLocaleDateString('es-NI')} {date.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' })}
+                            {formatDateNI(venta.fecha)} {formatTimeNI(venta.fecha)}
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-xs whitespace-nowrap">
@@ -644,11 +643,11 @@ export default function Reportes() {
                         </td>
                         <td className="p-4 text-xs text-gray-600">
                           <div>
-                            <strong>Ap:</strong> {turno.fecha_apertura ? new Date(turno.fecha_apertura).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' }) : 'N/A'}
+                            <strong>Ap:</strong> {turno.fecha_apertura ? formatDateTimeNI(turno.fecha_apertura) : 'N/A'}
                           </div>
                           {turno.fecha_cierre && (
                             <div className="text-gray-400">
-                              <strong>Ci:</strong> {new Date(turno.fecha_cierre).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' })}
+                              <strong>Ci:</strong> {formatDateTimeNI(turno.fecha_cierre)}
                             </div>
                           )}
                         </td>

@@ -7,7 +7,7 @@ import { useReactToPrint } from 'react-to-print';
 import MoneyCounterModal from './MoneyCounterModal';
 import CashTicketPrinter from './CashTicketPrinter';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
-import { getSaleBreakdown } from '../utils/dateUtils';
+import { getSaleBreakdown, formatTimeNI } from '../utils/dateUtils';
 
 export default function CashCloseModal({
   isOpen,
@@ -255,7 +255,7 @@ export default function CashCloseModal({
               <div>
                 <span className="block text-gray-400 font-bold uppercase text-[10px]">Apertura</span>
                 <span className="font-bold text-gray-800">
-                  {new Date(activeTurno.fecha_apertura).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {formatTimeNI(activeTurno.fecha_apertura)}
                 </span>
               </div>
               <div>

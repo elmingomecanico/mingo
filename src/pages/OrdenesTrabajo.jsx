@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
 import {
-  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel
+  getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel, formatDateNI
 } from '../utils/dateUtils';
 
 export default function OrdenesTrabajo() {
@@ -358,7 +358,7 @@ export default function OrdenesTrabajo() {
                       </span>
                       {ot.fecha_creacion && (
                         <span className="text-[10px] text-gray-400 font-medium">
-                          {new Date(ot.fecha_creacion).toLocaleDateString('es-NI')}
+                          {formatDateNI(ot.fecha_creacion)}
                         </span>
                       )}
                     </div>

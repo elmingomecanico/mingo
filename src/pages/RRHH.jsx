@@ -14,7 +14,7 @@ import {
 import toast from 'react-hot-toast';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
-import { formatSucursalLabel, getDocBranch } from '../utils/dateUtils';
+import { formatSucursalLabel, getDocBranch, getLocalDateKey, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
 
 const PERMISOS_CATEGORIAS = {
   'Ventas y Facturación': [
@@ -69,7 +69,7 @@ export default function RRHH() {
     cedula: '',
     telefono: '',
     direccion: '',
-    fecha_ingreso: new Date().toISOString().split('T')[0],
+    fecha_ingreso: getLocalDateKey(),
     usuario: '',
     password: '',
     rol: 'Usuario',
@@ -89,7 +89,7 @@ export default function RRHH() {
 
   // Filtros y búsquedas
   const [sucursal, setSucursal] = useState(sucursalActiva || 'SUC-01');
-  const [fechaAsistencia, setFechaAsistencia] = useState(new Date().toISOString().split('T')[0]);
+  const [fechaAsistencia, setFechaAsistencia] = useState(getLocalDateKey());
   const [searchEmpleado, setSearchEmpleado] = useState('');
 
   // Estados para Generar Nómina
@@ -485,7 +485,7 @@ export default function RRHH() {
       cedula: '',
       telefono: '',
       direccion: '',
-      fecha_ingreso: new Date().toISOString().split('T')[0],
+      fecha_ingreso: getLocalDateKey(),
       usuario: '',
       password: '',
       rol: 'Usuario',
@@ -544,7 +544,7 @@ export default function RRHH() {
         cedula: nuevoUsuarioForm.cedula ? nuevoUsuarioForm.cedula.trim() : '',
         telefono: nuevoUsuarioForm.telefono ? nuevoUsuarioForm.telefono.trim() : '',
         direccion: nuevoUsuarioForm.direccion ? nuevoUsuarioForm.direccion.trim() : '',
-        fecha_ingreso: nuevoUsuarioForm.fecha_ingreso || new Date().toISOString().split('T')[0],
+        fecha_ingreso: nuevoUsuarioForm.fecha_ingreso || getLocalDateKey(),
         usuario: nuevoUsuarioForm.usuario.trim(),
         password: nuevoUsuarioForm.password.trim(),
         rol: nuevoUsuarioForm.rol,
@@ -589,7 +589,7 @@ export default function RRHH() {
 
   // Apertura y gestión de período de vacaciones
   const handleAbrirModalPeriodo = (empTarget) => {
-    const hoyStr = new Date().toISOString().split('T')[0];
+    const hoyStr = getLocalDateKey();
     const anioActual = new Date().getFullYear();
     setPeriodoForm({
       fecha_inicio: hoyStr,
@@ -1044,8 +1044,8 @@ export default function RRHH() {
 
         const nuevoPeriodoRef = push(ref(rtdb, `usuarios/${sol.id_empleado}/periodos_vacaciones`));
         await set(nuevoPeriodoRef, {
-          fecha_inicio: sol.fecha_inicio || new Date().toISOString().split('T')[0],
-          fecha_fin: sol.fecha_fin || sol.fecha_inicio || new Date().toISOString().split('T')[0],
+          fecha_inicio: sol.fecha_inicio || getLocalDateKey(),
+          fecha_fin: sol.fecha_fin || sol.fecha_inicio || getLocalDateKey(),
           dias: diasSol,
           periodo_correspondiente: `Solicitud Aprobada (${sol.fecha_inicio || ''} al ${sol.fecha_fin || ''})`,
           tipo_registro: 'Solicitud Aprobada',
@@ -1915,7 +1915,7 @@ export default function RRHH() {
                           {sol.tipo}
                         </span>
                         <span className="text-[11px] text-gray-400">
-                          {sol.fecha_solicitud ? new Date(sol.fecha_solicitud).toLocaleString() : 'Reciente'}
+                          {sol.fecha_solicitud ? formatDateTimeNI(sol.fecha_solicitud) : 'Reciente'}
                         </span>
                       </div>
 
@@ -2280,7 +2280,7 @@ export default function RRHH() {
                 <tbody className="divide-y divide-gray-100 text-xs">
                   {nominas.map(nom => (
                     <tr key={nom.id} className="hover:bg-gray-50">
-                      <td className="p-4 font-bold text-gray-800">{nom.fecha_generacion ? new Date(nom.fecha_generacion).toLocaleDateString() : '-'}</td>
+                      <td className="p-4 font-bold text-gray-800">{nom.fecha_generacion ? formatDateNI(nom.fecha_generacion) : '-'}</td>
                       <td className="p-4 text-gray-700">
                         <span className="font-semibold">{nom.fecha_inicio} al {nom.fecha_fin}</span>
                         <span className="block text-[10px] text-gray-400 font-bold uppercase">{nom.periodicidad || 'Quincenal'}</span>
@@ -2366,7 +2366,7 @@ export default function RRHH() {
 
                       return (
                         <tr key={ad.id} className="hover:bg-gray-50">
-                          <td className="p-4 text-gray-600">{ad.fecha_creacion ? new Date(ad.fecha_creacion).toLocaleDateString() : '-'}</td>
+                          <td className="p-4 text-gray-600">{ad.fecha_creacion ? formatDateNI(ad.fecha_creacion) : '-'}</td>
                           <td className="p-4 whitespace-normal min-w-[160px] max-w-[230px]">
                             <div className="font-bold text-gray-800">{empName}</div>
                             {ad.motivo && (

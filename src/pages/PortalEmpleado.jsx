@@ -9,6 +9,7 @@ import {
   Briefcase, History
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { getLocalDateKey, formatDateNI, formatTimeNI } from '../utils/dateUtils';
 
 export default function PortalEmpleado() {
   const { user } = useAuth();
@@ -34,7 +35,7 @@ export default function PortalEmpleado() {
     motivo: ''
   });
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateKey();
 
   useEffect(() => {
     if (!user) return;
@@ -209,7 +210,7 @@ export default function PortalEmpleado() {
     try {
       const suc = user.id_sucursal || 'SUC-01';
       const asisRef = ref(rtdb, `asistencia/${suc}/${todayStr}/${user.id}`);
-      const horaActual = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const horaActual = formatTimeNI(new Date());
       
       await set(asisRef, {
         id_empleado: user.id,
@@ -538,7 +539,7 @@ export default function PortalEmpleado() {
                       <div className="flex items-center gap-2">
                         <span className="font-black text-gray-800 text-sm">{sol.tipo}</span>
                         <span className="text-[11px] text-gray-400">
-                          {sol.fecha_solicitud ? new Date(sol.fecha_solicitud).toLocaleDateString() : 'Reciente'}
+                          {sol.fecha_solicitud ? formatDateNI(sol.fecha_solicitud) : 'Reciente'}
                         </span>
                       </div>
                       

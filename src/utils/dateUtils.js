@@ -1,24 +1,115 @@
 /**
- * Utilidades compartidas de fecha local (evita el desfase UTC después de las 6:00 PM en Nicaragua),
- * filtrado por sucursal/período y desglose preciso de facturas entre Repuestos, Servicios de Taller y Otros Servicios.
+ * Utilidades compartidas de fecha/hora estrictamente en horario de Nicaragua (America/Managua, GMT-6 fijo),
+ * formato visual estándar `DD MMM AAAA` (ej. `18 DIC 2026`), filtrado por sucursal/período y desglose de facturas.
  */
+
+export const NICARAGUA_TZ = 'America/Managua';
+const MESES_NI = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+
+const extractNicaraguaParts = (dateInput = new Date()) => {
+  if (!dateInput) return null;
+  if (typeof dateInput === 'string') {
+    const m = dateInput.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+      return { year: m[1], month: m[2], day: m[3], hour: '12', minute: '00', second: '00', dateOnly: true };
+    }
+  }
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return null;
+
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: NICARAGUA_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).formatToParts(d);
+
+  const map = {};
+  parts.forEach((p) => {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  });
+
+  // Normalizar medianoche en algunos motores Intl que devuelven "24"
+  const hour24 = map.hour === '24' ? '00' : (map.hour || '00');
+  return {
+    year: map.year,
+    month: map.month,
+    day: map.day,
+    hour: hour24,
+    minute: map.minute || '00',
+    second: map.second || '00',
+    dateOnly: false,
+    dateObj: d
+  };
+};
 
 export const getDocBranch = (doc) => doc?.id_sucursal || doc?.sucursal || 'SUC-01';
 
 export const getLocalDateKey = (dateInput = new Date()) => {
-  if (!dateInput) return '';
-  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
-    return dateInput.trim();
-  }
-  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-CA');
+  const parts = extractNicaraguaParts(dateInput);
+  if (!parts) return '';
+  return `${parts.year}-${parts.month}-${parts.day}`;
 };
 
 export const getOffsetDateKey = (daysOffset = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + Number(daysOffset || 0));
-  return getLocalDateKey(d);
+  const todayKey = getLocalDateKey();
+  const base = new Date(`${todayKey}T12:00:00Z`);
+  base.setUTCDate(base.getUTCDate() + Number(daysOffset || 0));
+  const y = base.getUTCFullYear();
+  const m = String(base.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(base.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+/**
+ * Formatea una fecha como `18 DIC 2026` en horario de Nicaragua (GMT-6).
+ */
+export const formatDateNI = (dateInput, fallback = '-') => {
+  if (!dateInput) return fallback;
+  const parts = extractNicaraguaParts(dateInput);
+  if (!parts) return typeof dateInput === 'string' ? dateInput : fallback;
+  const monthIdx = Math.max(0, Math.min(11, Number(parts.month) - 1));
+  return `${parts.day} ${MESES_NI[monthIdx]} ${parts.year}`;
+};
+
+/**
+ * Formatea la hora en 12h (`09:10 p. m.`) en horario de Nicaragua (GMT-6).
+ */
+export const formatTimeNI = (dateInput, includeSeconds = false, fallback = '') => {
+  if (!dateInput) return fallback;
+  const parts = extractNicaraguaParts(dateInput);
+  if (!parts || parts.dateOnly || !parts.dateObj) return fallback;
+  return new Intl.DateTimeFormat('es-NI', {
+    timeZone: NICARAGUA_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(includeSeconds ? { second: '2-digit' } : {}),
+    hour12: true
+  }).format(parts.dateObj);
+};
+
+/**
+ * Formatea fecha y hora como `18 DIC 2026, 09:10 p. m.` en horario de Nicaragua (GMT-6).
+ */
+export const formatDateTimeNI = (dateInput, fallback = '-', includeSeconds = false) => {
+  if (!dateInput) return fallback;
+  const dateStr = formatDateNI(dateInput, '');
+  if (!dateStr) return typeof dateInput === 'string' ? dateInput : fallback;
+  const timeStr = formatTimeNI(dateInput, includeSeconds, '');
+  return timeStr ? `${dateStr}, ${timeStr}` : dateStr;
+};
+
+/**
+ * Devuelve `YYYY-MM-DDTHH:mm` en horario de Nicaragua (GMT-6) para `<input type="datetime-local">`.
+ */
+export const toNicaraguaDateTimeInput = (dateInput = new Date()) => {
+  const parts = extractNicaraguaParts(dateInput);
+  if (!parts) return '';
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 };
 
 export const matchesDateFilter = (
@@ -58,11 +149,11 @@ export const getPeriodLabel = ({
     case 'ayer':
       return 'Ayer';
     case 'fecha':
-      return fechaEspecifica ? `Fecha: ${fechaEspecifica}` : 'Fecha específica';
+      return fechaEspecifica ? `Fecha: ${formatDateNI(fechaEspecifica)}` : 'Fecha específica';
     case 'rango': {
-      if (fechaDesde && fechaHasta) return `Del ${fechaDesde} al ${fechaHasta}`;
-      if (fechaDesde) return `Desde ${fechaDesde}`;
-      if (fechaHasta) return `Hasta ${fechaHasta}`;
+      if (fechaDesde && fechaHasta) return `Del ${formatDateNI(fechaDesde)} al ${formatDateNI(fechaHasta)}`;
+      if (fechaDesde) return `Desde ${formatDateNI(fechaDesde)}`;
+      if (fechaHasta) return `Hasta ${formatDateNI(fechaHasta)}`;
       return 'Rango de fechas';
     }
     case 'semana':

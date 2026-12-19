@@ -4,7 +4,7 @@ import { rtdb } from '../firebase';
 import { 
   Activity, ArrowDownRight, ArrowUpRight, Search, ArrowRightLeft
 } from 'lucide-react';
-import { getLocalDateKey, getOffsetDateKey, matchesDateFilter, getPeriodLabel } from '../utils/dateUtils';
+import { getLocalDateKey, getOffsetDateKey, matchesDateFilter, getPeriodLabel, formatDateNI, formatTimeNI } from '../utils/dateUtils';
 
 export default function Kardex() {
   const [movimientos, setMovimientos] = useState([]);
@@ -456,14 +456,13 @@ export default function Kardex() {
                 </tr>
               ) : (
                 filtered.map(mov => {
-                  const date = new Date(mov.fecha);
                   const isEntrada = mov.isEntrada;
                   
                   return (
                     <tr key={mov.id} className="hover:bg-gray-50/70 transition-colors">
                       <td className="px-3 py-3 text-gray-700 text-xs">
-                        <div className="font-bold text-gray-800">{date.toLocaleDateString()}</div>
-                        <div className="text-[11px] text-gray-400">{date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>
+                        <div className="font-bold text-gray-800">{formatDateNI(mov.fecha)}</div>
+                        <div className="text-[11px] text-gray-400">{formatTimeNI(mov.fecha, true)}</div>
                       </td>
 
                       <td className="px-3 py-3">

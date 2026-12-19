@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
+import { getLocalDateKey, formatDateTimeNI } from '../../utils/dateUtils';
 
 export const BANCOS_NICARAGUA = [
   'BAC Credomatic',
@@ -51,7 +52,7 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
     id_cuenta_destino: '',
     monto: '',
     minuta_deposito: '',
-    fecha: new Date().toISOString().split('T')[0],
+    fecha: getLocalDateKey(),
     depositante: user?.nombre_completo || 'Administración',
     sucursal_origen: 'SUC-01',
     notas: ''
@@ -64,7 +65,7 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
     id_cuenta_destino: '',
     monto: '',
     referencia_bancaria: '',
-    fecha: new Date().toISOString().split('T')[0],
+    fecha: getLocalDateKey(),
     motivo: 'Traslado de fondos operativos',
     notas: ''
   });
@@ -76,7 +77,7 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
     monto: '',
     referencia_liquidacion: '',
     lote_pos: '',
-    fecha: new Date().toISOString().split('T')[0],
+    fecha: getLocalDateKey(),
     concepto: 'Comisión bancaria por ventas con tarjeta POS',
     notas: ''
   });
@@ -266,7 +267,7 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
         id_cuenta_destino: '',
         monto: '',
         minuta_deposito: '',
-        fecha: new Date().toISOString().split('T')[0],
+        fecha: getLocalDateKey(),
         depositante: user?.nombre_completo || 'Administración',
         sucursal_origen: 'SUC-01',
         notas: ''
@@ -375,7 +376,7 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
         id_cuenta_destino: '',
         monto: '',
         referencia_bancaria: '',
-        fecha: new Date().toISOString().split('T')[0],
+        fecha: getLocalDateKey(),
         motivo: 'Traslado de fondos operativos',
         notas: ''
       });
@@ -452,7 +453,7 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
         monto: '',
         referencia_liquidacion: '',
         lote_pos: '',
-        fecha: new Date().toISOString().split('T')[0],
+        fecha: getLocalDateKey(),
         concepto: 'Comisión bancaria por ventas con tarjeta POS',
         notas: ''
       });
@@ -807,10 +808,7 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                     return (
                       <tr key={m.id} className="hover:bg-gray-50/80 transition-colors">
                         <td className="p-3.5 font-medium text-gray-600">
-                          {new Date(m.fecha).toLocaleString('es-NI', { 
-                            dateStyle: 'short', 
-                            timeStyle: 'short' 
-                          })}
+                          {formatDateTimeNI(m.fecha)}
                         </td>
                         <td className="p-3.5">
                           <span className="font-bold text-gray-800 block">{m.nombre_cuenta}</span>

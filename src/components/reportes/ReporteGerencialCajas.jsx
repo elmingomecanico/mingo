@@ -6,7 +6,7 @@ import {
   Package, Clock, User, RefreshCw, X, ExternalLink,
   Building2, Users, Eye, FileText, ArrowDownRight
 } from 'lucide-react';
-import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel } from '../../utils/dateUtils';
+import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel, formatTimeNI } from '../../utils/dateUtils';
 
 export default function ReporteGerencialCajas({
   user,
@@ -850,8 +850,8 @@ export default function ReporteGerencialCajas({
                     <div className="flex justify-between">
                       <span className="text-gray-400 font-bold uppercase text-[10px]">Horario:</span>
                       <span className="text-gray-600 font-medium">
-                        {turno.fecha_apertura ? new Date(turno.fecha_apertura).toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' }) : '-'}
-                        {turno.fecha_cierre ? ` → ${new Date(turno.fecha_cierre).toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                        {turno.fecha_apertura ? formatTimeNI(turno.fecha_apertura) : '-'}
+                        {turno.fecha_cierre ? ` → ${formatTimeNI(turno.fecha_cierre)}` : ''}
                       </span>
                     </div>
                   </div>
@@ -1146,7 +1146,7 @@ export default function ReporteGerencialCajas({
                             <div className="flex items-center gap-2">
                               <span className="font-mono font-black text-blue-800">{v.numero_factura}</span>
                               <span className="text-gray-500">
-                                {v.fecha ? new Date(v.fecha).toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' }) : ''}
+                                {v.fecha ? formatTimeNI(v.fecha) : ''}
                               </span>
                               <span className="bg-white border border-gray-200 px-2 py-0.5 rounded text-[10px] font-bold text-gray-600">
                                 {v.metodo_pago || 'Efectivo'}
@@ -1244,7 +1244,7 @@ export default function ReporteGerencialCajas({
                       </div>
                       <div className="flex justify-between text-[11px] text-gray-500 pt-1 border-t border-gray-200/50">
                         <span>Recibido por: <strong>{mov.recibido_por || 'N/A'}</strong></span>
-                        <span>{new Date(mov.fecha).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span>{formatTimeNI(mov.fecha)}</span>
                       </div>
                       {mov.autorizado_por && (
                         <div className="text-[10px] text-gray-400">
