@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ref, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Home, ShoppingCart, Package, BarChart2, Settings, LogOut, Activity, Users, Wallet, Menu, X, ShieldCheck, Truck, Wrench, ShoppingBag, UserCheck, Landmark, Globe, Clock } from 'lucide-react';
+import { Home, ShoppingCart, Package, BarChart2, Settings, LogOut, Activity, Users, Wallet, Menu, X, ShieldCheck, Truck, Wrench, ShoppingBag, UserCheck, Landmark, Globe, Clock, Info } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { APP_INFO } from '../config/appConfig';
 import logoIcon from '../assets/logo-icon.jpg';
 import FirebaseHealthBanner from './FirebaseHealthBanner';
 import SucursalGate from './SucursalGate';
@@ -86,6 +87,7 @@ export default function Layout({ children }) {
       title: 'Administración',
       items: [
         { name: 'Configuración del Sistema', path: '/catalogos', icon: <Settings size={18} />, perm: 'VER_CATALOGOS' },
+        { name: 'Acerca de', path: '/acerca-de', icon: <Info size={18} />, perm: 'PUBLICO' },
       ]
     }
   ];
@@ -214,7 +216,17 @@ export default function Layout({ children }) {
           })}
         </nav>
 
-        <div className="p-4 border-t border-blue-800">
+        <div className="p-4 border-t border-blue-800 space-y-2">
+          <Link
+            to="/acerca-de"
+            onClick={() => setIsMobileMenuOpen(false)}
+            className="flex items-center justify-between px-3 py-1.5 rounded-lg text-[11px] text-blue-300 hover:text-white hover:bg-blue-800/50 transition-colors"
+          >
+            <span className="font-semibold">{APP_INFO.shortName}</span>
+            <span className="font-mono font-bold bg-blue-800/70 px-1.5 py-0.5 rounded text-blue-100">
+              v{APP_INFO.version}
+            </span>
+          </Link>
           <button onClick={handleLogout} className="flex items-center gap-3 text-blue-200 hover:text-white hover:bg-red-500/20 px-4 py-3 rounded-xl w-full transition-colors font-bold cursor-pointer">
             <LogOut size={20} />
             Cerrar Sesión
@@ -223,7 +235,7 @@ export default function Layout({ children }) {
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
         {/* Top Header Mobile */}
         <div className="md:hidden bg-white border-b border-gray-200 p-4 flex justify-between items-center z-30 shadow-sm">
           <div className="flex items-center gap-3">
@@ -235,7 +247,7 @@ export default function Layout({ children }) {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-gray-50/50 p-4 md:p-8 pb-20 md:pb-8">
+        <div className="flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-4 md:p-6 pb-20 md:pb-8">
           <FirebaseHealthBanner />
           {children}
         </div>

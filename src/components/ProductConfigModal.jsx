@@ -54,16 +54,33 @@ export default function ProductConfigModal({
     return config?.discount || 0;
   });
 
+  // Precio editable para Venta a Granel (proporcional con opción +/-)
+  const [bulkFinalPrice, setBulkFinalPrice] = useState(() => {
+    if (config?.subtotal_granel !== undefined && config?.subtotal_granel !== null) {
+      return Number(config.subtotal_granel);
+    }
+    const base = Number(config?.product?.price) || 0;
+    const initQ = Number(config?.qty) || 1;
+    return Number((base * initQ).toFixed(2));
+  });
+
   // Al abrir el modal o cambiar el producto, sincronizar
   useEffect(() => {
     if (!isOpen || !config || !config.product) return;
     setSelectedBranch(config.sucursal || (puedeFacturarMultisucursal ? 'SUC-01' : usuarioSucursal));
-    setQty(config.qty || 1);
+    const initQty = Number(config.qty) || 1;
+    setQty(initQty);
     setDiscountMode(config.discountMode || (isMostrador ? 'C$' : '%'));
     if (config.discountMode === '%') {
       setDiscountVal(config.discountPercent !== undefined && config.discountPercent !== null ? config.discountPercent : 0);
     } else {
       setDiscountVal(config.discount !== undefined && config.discount !== null ? config.discount : 0);
+    }
+    const basePrice = Number(config.product.price) || 0;
+    if (config.subtotal_granel !== undefined && config.subtotal_granel !== null) {
+      setBulkFinalPrice(Number(config.subtotal_granel));
+    } else {
+      setBulkFinalPrice(Number((basePrice * initQty).toFixed(2)));
     }
   }, [isOpen, config, isMostrador, puedeFacturarMultisucursal, usuarioSucursal]);
 
@@ -71,6 +88,9 @@ export default function ProductConfigModal({
 
   const { product, isEditing, existingCartItemId } = config;
   const isService = product.type === 'servicio';
+  const isGranel = !isService && Boolean(product.venta_granel);
+  const unidadGranel = product.unidad_granel || 'Litro';
+  const unitPrice = Number(product.price) || 0;
 
   // Evaluar política de venta en negativo (prioridad: regla individual > regla global)
   const allowNegative = isService || (
@@ -92,6 +112,21 @@ export default function ProductConfigModal({
   const stockInSelected = isService ? 999999 : (getStock ? getStock(product.id, selectedBranch) : 9999);
   const isStockDeficient = !isService && (stockInSelected <= 0 || qty > stockInSelected);
 
+  const updateBulkQtyAndPrice = (rawNewQty) => {
+    const rounded = Math.max(0.01, Math.round((Number(rawNewQty) || 0) * 1000) / 1000);
+    if (!isService && !allowNegative && rounded > stockInSelected) {
+      const clamped = Math.max(0.01, Math.round(stockInSelected * 1000) / 1000);
+      setQty(clamped);
+      if (isGranel) setBulkFinalPrice(Number((unitPrice * clamped).toFixed(2)));
+      toast.error(`Stock máximo disponible: ${stockInSelected}`);
+      return;
+    }
+    setQty(rounded);
+    if (isGranel) {
+      setBulkFinalPrice(Number((unitPrice * rounded).toFixed(2)));
+    }
+  };
+
   // Asegurar que la cantidad no sobrepase el stock si el usuario cambia de sucursal (solo si no permite negativo)
   const handleBranchChange = (newBranchId) => {
     if (!puedeFacturarMultisucursal && newBranchId !== usuarioSucursal) {
@@ -102,27 +137,46 @@ export default function ProductConfigModal({
     if (!isService && !allowNegative && getStock) {
       const stockInNew = getStock(product.id, newBranchId);
       if (stockInNew > 0 && qty > stockInNew) {
-        setQty(stockInNew);
+        updateBulkQtyAndPrice(stockInNew);
         toast(`Cantidad ajustada a ${stockInNew} (stock disponible)`, { icon: 'ℹ️' });
       }
     }
   };
 
   const handleIncrement = () => {
-    if (!isService && !allowNegative && qty >= stockInSelected) {
+    const step = isGranel ? 0.25 : 1;
+    const nextQty = Math.round(((Number(qty) || 0) + step) * 1000) / 1000;
+    if (!isService && !allowNegative && nextQty > stockInSelected) {
       toast.error(`Stock máximo alcanzado en esta sucursal (${stockInSelected})`);
       return;
     }
-    setQty(prev => prev + 1);
+    updateBulkQtyAndPrice(nextQty);
   };
 
   const handleDecrement = () => {
-    if (qty > 1) {
-      setQty(prev => prev - 1);
+    const step = isGranel ? 0.25 : 1;
+    const minQ = isGranel ? 0.25 : 1;
+    const nextQty = Math.round(((Number(qty) || 0) - step) * 1000) / 1000;
+    if (nextQty >= minQ) {
+      updateBulkQtyAndPrice(nextQty);
+    } else if (isGranel && qty > 0.05) {
+      updateBulkQtyAndPrice(0.05);
     }
   };
 
   const handleQtyInput = (e) => {
+    if (isGranel) {
+      const val = e.target.value;
+      if (val === '' || val === '0' || val === '0.') {
+        setQty(val);
+        return;
+      }
+      const parsed = parseFloat(val);
+      if (isNaN(parsed) || parsed < 0) return;
+      updateBulkQtyAndPrice(parsed);
+      return;
+    }
+
     const parsed = parseInt(e.target.value, 10);
     if (isNaN(parsed) || parsed < 1) {
       setQty(1);
@@ -135,8 +189,12 @@ export default function ProductConfigModal({
   };
 
   // Cálculos de totales y descuentos
-  const unitPrice = Number(product.price) || 0;
-  const subtotalBruto = unitPrice * qty;
+  const numericQty = Math.max(isGranel ? 0.01 : 1, Number(qty) || 0);
+  const precioCalculadoGranel = Number((unitPrice * numericQty).toFixed(2));
+  const subtotalBruto = isGranel
+    ? Math.max(0, Number(parseFloat(bulkFinalPrice) || 0))
+    : precioCalculadoGranel;
+  const ajusteGranel = isGranel ? Number((subtotalBruto - precioCalculadoGranel).toFixed(2)) : 0;
 
   let effectiveDiscount = 0;
   let effectivePercent = 0;
@@ -171,13 +229,19 @@ export default function ProductConfigModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const finalQty = Math.round((Number(qty) || 0) * 1000) / 1000;
+
+    if (finalQty <= 0) {
+      toast.error('Ingrese una cantidad mayor a 0.');
+      return;
+    }
 
     if (!isService && !allowNegative && stockInSelected <= 0) {
       toast.error(`La sucursal seleccionada no tiene existencias y la venta en negativo no está autorizada.`);
       return;
     }
 
-    if (!isService && !allowNegative && qty > stockInSelected) {
+    if (!isService && !allowNegative && finalQty > stockInSelected) {
       toast.error(`Stock insuficiente en la sucursal seleccionada. Máx disponible: ${stockInSelected}`);
       return;
     }
@@ -185,13 +249,17 @@ export default function ProductConfigModal({
     onSave({
       product,
       sucursal: selectedBranch,
-      qty,
+      qty: finalQty,
       discount: effectiveDiscount,
       discountPercent: effectivePercent,
       discountMode,
       isEditing,
       existingCartItemId,
-      isNegativeSale: !isService && (stockInSelected <= 0 || qty > stockInSelected)
+      isNegativeSale: !isService && (stockInSelected <= 0 || finalQty > stockInSelected),
+      es_venta_granel: isGranel,
+      unidad_granel: isGranel ? unidadGranel : '',
+      ajuste_granel: isGranel ? ajusteGranel : 0,
+      subtotal_granel: isGranel ? Number(subtotalBruto.toFixed(2)) : null
     });
   };
 
@@ -247,7 +315,7 @@ export default function ProductConfigModal({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-mono text-xs font-bold text-gray-500 bg-white border border-gray-200 px-2 py-0.5 rounded-lg">
-                  {product.id}
+                  {product.codigo_visible || product.id}
                 </span>
                 {isService ? (
                   <span className="text-[11px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-lg">
@@ -256,6 +324,11 @@ export default function ProductConfigModal({
                 ) : (
                   <span className="text-[11px] font-bold text-gray-600 bg-gray-200/70 px-2 py-0.5 rounded-lg">
                     {product.cat || 'Repuesto'}
+                  </span>
+                )}
+                {isGranel && (
+                  <span className="text-[11px] font-bold text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded-lg">
+                    🧪 Venta a Granel ({unidadGranel})
                   </span>
                 )}
               </div>
@@ -271,7 +344,7 @@ export default function ProductConfigModal({
               )}
 
               <div className="mt-2 text-blue-900 font-black text-lg">
-                C$ {unitPrice.toFixed(2)} <span className="text-xs text-gray-400 font-semibold">/ unidad</span>
+                C$ {unitPrice.toFixed(2)} <span className="text-xs text-gray-400 font-semibold">/ {isGranel ? unidadGranel : 'unidad'}</span>
               </div>
             </div>
           </div>
@@ -335,11 +408,9 @@ export default function ProductConfigModal({
                             Agotado
                           </span>
                         )}
-                        {suc.id === 'SUC-01' ? (
-                          <span className="text-[10px] text-gray-400">Principal</span>
-                        ) : (
-                          <span className="text-[10px] text-gray-400">Norte</span>
-                        )}
+                        <span className="text-[10px] text-gray-400 truncate max-w-[90px]">
+                          {suc.codigo_visible || suc.id}
+                        </span>
                       </div>
                     </button>
                   );
@@ -372,7 +443,7 @@ export default function ProductConfigModal({
           <div className="space-y-2 bg-blue-50/50 p-4 rounded-2xl border border-blue-100">
             <div className="flex items-center justify-between">
               <label className="text-xs font-black uppercase text-blue-900 tracking-wider">
-                Cantidad a Facturar
+                {isGranel ? `Cantidad a Granel (${unidadGranel})` : 'Cantidad a Facturar'}
               </label>
               {!isService && (
                 <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
@@ -380,7 +451,7 @@ export default function ProductConfigModal({
                     ? 'text-amber-800 bg-amber-100/90'
                     : 'text-blue-700 bg-blue-100/80'
                 }`}>
-                  {allowNegative ? `Físico en sistema: ${stockInSelected} uds (Permite negativo)` : `Máx: ${stockInSelected} uds.`}
+                  {allowNegative ? `Sistema: ${stockInSelected} (Permite negativo)` : `Máx: ${stockInSelected} ${isGranel ? unidadGranel : 'uds.'}`}
                 </span>
               )}
             </div>
@@ -390,7 +461,7 @@ export default function ProductConfigModal({
               <button
                 type="button"
                 onClick={handleDecrement}
-                disabled={qty <= 1}
+                disabled={isGranel ? numericQty <= 0.05 : qty <= 1}
                 className="w-12 h-12 rounded-2xl bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-white flex items-center justify-center shadow-xs transition-all active:scale-95"
               >
                 <Minus size={20} />
@@ -399,7 +470,8 @@ export default function ProductConfigModal({
               <div className="relative">
                 <input
                   type="number"
-                  min="1"
+                  min={isGranel ? '0.01' : '1'}
+                  step={isGranel ? 'any' : '1'}
                   max={!isService && !allowNegative ? stockInSelected : undefined}
                   value={qty}
                   onChange={handleQtyInput}
@@ -410,7 +482,7 @@ export default function ProductConfigModal({
               <button
                 type="button"
                 onClick={handleIncrement}
-                disabled={!isService && !allowNegative && qty >= stockInSelected}
+                disabled={!isService && !allowNegative && numericQty >= stockInSelected}
                 className="w-12 h-12 rounded-2xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:hover:bg-blue-600 flex items-center justify-center shadow-md shadow-blue-200 transition-all active:scale-95"
               >
                 <Plus size={20} />
@@ -419,29 +491,44 @@ export default function ProductConfigModal({
 
             {/* BOTONES RÁPIDOS DE CANTIDAD */}
             <div className="flex items-center justify-center gap-2 pt-2 flex-wrap">
-              {[1, 2, 5, 10].map(n => {
-                if (!isService && !allowNegative && n > stockInSelected) return null;
+              {(isGranel
+                ? [
+                    { label: '1/4', val: 0.25 },
+                    { label: '1/2', val: 0.5 },
+                    { label: '3/4', val: 0.75 },
+                    { label: '1', val: 1 },
+                    { label: '1.5', val: 1.5 },
+                    { label: '2', val: 2 }
+                  ]
+                : [
+                    { label: '1', val: 1 },
+                    { label: '2', val: 2 },
+                    { label: '5', val: 5 },
+                    { label: '10', val: 10 }
+                  ]
+              ).map(({ label, val }) => {
+                if (!isService && !allowNegative && val > stockInSelected) return null;
                 return (
                   <button
-                    key={n}
+                    key={label}
                     type="button"
-                    onClick={() => setQty(n)}
-                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
-                      qty === n 
+                    onClick={() => updateBulkQtyAndPrice(val)}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      Number(qty) === val 
                         ? 'bg-blue-600 text-white shadow-xs' 
                         : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'
                     }`}
                   >
-                    {n}
+                    {label}{isGranel ? ` ${unidadGranel[0]}` : ''}
                   </button>
                 );
               })}
               {!isService && stockInSelected > 1 && (
                 <button
                   type="button"
-                  onClick={() => setQty(stockInSelected)}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
-                    qty === stockInSelected 
+                  onClick={() => updateBulkQtyAndPrice(stockInSelected)}
+                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    Number(qty) === stockInSelected 
                       ? 'bg-amber-600 text-white shadow-xs' 
                       : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
                   }`}
@@ -451,6 +538,77 @@ export default function ProductConfigModal({
               )}
             </div>
           </div>
+
+          {/* PRECIO AJUSTABLE PARA VENTA A GRANEL (+/-) */}
+          {isGranel && (
+            <div className="space-y-2.5 bg-indigo-50/70 p-4 rounded-2xl border border-indigo-200">
+              <div className="flex items-center justify-between flex-wrap gap-1">
+                <label className="text-xs font-black uppercase text-indigo-950 tracking-wider">
+                  Precio de Venta a Granel (Ajustable +/-)
+                </label>
+                <span className="text-[11px] font-bold text-indigo-700">
+                  Base calculada: C$ {precioCalculadoGranel.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                {[-10, -5].map(delta => (
+                  <button
+                    key={delta}
+                    type="button"
+                    onClick={() => setBulkFinalPrice(prev => Math.max(0, Number(((parseFloat(prev) || 0) + delta).toFixed(2))))}
+                    className="px-2.5 py-2 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-black cursor-pointer"
+                    title={`Restar C$ ${Math.abs(delta)}`}
+                  >
+                    {delta} C$
+                  </button>
+                ))}
+
+                <div className="relative">
+                  <span className="absolute left-2.5 top-2.5 text-xs font-black text-indigo-500">C$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={bulkFinalPrice}
+                    onChange={(e) => setBulkFinalPrice(e.target.value)}
+                    className="w-28 pl-8 pr-2 py-2 text-center text-base font-black text-indigo-950 bg-white border-2 border-indigo-300 rounded-xl outline-none focus:border-indigo-600"
+                  />
+                </div>
+
+                {[5, 10].map(delta => (
+                  <button
+                    key={delta}
+                    type="button"
+                    onClick={() => setBulkFinalPrice(prev => Math.max(0, Number(((parseFloat(prev) || 0) + delta).toFixed(2))))}
+                    className="px-2.5 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-xs font-black cursor-pointer"
+                    title={`Sumar C$ ${delta}`}
+                  >
+                    +{delta} C$
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] pt-1">
+                {ajusteGranel !== 0 ? (
+                  <span className={`font-bold px-2 py-0.5 rounded-full ${ajusteGranel > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                    Ajuste manual: {ajusteGranel > 0 ? `+ C$ ${ajusteGranel.toFixed(2)}` : `- C$ ${Math.abs(ajusteGranel).toFixed(2)}`}
+                  </span>
+                ) : (
+                  <span className="text-indigo-700">Precio proporcional exacto ({numericQty} {unidadGranel})</span>
+                )}
+                {ajusteGranel !== 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkFinalPrice(precioCalculadoGranel)}
+                    className="text-indigo-700 hover:underline font-bold cursor-pointer"
+                  >
+                    Restaurar C$ {precioCalculadoGranel.toFixed(2)}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* DESCUENTO (OPCIONAL O REGLAS VIP) */}
           <div className="space-y-2">
@@ -526,7 +684,9 @@ export default function ProductConfigModal({
           {/* DESGLOSE FINAL DEL ARTÍCULO */}
           <div className="bg-gray-900 text-white p-4 rounded-2xl space-y-2">
             <div className="flex justify-between text-xs text-gray-400">
-              <span>Subtotal ({qty} {qty === 1 ? 'unidad' : 'unidades'}):</span>
+              <span>
+                Subtotal ({numericQty} {isGranel ? unidadGranel : (numericQty === 1 ? 'unidad' : 'unidades')}):
+              </span>
               <span className="font-semibold text-gray-200">C$ {subtotalBruto.toFixed(2)}</span>
             </div>
 

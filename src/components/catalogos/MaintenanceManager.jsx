@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
+import { APP_FEATURE_FLAGS } from '../../config/appConfig';
 import { auditDatabaseStatus, fixDuplicateAndMissingCodes, executePurgeAndResetToZero } from '../../utils/maintenanceService';
 
 export default function MaintenanceManager({ user }) {
@@ -314,47 +315,49 @@ export default function MaintenanceManager({ user }) {
         </div>
       </div>
 
-      {/* SECCIÓN 3: CANDADO DE SEGURIDAD Y EJECUCIÓN */}
-      <div className="bg-rose-50 border-2 border-rose-300 p-5 rounded-2xl space-y-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Lock size={20} />
-          </div>
-          <div>
-            <h3 className="text-base font-black text-rose-950">
-              Candado de Seguridad para Puesta a Cero
-            </h3>
-            <p className="text-xs text-rose-800 mt-0.5 leading-relaxed">
-              Para evitar ejecuciones accidentales, confirme escribiendo la palabra <strong className="font-mono bg-rose-200/80 px-1 py-0.5 rounded text-rose-950">LIMPIAR</strong> en el recuadro inferior. Al presionar el botón, el sistema purgará todas las transacciones de prueba y dejará todos los productos con stock en 0 listos para el conteo físico de inventario.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
-          <div className="flex-1 max-w-xs">
-            <input
-              type="text"
-              placeholder="Escribe LIMPIAR aquí..."
-              value={confirmKeyword}
-              onChange={(e) => setConfirmKeyword(e.target.value)}
-              className="w-full uppercase font-mono font-bold text-sm tracking-widest px-3.5 py-2.5 border-2 border-rose-300 rounded-xl outline-none focus:border-rose-600 bg-white"
-            />
+      {/* SECCIÓN 3: CANDADO DE SEGURIDAD Y EJECUCIÓN (Oculto tras puesta en producción) */}
+      {APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS && (
+        <div className="bg-rose-50 border-2 border-rose-300 p-5 rounded-2xl space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <Lock size={20} />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-rose-950">
+                Candado de Seguridad para Puesta a Cero
+              </h3>
+              <p className="text-xs text-rose-800 mt-0.5 leading-relaxed">
+                Para evitar ejecuciones accidentales, confirme escribiendo la palabra <strong className="font-mono bg-rose-200/80 px-1 py-0.5 rounded text-rose-950">LIMPIAR</strong> en el recuadro inferior. Al presionar el botón, el sistema purgará todas las transacciones de prueba y dejará todos los productos con stock en 0 listos para el conteo físico de inventario.
+              </p>
+            </div>
           </div>
 
-          <button
-            onClick={handleExecutePurge}
-            disabled={!isUnlocked || isProcessing}
-            className={`px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer ${
-              isUnlocked && !isProcessing
-                ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-300'
-                : 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none border border-gray-300'
-            }`}
-          >
-            <Trash2 size={16} />
-            {isProcessing ? 'Procesando Limpieza...' : 'Ejecutar Puesta a Cero de Transacciones'}
-          </button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+            <div className="flex-1 max-w-xs">
+              <input
+                type="text"
+                placeholder="Escribe LIMPIAR aquí..."
+                value={confirmKeyword}
+                onChange={(e) => setConfirmKeyword(e.target.value)}
+                className="w-full uppercase font-mono font-bold text-sm tracking-widest px-3.5 py-2.5 border-2 border-rose-300 rounded-xl outline-none focus:border-rose-600 bg-white"
+              />
+            </div>
+
+            <button
+              onClick={handleExecutePurge}
+              disabled={!isUnlocked || isProcessing}
+              className={`px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer ${
+                isUnlocked && !isProcessing
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-300'
+                  : 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none border border-gray-300'
+              }`}
+            >
+              <Trash2 size={16} />
+              {isProcessing ? 'Procesando Limpieza...' : 'Ejecutar Puesta a Cero de Transacciones'}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
     </div>
   );

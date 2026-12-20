@@ -22,6 +22,7 @@ import RRHH from './pages/RRHH'
 import PortalEmpleado from './pages/PortalEmpleado'
 import EcommerceStore from './pages/EcommerceStore'
 import PendientesEntrega from './pages/PendientesEntrega'
+import AcercaDe from './pages/AcercaDe'
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -159,6 +160,7 @@ function AppRouter() {
         <Route path="/usuarios" element={<ProtectedRoute perm="VER_USUARIOS"><Navigate to="/rrhh" replace /></ProtectedRoute>} />
         <Route path="/rrhh" element={<ProtectedRoute perm="VER_USUARIOS"><RRHH /></ProtectedRoute>} />
         <Route path="/mi-portal" element={<ProtectedRoute><PortalEmpleado /></ProtectedRoute>} />
+        <Route path="/acerca-de" element={<ProtectedRoute><AcercaDe /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

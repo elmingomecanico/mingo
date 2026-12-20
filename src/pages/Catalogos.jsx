@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Settings, Building2, Printer, Hash, ShieldAlert, Store, Wrench, DollarSign, Mail } from 'lucide-react';
+import { Settings, Building2, Printer, Hash, ShieldAlert, Store, Wrench, DollarSign, Mail, Globe } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { APP_FEATURE_FLAGS } from '../config/appConfig';
 import BranchManager from '../components/catalogos/BranchManager';
 import PrintFormatEditor from '../components/catalogos/PrintFormatEditor';
 import ConsecutivosManager from '../components/catalogos/ConsecutivosManager';
@@ -8,6 +9,7 @@ import CajasManager from '../components/catalogos/CajasManager';
 import MaintenanceManager from '../components/catalogos/MaintenanceManager';
 import ExchangeRateManager from '../components/catalogos/ExchangeRateManager';
 import NotificacionesEmailManager from '../components/catalogos/NotificacionesEmailManager';
+import TiendaOnlineManager from '../components/catalogos/TiendaOnlineManager';
 
 export default function Catalogos() {
   const { user } = useAuth();
@@ -51,11 +53,19 @@ export default function Catalogos() {
       desc: 'Alertas automáticas al correo elmingomecanico@gmail.com por entradas, salidas, traspasos y entregas.'
     },
     { 
-      id: 'mantenimiento', 
-      name: 'Puesta a Cero & Mantenimiento', 
-      icon: <Wrench size={18} className="text-amber-500" />,
-      desc: 'Purga de transacciones de prueba, puesta a cero de existencias y auditoría de códigos duplicados.'
-    }
+      id: 'tienda_online', 
+      name: 'Tienda Online (Pública)', 
+      icon: <Globe size={18} className="text-indigo-500" />,
+      desc: 'Controla qué información ve el público en la tienda en línea (precios, existencias, servicios, WhatsApp).'
+    },
+    ...(APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS
+      ? [{
+          id: 'mantenimiento', 
+          name: 'Puesta a Cero & Mantenimiento', 
+          icon: <Wrench size={18} className="text-amber-500" />,
+          desc: 'Purga de transacciones de prueba, puesta a cero de existencias y auditoría de códigos duplicados.'
+        }]
+      : [])
   ];
 
   return (
@@ -109,7 +119,8 @@ export default function Catalogos() {
           {activeTab === 'impresion' && <PrintFormatEditor />}
           {activeTab === 'consecutivos' && <ConsecutivosManager user={user} />}
           {activeTab === 'notificaciones' && <NotificacionesEmailManager user={user} />}
-          {activeTab === 'mantenimiento' && <MaintenanceManager user={user} />}
+          {activeTab === 'tienda_online' && <TiendaOnlineManager user={user} />}
+          {activeTab === 'mantenimiento' && APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS && <MaintenanceManager user={user} />}
         </div>
       </div>
     </div>

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, ExternalLink, Package, ChevronLeft, ChevronRight, Layers } from 'lucide-react';
 import { fetchProductBundle } from '../utils/storageService';
 
-export default function ImagePreviewModal({ isOpen, onClose, product }) {
+export default function ImagePreviewModal({ isOpen, onClose, product, hidePrice = false }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [galleryImages, setGalleryImages] = useState([]);
   const [loadingBundle, setLoadingBundle] = useState(false);
@@ -184,9 +184,11 @@ export default function ImagePreviewModal({ isOpen, onClose, product }) {
                 {productCategory}
               </span>
             )}
-            <strong className="text-lg font-black text-blue-700">
-              C$ {Number(productPrice).toFixed(2)}
-            </strong>
+            {!hidePrice && (
+              <strong className="text-lg font-black text-blue-700">
+                C$ {Number(productPrice).toFixed(2)}
+              </strong>
+            )}
           </div>
 
           <div className="flex gap-2">

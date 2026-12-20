@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
+import { APP_FEATURE_FLAGS } from '../../config/appConfig';
 
 export const DEFAULT_CONSECUTIVOS = {
   ventas: {
@@ -148,13 +149,15 @@ export default function ConsecutivosManager({ user }) {
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={handleReset}
-            className="px-3.5 py-2.5 text-xs font-bold text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-xl transition-colors flex items-center gap-1.5"
-          >
-            <RotateCcw size={15} /> Restablecer
-          </button>
+          {APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS && (
+            <button
+              type="button"
+              onClick={handleReset}
+              className="px-3.5 py-2.5 text-xs font-bold text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-xl transition-colors flex items-center gap-1.5"
+            >
+              <RotateCcw size={15} /> Restablecer
+            </button>
+          )}
           <button
             type="button"
             onClick={handleSave}

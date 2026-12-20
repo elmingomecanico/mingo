@@ -512,7 +512,7 @@ export default function POS() {
   const searchTerms = searchCode.toLowerCase().split(' ').filter(t => t.trim() !== '');
   const filteredProducts = allItems.filter(p => {
     const compatText = (p.compatibilidad || []).join(' ');
-    const textToSearch = `${p.name} ${p.id} ${p.cat || ''} ${compatText}`.toLowerCase();
+    const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''} ${compatText}`.toLowerCase();
     return searchTerms.every(term => textToSearch.includes(term));
   });
 
@@ -599,12 +599,19 @@ export default function POS() {
 
   const descuentoEval = evalClienteDescuento(clienteActualObj, metodoPago);
 
+  const getItemGrossSubtotal = (item) => {
+    if (item?.es_venta_granel && item?.subtotal_granel !== undefined && item?.subtotal_granel !== null) {
+      return Math.max(0, Number(Number(item.subtotal_granel).toFixed(2)));
+    }
+    return Number(((Number(item?.price || 0)) * (Number(item?.qty || 0))).toFixed(2));
+  };
+
   // Determinación estricta y blindada del descuento de un ítem según los 3 niveles:
   // 1. Cliente con Privilegios: descuento automático fijado por gerencia (o 0 si el método no califica). Cajero bloqueado.
   // 2. Cliente Registrado sin Privilegios: 0.00 siempre. Cajero bloqueado.
   // 3. Cliente de Mostrador: descuento manual/promoción editable por el cajero.
   const getItemDiscount = (item) => {
-    const itemTotal = (item.price || 0) * (item.qty || 1);
+    const itemTotal = getItemGrossSubtotal(item);
     if (!isMostrador) {
       if (hasPrivilegios && descuentoEval.aplica) {
         return Number(((itemTotal * (clienteActualObj.descuento_fijo || 0)) / 100).toFixed(2));
@@ -615,7 +622,7 @@ export default function POS() {
   };
 
   const getItemDiscountPercent = (item) => {
-    const itemTotal = (item.price || 0) * (item.qty || 1);
+    const itemTotal = getItemGrossSubtotal(item);
     if (!isMostrador) {
       if (hasPrivilegios && descuentoEval.aplica) {
         return clienteActualObj.descuento_fijo || 0;
@@ -636,7 +643,7 @@ export default function POS() {
       if (newEval.aplica) {
         // Se activa el descuento para este método
         updatedCart = cart.map(item => {
-          const itemTotal = item.price * item.qty;
+          const itemTotal = getItemGrossSubtotal(item);
           const autoDesc = Number(((itemTotal * newEval.porcentaje) / 100).toFixed(2));
           return {
             ...item,
@@ -703,7 +710,7 @@ export default function POS() {
       if (clientData && (clientData.descuento_fijo || 0) > 0) {
         if (aplica) {
           updatedCart = cart.map(item => {
-            const itemTotal = item.price * item.qty;
+            const itemTotal = getItemGrossSubtotal(item);
             const autoDesc = Number(((itemTotal * porcentaje) / 100).toFixed(2));
             return {
               ...item,
@@ -769,29 +776,47 @@ export default function POS() {
       discountPercent: initialDiscountPercent,
       discountMode: initialDiscountMode,
       isEditing,
-      existingCartItemId: existingCartItem ? getItemKey(existingCartItem) : null
+      existingCartItemId: existingCartItem ? getItemKey(existingCartItem) : null,
+      subtotal_granel: existingCartItem?.subtotal_granel,
+      ajuste_granel: existingCartItem?.ajuste_granel,
+      es_venta_granel: existingCartItem?.es_venta_granel,
+      unidad_granel: existingCartItem?.unidad_granel
     });
 
     setSearchCode('');
   };
 
   // Guardar o actualizar producto configurado desde el modal
-  const handleSaveProductConfig = ({ product, sucursal: chosenSucursal, qty, discount, discountPercent, discountMode, isEditing, existingCartItemId }) => {
+  const handleSaveProductConfig = ({
+    product,
+    sucursal: chosenSucursal,
+    qty,
+    discount,
+    discountPercent,
+    discountMode,
+    isEditing,
+    existingCartItemId,
+    es_venta_granel = false,
+    unidad_granel = '',
+    ajuste_granel = 0,
+    subtotal_granel = null
+  }) => {
     const finalSucursal = chosenSucursal || sucursal;
     const targetCartId = `${product.id}__${finalSucursal}`;
     const stockDisponible = product.type === 'servicio' ? 999999 : getStock(product.id, finalSucursal);
     const allowsNeg = canSellNegative(product, politicasInventario);
+    const roundedQty = Math.round((Number(qty) || 0) * 1000) / 1000;
 
-    if (product.type !== 'servicio' && !allowsNeg && qty > stockDisponible) {
+    if (product.type !== 'servicio' && !allowsNeg && roundedQty > stockDisponible) {
       toast.error(`Stock insuficiente en ${getBranchName(finalSucursal)}. Solo quedan ${stockDisponible} unidades disponibles.`);
       return;
     }
 
-    if (product.type !== 'servicio' && allowsNeg && (stockDisponible <= 0 || qty > stockDisponible)) {
-      toast(`⚡ "${product.name}" cargado en negativo (${qty} uds vs ${stockDisponible} en sistema). Urgencia autorizada.`, { icon: '⚠️', duration: 4000 });
+    if (product.type !== 'servicio' && allowsNeg && (stockDisponible <= 0 || roundedQty > stockDisponible)) {
+      toast(`⚡ "${product.name}" cargado en negativo (${roundedQty} uds vs ${stockDisponible} en sistema). Urgencia autorizada.`, { icon: '⚠️', duration: 4000 });
     }
 
-    if (qty <= 0) {
+    if (roundedQty <= 0) {
       if (isEditing && existingCartItemId) {
         setCart(cart.filter(c => getItemKey(c) !== existingCartItemId));
         toast.success('Producto removido de la factura');
@@ -800,38 +825,47 @@ export default function POS() {
       return;
     }
 
+    const bulkFields = {
+      es_venta_granel: Boolean(es_venta_granel),
+      unidad_granel: es_venta_granel ? (unidad_granel || 'Litro') : '',
+      ajuste_granel: es_venta_granel ? Number(ajuste_granel || 0) : 0,
+      subtotal_granel: es_venta_granel && subtotal_granel !== null ? Number(subtotal_granel) : null
+    };
+
     if (isEditing && existingCartItemId) {
       if (existingCartItemId !== targetCartId) {
         // Cambió de sucursal
         const remaining = cart.filter(c => getItemKey(c) !== existingCartItemId);
         const alreadyInNew = remaining.find(c => getItemKey(c) === targetCartId);
         if (alreadyInNew) {
-          const combinedQty = qty;
           setCart(remaining.map(c => getItemKey(c) === targetCartId ? {
             ...c,
-            qty: combinedQty,
+            qty: roundedQty,
             discount,
             discountPercent,
-            discountMode
+            discountMode,
+            ...bulkFields
           } : c));
         } else {
           setCart([...remaining, {
             ...product,
             cartItemId: targetCartId,
             sucursal: finalSucursal,
-            qty,
+            qty: roundedQty,
             discount,
             discountPercent,
-            discountMode
+            discountMode,
+            ...bulkFields
           }]);
         }
       } else {
         setCart(cart.map(c => getItemKey(c) === existingCartItemId ? {
           ...c,
-          qty,
+          qty: roundedQty,
           discount,
           discountPercent,
-          discountMode
+          discountMode,
+          ...bulkFields
         } : c));
       }
       toast.success(`Artículo actualizado: ${product.name}`);
@@ -839,28 +873,41 @@ export default function POS() {
       // Nuevo artículo agregado
       const existing = cart.find(item => getItemKey(item) === targetCartId);
       if (existing) {
-        const newTotal = existing.qty + qty;
-        if (product.type !== 'servicio' && newTotal > stockDisponible) {
+        const newTotal = Math.round(((Number(existing.qty) || 0) + roundedQty) * 1000) / 1000;
+        if (product.type !== 'servicio' && !allowsNeg && newTotal > stockDisponible) {
           toast.error(`Supera el stock disponible en ${getBranchName(finalSucursal)} (${stockDisponible}).`);
           return;
         }
+        const combinedBulkSubtotal = bulkFields.es_venta_granel
+          ? Number(((Number(existing.subtotal_granel ?? (existing.price * existing.qty))) + (bulkFields.subtotal_granel ?? (product.price * roundedQty))).toFixed(2))
+          : null;
+        const combinedBulkAjuste = bulkFields.es_venta_granel
+          ? Number((combinedBulkSubtotal - (Number(product.price) * newTotal)).toFixed(2))
+          : 0;
         setCart(cart.map(item => getItemKey(item) === targetCartId ? {
           ...item,
           qty: newTotal,
           discount: discount || item.discount,
           discountPercent: discountPercent || item.discountPercent,
-          discountMode: discountMode || item.discountMode
+          discountMode: discountMode || item.discountMode,
+          ...(bulkFields.es_venta_granel ? {
+            es_venta_granel: true,
+            unidad_granel: bulkFields.unidad_granel,
+            subtotal_granel: combinedBulkSubtotal,
+            ajuste_granel: combinedBulkAjuste
+          } : {})
         } : item));
-        toast.success(`Se agregaron +${qty} a ${product.name}`);
+        toast.success(`Se agregaron +${roundedQty} a ${product.name}`);
       } else {
         setCart([...cart, {
           ...product,
           cartItemId: targetCartId,
           sucursal: finalSucursal,
-          qty,
+          qty: roundedQty,
           discount,
           discountPercent,
-          discountMode
+          discountMode,
+          ...bulkFields
         }]);
         toast.success(`Agregado a la factura: ${product.name}`);
       }
@@ -910,9 +957,10 @@ export default function POS() {
     if (!code || !code.trim()) return;
     const cleanCode = code.trim().toLowerCase();
     
-    // 1. Buscar coincidencia exacta por ID o código de barras
+    // 1. Buscar coincidencia exacta por ID, código visible o código de barras
     let match = allItems.find(p => 
       p.id?.toLowerCase() === cleanCode || 
+      (p.codigo_visible && p.codigo_visible.toString().toLowerCase() === cleanCode) ||
       (p.barcode && p.barcode.toString().toLowerCase() === cleanCode) ||
       (p.codigo_barra && p.codigo_barra.toString().toLowerCase() === cleanCode)
     );
@@ -920,7 +968,7 @@ export default function POS() {
     // 2. Si no es exacto, buscar si hay una coincidencia parcial única
     if (!match) {
       const candidates = allItems.filter(p => {
-        const textToSearch = `${p.name} ${p.id} ${p.cat || ''}`.toLowerCase();
+        const textToSearch = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''}`.toLowerCase();
         return textToSearch.includes(cleanCode);
       });
       if (candidates.length === 1) {
@@ -937,10 +985,11 @@ export default function POS() {
     }
   };
 
-  const updateCartQty = (targetCartId, newQty) => {
+  const updateCartQty = (targetCartId, rawNewQty) => {
     const item = cart.find(c => getItemKey(c) === targetCartId);
     if (!item) return;
 
+    const newQty = Math.round((Number(rawNewQty) || 0) * 1000) / 1000;
     if (newQty <= 0) {
       setCart(cart.filter(c => getItemKey(c) !== targetCartId));
       return;
@@ -956,7 +1005,8 @@ export default function POS() {
       }
     }
 
-    const itemTotal = item.price * newQty;
+    const updatedBulkSubtotal = item.es_venta_granel ? Number((Number(item.price || 0) * newQty).toFixed(2)) : null;
+    const itemTotal = item.es_venta_granel ? updatedBulkSubtotal : Number((Number(item.price || 0) * newQty).toFixed(2));
     let finalDiscount = item.discount || 0;
     let finalPercent = item.discountPercent || 0;
 
@@ -982,7 +1032,8 @@ export default function POS() {
       ...c, 
       qty: newQty, 
       discount: finalDiscount,
-      discountPercent: finalPercent
+      discountPercent: finalPercent,
+      ...(item.es_venta_granel ? { subtotal_granel: updatedBulkSubtotal, ajuste_granel: 0 } : {})
     } : c));
   };
 
@@ -1011,7 +1062,7 @@ export default function POS() {
     // Si ya existe otra fila del mismo producto en la nueva sucursal, combinarla
     const existingSame = cart.find(c => getItemKey(c) === newCartId);
     if (existingSame) {
-      const totalCombinedQty = existingSame.qty + item.qty;
+      const totalCombinedQty = Math.round(((Number(existingSame.qty) || 0) + (Number(item.qty) || 0)) * 1000) / 1000;
       const stockInNew = getStock(item.id, newSucursal);
       if (item.type !== 'servicio' && !allowsNeg && totalCombinedQty > stockInNew) {
         toast.error(`⚠️ No se puede combinar: supera el stock disponible en ${getBranchName(newSucursal)} (${stockInNew}).`);
@@ -1019,7 +1070,10 @@ export default function POS() {
       }
       setCart(cart.filter(c => getItemKey(c) !== oldCartId).map(c => {
         if (getItemKey(c) === newCartId) {
-          const itemTotal = c.price * totalCombinedQty;
+          const updatedSub = c.es_venta_granel
+            ? Number(((Number(c.subtotal_granel ?? (c.price * c.qty))) + getItemGrossSubtotal(item)).toFixed(2))
+            : null;
+          const itemTotal = c.es_venta_granel ? updatedSub : Number((c.price * totalCombinedQty).toFixed(2));
           const { aplica, porcentaje } = evalClienteDescuento(clienteActualObj, metodoPago);
           let newDesc = c.discount;
           let newPct = c.discountPercent;
@@ -1029,7 +1083,16 @@ export default function POS() {
           } else if (c.discountMode === '%') {
             newDesc = Number(((itemTotal * (newPct || 0)) / 100).toFixed(2));
           }
-          return { ...c, qty: totalCombinedQty, discount: newDesc, discountPercent: newPct };
+          return {
+            ...c,
+            qty: totalCombinedQty,
+            discount: newDesc,
+            discountPercent: newPct,
+            ...(c.es_venta_granel ? {
+              subtotal_granel: updatedSub,
+              ajuste_granel: Number((updatedSub - (Number(c.price || 0) * totalCombinedQty)).toFixed(2))
+            } : {})
+          };
         }
         return c;
       }));
@@ -1054,7 +1117,7 @@ export default function POS() {
     const val = Math.max(0, parseFloat(rawVal) || 0);
     setCart(cart.map(c => {
       if (getItemKey(c) === targetCartId) {
-        const itemTotal = c.price * c.qty;
+        const itemTotal = getItemGrossSubtotal(c);
         let finalDiscount = 0;
         let finalPercent = 0;
 
@@ -1084,7 +1147,7 @@ export default function POS() {
       if (getItemKey(c) === targetCartId) {
         const currentMode = c.discountMode || 'C$';
         const newMode = currentMode === '%' ? 'C$' : '%';
-        const itemTotal = c.price * c.qty;
+        const itemTotal = getItemGrossSubtotal(c);
         
         let finalPercent = c.discountPercent || 0;
         let finalDiscount = c.discount || 0;
@@ -1108,7 +1171,7 @@ export default function POS() {
     }));
   };
 
-  const subtotalBruto = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+  const subtotalBruto = cart.reduce((sum, item) => sum + getItemGrossSubtotal(item), 0);
   const totalDescuentos = cart.reduce((sum, item) => sum + getItemDiscount(item), 0);
   const total = Math.max(0, subtotalBruto - totalDescuentos);
 
@@ -1118,7 +1181,7 @@ export default function POS() {
 
   const branchBreakdown = uniqueSucursalesInCart.map(sucId => {
     const sucItems = cart.filter(it => (it.sucursal || sucursal) === sucId);
-    const subtotal = sucItems.reduce((sum, it) => sum + (it.price * it.qty), 0);
+    const subtotal = sucItems.reduce((sum, it) => sum + getItemGrossSubtotal(it), 0);
     const descuento = sucItems.reduce((sum, it) => sum + getItemDiscount(it), 0);
     const totalSuc = Math.max(0, subtotal - descuento);
     return {
@@ -1296,16 +1359,16 @@ export default function POS() {
 
       for (const branchId of branchIds) {
         const branchItems = groupedBySucursal[branchId];
-        const branchSubtotal = branchItems.reduce((sum, item) => sum + (item.price * item.qty), 0);
+        const branchSubtotal = branchItems.reduce((sum, item) => sum + getItemGrossSubtotal(item), 0);
         const branchDescuento = branchItems.reduce((sum, item) => sum + getItemDiscount(item), 0);
         const branchTotal = Math.max(0, branchSubtotal - branchDescuento);
 
         const branchSubtotalProductos = branchItems
           .filter(i => i.type !== 'servicio')
-          .reduce((sum, item) => sum + ((item.price * item.qty) - getItemDiscount(item)), 0);
+          .reduce((sum, item) => sum + (getItemGrossSubtotal(item) - getItemDiscount(item)), 0);
         const branchSubtotalServicios = branchItems
           .filter(i => i.type === 'servicio')
-          .reduce((sum, item) => sum + ((item.price * item.qty) - getItemDiscount(item)), 0);
+          .reduce((sum, item) => sum + (getItemGrossSubtotal(item) - getItemDiscount(item)), 0);
 
         // PASO 1: Descontar stock atómicamente verificando concurrencia y política de venta negativa ANTES de emitir factura
         const deductedItemsRollback = [];
@@ -1316,25 +1379,25 @@ export default function POS() {
             if (item.type !== 'servicio') {
               const prodCatalogObj = products.find(p => p.id === item.id) || item;
               const allowsNegative = canSellNegative(prodCatalogObj, politicasInventario);
-              const qtyToDeduct = Number(item.qty || 0);
+              const qtyToDeduct = Math.round((Number(item.qty) || 0) * 1000) / 1000;
               const invProdRef = ref(rtdb, `inventario/${branchId}/${item.id}/stock_actual`);
 
               let stockBefore = 0;
               const txResult = await runTransaction(invProdRef, (currentStock) => {
                 const cur = Number(currentStock) || 0;
-                if (!allowsNegative && (cur - qtyToDeduct) < 0) {
+                if (!allowsNegative && (cur - qtyToDeduct) < -0.0001) {
                   return; // Aborta la transacción si otro cajero agotó el stock un milisegundo antes
                 }
                 stockBefore = cur;
-                return cur - qtyToDeduct;
+                return Math.round((cur - qtyToDeduct) * 1000) / 1000;
               });
 
               if (!txResult.committed) {
                 throw new Error(`Stock insuficiente en tiempo real para "${item.name}". Otro usuario acaba de agotar las existencias disponibles.`);
               }
 
-              const stockAfter = Number(txResult.snapshot.val()) || 0;
-              stockBefore = stockAfter + qtyToDeduct;
+              const stockAfter = Math.round((Number(txResult.snapshot.val()) || 0) * 1000) / 1000;
+              stockBefore = Math.round((stockAfter + qtyToDeduct) * 1000) / 1000;
               deductedItemsRollback.push({ branchId, prodId: item.id, qty: qtyToDeduct });
               stockResultsMap[item.id] = { stockBefore, stockAfter };
             }
@@ -1343,7 +1406,7 @@ export default function POS() {
           // Si algún ítem falló por colisión de stock, revertir los ítems previos de este carrito
           for (const rb of deductedItemsRollback) {
             await runTransaction(ref(rtdb, `inventario/${rb.branchId}/${rb.prodId}/stock_actual`), (cur) => {
-              return (Number(cur) || 0) + rb.qty;
+              return Math.round(((Number(cur) || 0) + rb.qty) * 1000) / 1000;
             });
           }
           throw stockErr;
@@ -1399,6 +1462,7 @@ export default function POS() {
           items: branchItems.map(item => {
             const finalDesc = getItemDiscount(item);
             const finalPercent = getItemDiscountPercent(item);
+            const grossItem = getItemGrossSubtotal(item);
             const isPhysical = item.type !== 'servicio';
             
             let qtyPendiente = 0;
@@ -1408,7 +1472,7 @@ export default function POS() {
               if (custodiaModalidad === 'parcial') {
                 const userPnd = custodiaCantidades[item.id] !== undefined ? Number(custodiaCantidades[item.id]) : item.qty;
                 qtyPendiente = Math.min(item.qty, Math.max(0, userPnd));
-                qtyEntregadaInicial = Math.max(0, item.qty - qtyPendiente);
+                qtyEntregadaInicial = Math.max(0, Math.round((item.qty - qtyPendiente) * 1000) / 1000);
               } else {
                 qtyPendiente = item.qty;
                 qtyEntregadaInicial = 0;
@@ -1421,10 +1485,17 @@ export default function POS() {
               name: item.name,
               codigo_visible: item.codigo_visible || item.sku || null,
               cantidad: item.qty,
-              precio_unitario: item.price,
+              precio_unitario: (item.es_venta_granel && item.qty > 0)
+                ? Number((grossItem / item.qty).toFixed(2))
+                : item.price,
+              precio_base_catalogo: Number(item.price || 0),
+              es_venta_granel: Boolean(item.es_venta_granel),
+              unidad_granel: item.es_venta_granel ? (item.unidad_granel || 'Litro') : '',
+              ajuste_granel: item.es_venta_granel ? Number(item.ajuste_granel || 0) : 0,
+              subtotal_bruto: grossItem,
               descuento: finalDesc,
               descuento_porcentaje: finalPercent,
-              subtotal: (item.price * item.qty) - finalDesc,
+              subtotal: Number((grossItem - finalDesc).toFixed(2)),
               sucursal: branchId,
               cantidad_pendiente: qtyPendiente,
               cantidad_entregada_inicial: qtyEntregadaInicial
@@ -1437,6 +1508,7 @@ export default function POS() {
           [`ventas/${saleId}`]: newSale
         };
 
+        let createdPendingPayload = null;
         if (mercanciaQuedaPendiente) {
           const pendingKey = push(ref(rtdb, 'pendientes_entrega')).key;
           const pendingItems = newSale.items
@@ -1459,7 +1531,7 @@ export default function POS() {
             fecha: fechaVentaIso,
             despachado_por: cajeroResponsable,
             recibido_por: nombreFinalCliente,
-            cedula_recibe: clienteDataObj?.identificacion || '',
+            cedula_recibe: clienteDataObj?.cedula || clienteDataObj?.identificacion || '',
             observaciones: 'Entrega inicial en mostrador al momento de facturar',
             items_despachados: pendingItems.filter(it => it.cantidad_entregada > 0).map(it => ({
               id_producto: it.id_producto,
@@ -1470,14 +1542,17 @@ export default function POS() {
             }))
           }] : [];
 
-          atomicBatch[`pendientes_entrega/${pendingKey}`] = {
+          createdPendingPayload = {
             id: pendingKey,
             codigo_visible: `ENT-${humanId}`,
             fecha_creacion: fechaVentaIso,
+            id_venta: saleId,
             id_venta_origen: humanId,
+            numero_factura: humanId,
+            id_cliente: targetClienteId,
             cliente_nombre: nombreFinalCliente,
             cliente_telefono: clienteDataObj?.telefono1 || '',
-            cliente_identificacion: clienteDataObj?.identificacion || '',
+            cliente_identificacion: clienteDataObj?.cedula || clienteDataObj?.identificacion || '',
             sucursal: branchId,
             motivo: totalEntregadoInicial > 0 
               ? 'Entrega parcial en mostrador; saldo en custodia para retiro/montaje posterior'
@@ -1487,6 +1562,7 @@ export default function POS() {
             historial_despachos: initialDispatch,
             usuario_registro: cajeroResponsable
           };
+          atomicBatch[`pendientes_entrega/${pendingKey}`] = createdPendingPayload;
         }
 
         // PASO 3: Si el cobro es con Tarjeta o Transferencia, acreditar en la cuenta bancaria vinculada
@@ -1576,7 +1652,7 @@ export default function POS() {
         const serviciosEnEstaSuc = branchItems.filter(item => item.type === 'servicio');
         if (serviciosEnEstaSuc.length > 0 && selectedMecanico) {
           const otKey = push(ref(rtdb, 'ordenes_trabajo')).key;
-          const totalServicios = serviciosEnEstaSuc.reduce((sum, item) => sum + ((item.price * item.qty) - getItemDiscount(item)), 0);
+          const totalServicios = serviciosEnEstaSuc.reduce((sum, item) => sum + (getItemGrossSubtotal(item) - getItemDiscount(item)), 0);
           const repuestosOT = isMulti
             ? cart.filter(item => item.type !== 'servicio').map(r => ({
                 id_producto: r.id,
@@ -1608,7 +1684,7 @@ export default function POS() {
               id_servicio: s.id,
               nombre: s.name,
               cantidad: s.qty,
-              subtotal: (s.price * s.qty) - getItemDiscount(s)
+              subtotal: getItemGrossSubtotal(s) - getItemDiscount(s)
             })),
             total_servicios: totalServicios,
             comision_mecanico_porcentaje: selectedMecanico.comision || 50,
@@ -1643,6 +1719,22 @@ export default function POS() {
         // Ejecutar todas las escrituras de la factura en un solo bloque atómico
         await update(ref(rtdb), atomicBatch);
 
+        if (createdPendingPayload) {
+          notifyMovementByEmail({
+            evento: 'ordenes_entrega',
+            titulo: `Mercancía en Custodia / Pendiente de Retiro`,
+            folio: createdPendingPayload.codigo_visible,
+            sucursal: getBranchName(branchId, sucursalesList),
+            usuario: cajeroResponsable,
+            clienteOProveedor: nombreFinalCliente,
+            resumen: `Factura ${humanId} emitida con ${createdPendingPayload.items.length} artículo(s) en custodia (${createdPendingPayload.estado}).`,
+            items: createdPendingPayload.items.map((it) => ({
+              nombre: `${it.codigo_visible || ''} ${it.nombre || ''}`.trim(),
+              cantidad: it.cantidad_total
+            }))
+          });
+        }
+
         // PASO 8: Actualizar atómicamente los acumuladores del turno de caja activo
         if (activeTurno?.id) {
           await runTransaction(ref(rtdb, `turnos_caja/${activeTurno.id}`), (turnoData) => {
@@ -1671,7 +1763,7 @@ export default function POS() {
           items: branchItems.map((it) => ({
             nombre: it.name,
             cantidad: it.qty,
-            subtotal: (it.price * it.qty) - getItemDiscount(it)
+            subtotal: getItemGrossSubtotal(it) - getItemDiscount(it)
           }))
         });
       }
@@ -2241,22 +2333,21 @@ export default function POS() {
                   {!loading && filteredProducts.map(p => {
                     const isService = p.type === 'servicio';
                     const stockCurrent = isService ? '∞' : getStock(p.id, sucursal);
-                    const stockSuc1 = isService ? '∞' : getStock(p.id, 'SUC-01');
-                    const stockSuc2 = isService ? '∞' : getStock(p.id, 'SUC-02');
                     const totalStock = isService ? '∞' : getTotalStock(p.id);
                     const hasStockInCurrent = isService || stockCurrent > 0;
                     const hasStockAnywhere = isService || totalStock > 0;
+                    const allowsNeg = isService || canSellNegative(p, politicasInventario);
 
                     // Sucursal alternativa con stock si en la actual no hay
                     const otherSucWithStock = !isService && !hasStockInCurrent
-                      ? SUCURSALES.find(s => s.id !== sucursal && getStock(p.id, s.id) > 0)
+                      ? sucursalesList.find(s => s.id !== sucursal && getStock(p.id, s.id) > 0)
                       : null;
 
                     return (
                       <div 
                         key={p.id} 
                         className={`p-3 flex items-center justify-between gap-3 hover:bg-blue-50/70 transition-colors ${
-                          !hasStockAnywhere ? 'opacity-50 bg-gray-50' : ''
+                          !hasStockAnywhere && !allowsNeg ? 'opacity-50 bg-gray-50' : ''
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2287,12 +2378,17 @@ export default function POS() {
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-mono text-xs font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded shrink-0">
-                                {p.id}
+                              <span className="font-mono text-xs font-bold text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded shrink-0">
+                                {p.codigo_visible || p.id}
                               </span>
                               <p className="font-bold text-gray-800 text-sm break-words">
                                 {isService ? '🔧 ' : ''}{p.name}
                               </p>
+                              {!isService && p.venta_granel && (
+                                <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">
+                                  🧪 Granel
+                                </span>
+                              )}
                             </div>
 
                             {p.compatibilidad && p.compatibilidad.length > 0 && (
@@ -2304,23 +2400,26 @@ export default function POS() {
                             {/* EXISTENCIA POR SUCURSAL */}
                             {!isService ? (
                               <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                  stockSuc1 > 0 
-                                    ? (sucursal === 'SUC-01' ? 'bg-blue-100 text-blue-800 border-blue-300 font-black ring-1 ring-blue-300' : 'bg-blue-50 text-blue-700 border-blue-200')
-                                    : 'bg-gray-100 text-gray-400 border-gray-200'
-                                }`}>
-                                  Principal: {stockSuc1} {sucursal === 'SUC-01' ? '📍' : ''}
-                                </span>
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                  stockSuc2 > 0 
-                                    ? (sucursal === 'SUC-02' ? 'bg-purple-100 text-purple-800 border-purple-300 font-black ring-1 ring-purple-300' : 'bg-purple-50 text-purple-700 border-purple-200')
-                                    : 'bg-gray-100 text-gray-400 border-gray-200'
-                                }`}>
-                                  Norte: {stockSuc2} {sucursal === 'SUC-02' ? '📍' : ''}
-                                </span>
-                                {!hasStockInCurrent && hasStockAnywhere && otherSucWithStock && (
+                                {sucursalesList.map(sucItem => {
+                                  const stSuc = getStock(p.id, sucItem.id);
+                                  const isCur = sucItem.id === sucursal;
+                                  const labelSuc = sucItem.codigo_visible || sucItem.short || sucItem.nombre || sucItem.id;
+                                  return (
+                                    <span
+                                      key={sucItem.id}
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                        stSuc > 0
+                                          ? (isCur ? 'bg-blue-100 text-blue-800 border-blue-300 font-black ring-1 ring-blue-300' : 'bg-blue-50 text-blue-700 border-blue-200')
+                                          : 'bg-gray-100 text-gray-500 border-gray-200'
+                                      }`}
+                                    >
+                                      {labelSuc}: {stSuc} {isCur ? '📍' : ''}
+                                    </span>
+                                  );
+                                })}
+                                {!hasStockInCurrent && hasStockAnywhere && otherSucWithStock && puedeFacturarMultisucursal && (
                                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 animate-pulse flex items-center gap-1">
-                                    <Sparkles size={10} /> Facturable desde {otherSucWithStock.short}
+                                    <Sparkles size={10} /> Facturable desde {otherSucWithStock.codigo_visible || otherSucWithStock.short || otherSucWithStock.id}
                                   </span>
                                 )}
                               </div>
@@ -2333,7 +2432,7 @@ export default function POS() {
                         </div>
 
                         {/* PRECIO Y BOTONES DE ACCIÓN */}
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
                           <span className="font-black text-blue-700 text-base min-w-[70px] text-right">
                             C$ {p.price}
                           </span>
@@ -2357,7 +2456,7 @@ export default function POS() {
                                 <Plus size={14} /> Agregar ({getBranchShort(sucursal)})
                               </button>
                               {/* Botón rápido opcional para agregar desde la otra sucursal si tiene existencia */}
-                              {SUCURSALES.filter(s => s.id !== sucursal && getStock(p.id, s.id) > 0).map(otherSuc => (
+                              {puedeFacturarMultisucursal && sucursalesList.filter(s => s.id !== sucursal && getStock(p.id, s.id) > 0).map(otherSuc => (
                                 <button
                                   key={otherSuc.id}
                                   type="button"
@@ -2365,18 +2464,39 @@ export default function POS() {
                                   className="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all active:scale-95"
                                   title={`Facturar desde ${otherSuc.nombre} (${getStock(p.id, otherSuc.id)} disp.)`}
                                 >
-                                  <Plus size={12} /> {otherSuc.short}
+                                  <Plus size={12} /> {otherSuc.codigo_visible || otherSuc.short || otherSuc.id}
                                 </button>
                               ))}
                             </div>
-                          ) : hasStockAnywhere && otherSucWithStock ? (
+                          ) : allowsNeg ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openProductModal(p, sucursal)}
+                                className="bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer"
+                                title={`Facturar en negativo desde ${getBranchName(sucursal)} (Autorizado por Gerencia)`}
+                              >
+                                <Plus size={14} /> ⚡ Negativo ({getBranchShort(sucursal)})
+                              </button>
+                              {hasStockAnywhere && otherSucWithStock && puedeFacturarMultisucursal && (
+                                <button 
+                                  type="button"
+                                  onClick={() => openProductModal(p, otherSucWithStock.id)}
+                                  className="bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer"
+                                  title={`O facturar con existencia desde ${otherSucWithStock.nombre}`}
+                                >
+                                  <Plus size={12} /> {otherSucWithStock.codigo_visible || otherSucWithStock.short || otherSucWithStock.id} ({getStock(p.id, otherSucWithStock.id)})
+                                </button>
+                              )}
+                            </div>
+                          ) : hasStockAnywhere && otherSucWithStock && puedeFacturarMultisucursal ? (
                             <button 
                               type="button"
                               onClick={() => openProductModal(p, otherSucWithStock.id)}
                               className="bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm active:scale-95 transition-all"
                               title={`Agotado en ${getBranchShort(sucursal)}. Facturar desde ${otherSucWithStock.nombre}`}
                             >
-                              <Plus size={14} /> Facturar de {otherSucWithStock.short} ({getStock(p.id, otherSucWithStock.id)})
+                              <Plus size={14} /> Facturar de {otherSucWithStock.codigo_visible || otherSucWithStock.short || otherSucWithStock.id} ({getStock(p.id, otherSucWithStock.id)})
                             </button>
                           ) : (
                             <span className="text-xs font-bold text-red-500 bg-red-50 px-2 py-1 rounded-lg border border-red-200">
@@ -2424,11 +2544,11 @@ export default function POS() {
                     {cart.map((item) => {
                       const itemKey = getItemKey(item);
                       const effectiveDiscount = getItemDiscount(item);
-                      const effectivePercent = getItemDiscountPercent(item);
-                      const itemSubtotal = (item.price * item.qty) - effectiveDiscount;
-                      const isPercentMode = item.discountMode === '%';
+                      const grossSubtotal = getItemGrossSubtotal(item);
+                      const itemSubtotal = grossSubtotal - effectiveDiscount;
                       const itemBranch = item.sucursal || sucursal;
                       const stockInBranch = item.type === 'servicio' ? '∞' : getStock(item.id, itemBranch);
+                      const stepQty = item.es_venta_granel ? 0.25 : 1;
                       return (
                         <div 
                           key={itemKey}
@@ -2477,6 +2597,11 @@ export default function POS() {
                                   }`}>
                                     📍 {getBranchShort(itemBranch)} ({stockInBranch} disp.)
                                   </span>
+                                  {item.es_venta_granel && (
+                                    <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
+                                      🧪 Granel ({item.unidad_granel || 'Litro'})
+                                    </span>
+                                  )}
                                 </div>
 
                                 <h3 className="font-black text-gray-900 text-sm sm:text-base mt-1 leading-snug">
@@ -2503,20 +2628,20 @@ export default function POS() {
                               <div className="flex items-center bg-white border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
                                 <button 
                                   type="button"
-                                  onClick={() => updateCartQty(itemKey, item.qty - 1)}
+                                  onClick={() => updateCartQty(itemKey, Math.round((item.qty - stepQty) * 1000) / 1000)}
                                   className="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-bold active:scale-95"
-                                  title="Restar 1"
+                                  title={`Restar ${stepQty}`}
                                 >
                                   <Minus size={14} />
                                 </button>
-                                <span className="w-9 text-center font-black text-gray-800 text-sm">
+                                <span className="min-w-10 px-1 text-center font-black text-gray-800 text-sm">
                                   {item.qty}
                                 </span>
                                 <button 
                                   type="button"
-                                  onClick={() => updateCartQty(itemKey, item.qty + 1)}
+                                  onClick={() => updateCartQty(itemKey, Math.round((item.qty + stepQty) * 1000) / 1000)}
                                   className="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-bold active:scale-95"
-                                  title="Sumar 1"
+                                  title={`Sumar ${stepQty}`}
                                 >
                                   <Plus size={14} />
                                 </button>
@@ -2546,8 +2671,19 @@ export default function POS() {
 
                             {/* Detalle numérico: Precio unitario y Subtotal */}
                             <div className="text-right">
-                              <div className="text-xs text-gray-500 font-medium flex items-center gap-1 justify-end">
-                                <span>{item.qty} × C$ {item.price.toFixed(2)}</span>
+                              <div className="text-xs text-gray-500 font-medium flex items-center gap-1 justify-end flex-wrap">
+                                {item.es_venta_granel ? (
+                                  <>
+                                    <span>{item.qty} {item.unidad_granel || 'L'} × C$ {Number(item.price || 0).toFixed(2)}</span>
+                                    {Number(item.ajuste_granel || 0) !== 0 && (
+                                      <span className={`font-bold ${item.ajuste_granel > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                        ({item.ajuste_granel > 0 ? `+C$ ${Number(item.ajuste_granel).toFixed(2)}` : `-C$ ${Math.abs(Number(item.ajuste_granel)).toFixed(2)}`})
+                                      </span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span>{item.qty} × C$ {item.price.toFixed(2)}</span>
+                                )}
                                 {effectiveDiscount > 0 && (
                                   <span className="text-red-600 font-bold">(- C$ {effectiveDiscount.toFixed(2)})</span>
                                 )}

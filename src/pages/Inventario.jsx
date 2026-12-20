@@ -117,6 +117,7 @@ export default function Inventario() {
     codigo_visible: '', name: '', price: '', cost: '', cat: '', stock_actual: 0, stock_minimo: 0, ubicacion: '', compatibilidad: [], image: '', images: [],
     permitir_negativo: 'heredar', permite_descuento: true, descuento_maximo: 15,
     aplica_mano_obra: false, id_servicio_asociado: '', nombre_mano_obra: '', precio_mano_obra: '',
+    venta_granel: false, unidad_granel: 'Litro',
     guardar_en_varias_sucursales: false,
     sucursales_destino: ['SUC-01']
   });
@@ -437,7 +438,9 @@ export default function Inventario() {
         aplica_mano_obra: Boolean(prod.aplica_mano_obra),
         id_servicio_asociado: prod.id_servicio_asociado || '',
         nombre_mano_obra: prod.nombre_mano_obra || '',
-        precio_mano_obra: prod.precio_mano_obra !== undefined && prod.precio_mano_obra !== null ? prod.precio_mano_obra : ''
+        precio_mano_obra: prod.precio_mano_obra !== undefined && prod.precio_mano_obra !== null ? prod.precio_mano_obra : '',
+        venta_granel: Boolean(prod.venta_granel),
+        unidad_granel: prod.unidad_granel || 'Litro'
       });
 
       // Si el producto tiene un paquete en Cloudflare R2 (bundle_url), cargar las fotos en el formulario
@@ -470,6 +473,7 @@ export default function Inventario() {
         name: '', price: '', cost: '', cat: '', stock_actual: 0, stock_minimo: 0, ubicacion: '', compatibilidad: [], image: '', images: [],
         permitir_negativo: 'heredar', permite_descuento: true, descuento_maximo: 15,
         aplica_mano_obra: false, id_servicio_asociado: '', nombre_mano_obra: '', precio_mano_obra: '',
+        venta_granel: false, unidad_granel: 'Litro',
         guardar_en_varias_sucursales: false,
         sucursales_destino: allSucursalIds
       });
@@ -684,6 +688,8 @@ export default function Inventario() {
         id_servicio_asociado: formData.aplica_mano_obra ? (formData.id_servicio_asociado || '') : '',
         nombre_mano_obra: formData.aplica_mano_obra ? (formData.nombre_mano_obra?.trim() || '') : '',
         precio_mano_obra: formData.aplica_mano_obra ? (Number(formData.precio_mano_obra) || 0) : 0,
+        venta_granel: Boolean(formData.venta_granel),
+        unidad_granel: formData.venta_granel ? (formData.unidad_granel || 'Litro') : '',
         fecha_actualizacion: new Date().toISOString()
       });
 
@@ -764,7 +770,12 @@ export default function Inventario() {
     try {
       const pid = ajusteForm.id_producto.value;
       const pname = ajusteForm.id_producto.label;
-      const nuevo = Number(ajusteForm.nuevo_stock);
+      const nuevoRaw = Number(ajusteForm.nuevo_stock);
+      if (isNaN(nuevoRaw)) {
+        setIsSubmitting(false);
+        return toast.error("Ingrese un valor numérico válido para el stock.");
+      }
+      const nuevo = Math.round(nuevoRaw * 1000) / 1000;
       const currentUser = JSON.parse(localStorage.getItem('mingo_user') || '{}');
 
       // Ejecutar transacción atómica sobre stock_actual para conocer el stock anterior real en servidor
@@ -775,7 +786,7 @@ export default function Inventario() {
         return nuevo;
       });
 
-      const diff = nuevo - stockAnteriorReal;
+      const diff = Math.round((nuevo - stockAnteriorReal) * 1000) / 1000;
       if (diff === 0) {
         setIsSubmitting(false);
         return toast.error("El nuevo stock es igual al stock actual en servidor.");
@@ -982,17 +993,17 @@ export default function Inventario() {
             </button>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm whitespace-nowrap">
-              <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
+          <div className="max-h-[68vh] overflow-x-auto overflow-y-auto custom-scrollbar relative border-t border-gray-100">
+            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+              <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 sticky top-0 z-10 text-xs">
                 <tr>
-                  <th className="p-4">Img / Cód</th>
-                  <th className="p-4">Producto y Compatibilidad</th>
-                  <th className="p-4">Categoría</th>
-                  <th className="p-4 text-right">Precio Venta</th>
-                  <th className="p-4 text-center">Disponibilidad & Custodia</th>
-                  <th className="p-4">Ubicación</th>
-                  <th className="p-4 text-center">Acciones</th>
+                  <th className="px-2.5 py-3 sm:px-3">Img / Cód</th>
+                  <th className="px-2.5 py-3 sm:px-3">Producto y Compatibilidad</th>
+                  <th className="px-2.5 py-3 sm:px-3">Categoría</th>
+                  <th className="px-2.5 py-3 sm:px-3 text-right">Precio Venta</th>
+                  <th className="px-2.5 py-3 sm:px-3 text-center">Disponibilidad & Custodia</th>
+                  <th className="px-2.5 py-3 sm:px-3">Ubicación</th>
+                  <th className="px-2.5 py-3 sm:px-3 text-center sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -1003,24 +1014,23 @@ export default function Inventario() {
                 ) : (
                   filtered.map(prod => {
                     const inv = inventory[prod.id] || { stock_actual: 0 };
-                    const stockNeto = Number(inv.stock_actual) || 0;
-                    const enCustodia = Number(custodiaPorProducto[prod.id]) || 0;
+                    const stockNeto = Math.round((Number(inv.stock_actual) || 0) * 1000) / 1000;
+                    const enCustodia = Math.round((Number(custodiaPorProducto[prod.id]) || 0) * 1000) / 1000;
                     // Stock físico estimado en bodega:
                     // Si stockNeto >= 0: las unidades en custodia están en bodega + las unidades disponibles
                     // Si stockNeto < 0: hay déficit por compras aún no recibidas
-                    const stockFisico = stockNeto >= 0 ? (stockNeto + enCustodia) : Math.max(0, enCustodia + stockNeto);
+                    const stockFisico = Math.round((stockNeto >= 0 ? (stockNeto + enCustodia) : Math.max(0, enCustodia + stockNeto)) * 1000) / 1000;
                     const deficitPendiente = stockNeto < 0 ? Math.abs(stockNeto) : 0;
-                    const isLowStock = stockNeto <= (inv.stock_minimo || 0);
                     
                     return (
-                      <tr key={prod.id} className="hover:bg-gray-50 transition-colors">
-                        <td className="p-4">
-                          <div className="flex items-center gap-3">
+                      <tr key={prod.id} className="group hover:bg-gray-50 transition-colors">
+                        <td className="px-2.5 py-2.5 sm:px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
                             {prod.image ? (
-                              <div className="relative group cursor-pointer" onClick={() => setSelectedPreviewProduct(prod)} title="Ver fotos en grande">
-                                <img src={prod.image} alt={prod.name} className="w-10 h-10 rounded-lg object-cover border border-gray-200 shadow-sm transition-opacity group-hover:opacity-80" />
-                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/20 rounded-lg transition-opacity">
-                                  <Maximize2 size={16} className="text-white drop-shadow" />
+                              <div className="relative group/img cursor-pointer shrink-0" onClick={() => setSelectedPreviewProduct(prod)} title="Ver fotos en grande">
+                                <img src={prod.image} alt={prod.name} className="w-9 h-9 rounded-lg object-cover border border-gray-200 shadow-sm transition-opacity group-hover/img:opacity-80" />
+                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/img:opacity-100 bg-black/20 rounded-lg transition-opacity">
+                                  <Maximize2 size={14} className="text-white drop-shadow" />
                                 </div>
                                 {(prod.total_fotos > 1 || prod.bundle_url) && (
                                   <span className="absolute -bottom-1 -right-1 bg-blue-600 text-white text-[9px] font-bold px-1 rounded-full shadow flex items-center gap-0.5">
@@ -1029,20 +1039,25 @@ export default function Inventario() {
                                 )}
                               </div>
                             ) : (
-                              <div className="w-10 h-10 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-300">
-                                <Package size={20} />
+                              <div className="w-9 h-9 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-300 shrink-0">
+                                <Package size={18} />
                               </div>
                             )}
                             <div className="flex flex-col">
-                              <span className="font-mono font-bold text-xs text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                              <span className="font-mono font-bold text-xs text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
                                 {prod.codigo_visible || prod.id}
                               </span>
                             </div>
                           </div>
                         </td>
-                        <td className="p-4">
-                          <p className="font-bold text-gray-800">{prod.name}</p>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <td className="px-2.5 py-2.5 sm:px-3 min-w-[200px] max-w-[340px] whitespace-normal break-words">
+                          <p className="font-bold text-gray-800 leading-snug">{prod.name}</p>
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {prod.venta_granel && (
+                              <span className="bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Habilitado para venta fraccionada/granel">
+                                🧪 Granel ({prod.unidad_granel || 'Litro'})
+                              </span>
+                            )}
                             {canSellNegative(prod, politicas) ? (
                               <span className="bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1" title="Venta en negativo permitida por gerencia">
                                 ⚡ Venta Negativa Autorizada
@@ -1078,11 +1093,13 @@ export default function Inventario() {
                             </div>
                           )}
                         </td>
-                        <td className="p-4 text-gray-600">
+                        <td className="px-2.5 py-2.5 sm:px-3 text-gray-600 whitespace-nowrap">
                           <span className="bg-gray-100 px-2 py-1 rounded text-xs">{prod.cat || 'N/A'}</span>
                         </td>
-                        <td className="p-4 text-right font-medium text-emerald-600">C$ {prod.price}</td>
-                        <td className="p-4 text-center">
+                        <td className="px-2.5 py-2.5 sm:px-3 text-right font-bold text-emerald-600 whitespace-nowrap">
+                          C$ {prod.price}
+                        </td>
+                        <td className="px-2.5 py-2.5 sm:px-3 text-center whitespace-nowrap">
                           <div className="flex flex-col items-center gap-1">
                             <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black shadow-sm ${
                               stockNeto > (inv.stock_minimo || 0)
@@ -1109,22 +1126,24 @@ export default function Inventario() {
                             </div>
                           </div>
                         </td>
-                        <td className="p-4 text-gray-500">{inv.ubicacion || '-'}</td>
-                        <td className="p-4 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
+                        <td className="px-2.5 py-2.5 sm:px-3 text-gray-500 max-w-[120px] truncate" title={inv.ubicacion || '-'}>
+                          {inv.ubicacion || '-'}
+                        </td>
+                        <td className="px-2.5 py-2.5 sm:px-3 text-center sticky right-0 bg-white group-hover:bg-gray-50 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
+                          <div className="flex items-center justify-center gap-1">
                             <button 
                               onClick={() => handleOpenModal(prod)}
-                              className="text-blue-500 hover:text-blue-700 hover:bg-blue-50 p-2 rounded transition-colors"
+                              className="text-blue-500 hover:text-blue-700 hover:bg-blue-50 p-1.5 rounded transition-colors cursor-pointer"
                               title="Editar Producto"
                             >
-                              <Edit2 size={18} />
+                              <Edit2 size={17} />
                             </button>
                             <button 
                               onClick={() => handleDeleteProduct(prod.id, prod.name)}
-                              className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded transition-colors"
+                              className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1.5 rounded transition-colors cursor-pointer"
                               title="Eliminar Producto"
                             >
-                              <Trash2 size={18} />
+                              <Trash2 size={17} />
                             </button>
                           </div>
                         </td>
@@ -1154,9 +1173,9 @@ export default function Inventario() {
             {ajustes.length === 0 ? (
               <div className="p-10 text-center text-gray-500">No hay ajustes registrados en esta sucursal.</div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
+              <div className="max-h-[68vh] overflow-x-auto overflow-y-auto custom-scrollbar">
+                <table className="w-full text-left text-xs sm:text-sm border-collapse">
+                  <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 sticky top-0 z-10">
                     <tr>
                       <th className="p-4">Fecha</th>
                       <th className="p-4">Producto</th>
@@ -1474,9 +1493,9 @@ export default function Inventario() {
             </div>
 
             {/* TABLA DE PRODUCTOS */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm whitespace-nowrap">
-                <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-200 uppercase text-[11px] tracking-wider">
+            <div className="max-h-[68vh] overflow-x-auto overflow-y-auto custom-scrollbar">
+              <table className="w-full text-left text-xs sm:text-sm border-collapse">
+                <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-200 uppercase text-[11px] tracking-wider sticky top-0 z-10">
                   <tr>
                     <th className="p-3.5">Producto</th>
                     <th className="p-3.5 text-center">Stock Actual (Sucursales)</th>
@@ -1490,7 +1509,7 @@ export default function Inventario() {
                   {(() => {
                     const terms = politicasSearch.toLowerCase().split(' ').filter(t => t.trim() !== '');
                     const listFiltered = products.filter(p => {
-                      const text = `${p.name} ${p.id} ${p.cat || ''}`.toLowerCase();
+                      const text = `${p.name} ${p.codigo_visible || ''} ${p.id} ${p.cat || ''}`.toLowerCase();
                       const matchText = terms.every(t => text.includes(t));
                       if (!matchText) return false;
                       if (politicasFilterNegativo !== 'todos') {
@@ -1530,7 +1549,7 @@ export default function Inventario() {
                                 </div>
                               )}
                               <div>
-                                <span className="font-mono text-[10px] text-gray-400 font-bold block">{p.id}</span>
+                                <span className="font-mono text-[10px] text-blue-700 font-bold block">{p.codigo_visible || p.id}</span>
                                 <span className="font-bold text-gray-900 block max-w-xs break-words" title={p.name}>{p.name}</span>
                                 <span className="text-[10px] text-gray-400">{p.cat || 'General'}</span>
                               </div>
@@ -1957,6 +1976,7 @@ export default function Inventario() {
                       <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Stock Actual</label>
                       <input 
                         type="number" 
+                        step="any"
                         required 
                         value={formData.stock_actual} 
                         onChange={e => setFormData({...formData, stock_actual: e.target.value})} 
@@ -1968,7 +1988,7 @@ export default function Inventario() {
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Stock Mínimo (Alerta)</label>
-                      <input type="number" value={formData.stock_minimo} onChange={e => setFormData({...formData, stock_minimo: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:border-blue-500 text-center" />
+                      <input type="number" step="any" value={formData.stock_minimo} onChange={e => setFormData({...formData, stock_minimo: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:border-blue-500 text-center" />
                     </div>
                     <div>
                       <div className="flex justify-between items-center mb-1">
@@ -2173,6 +2193,74 @@ export default function Inventario() {
                   ) : (
                     <p className="text-[11px] text-slate-400 italic">
                       Este producto se comercializa únicamente como pieza física sin opción de mano de obra vinculada.
+                    </p>
+                  )}
+                </div>
+
+                {/* VENTA A GRANEL / FRACCIONADA (OPCIONAL) */}
+                <div className={`p-4 rounded-2xl border transition-all ${
+                  formData.venta_granel 
+                    ? 'bg-indigo-50/70 border-indigo-300 shadow-xs' 
+                    : 'bg-slate-50/70 border-slate-200'
+                }`}>
+                  <div className="flex items-center justify-between border-b pb-2 mb-3 border-indigo-200/60">
+                    <div className="flex items-center gap-2">
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-sm ${
+                        formData.venta_granel ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'
+                      }`}>
+                        🧪
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-slate-900 text-xs sm:text-sm uppercase tracking-wider">
+                          Venta a Granel / Fraccionada
+                        </h3>
+                        <p className="text-[11px] text-slate-500">
+                          Ideal para aceites o líquidos vendidos por fracción (1/4, 1/2, 0.75, etc.) con precio proporcional y ajuste +/- en caja.
+                        </p>
+                      </div>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(formData.venta_granel)}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          venta_granel: e.target.checked,
+                          unidad_granel: prev.unidad_granel || 'Litro'
+                        }))}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                    </label>
+                  </div>
+
+                  {formData.venta_granel ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in duration-150">
+                      <div>
+                        <label className="block text-xs font-bold text-indigo-950 mb-1 uppercase">
+                          Unidad de Medida Base
+                        </label>
+                        <select
+                          value={formData.unidad_granel || 'Litro'}
+                          onChange={(e) => setFormData(prev => ({ ...prev, unidad_granel: e.target.value }))}
+                          className="w-full border border-indigo-300 bg-white p-2.5 rounded-xl outline-none focus:border-indigo-500 text-xs sm:text-sm font-bold text-indigo-950"
+                        >
+                          <option value="Litro">Litro (1 L = precio catálogo)</option>
+                          <option value="Galón">Galón</option>
+                          <option value="Cuarto">Cuarto</option>
+                          <option value="Metro">Metro</option>
+                          <option value="Libra">Libra</option>
+                          <option value="Kg">Kilogramo (Kg)</option>
+                          <option value="Unidad">Unidad</option>
+                        </select>
+                      </div>
+                      <div className="bg-white/80 border border-indigo-200 rounded-xl p-2.5 text-[11px] text-indigo-900 flex items-center leading-snug">
+                        En Caja POS el cajero podrá ingresar fracciones (ej. 0.25, 0.5) y sumar o restar córdobas al precio calculado antes de cobrar.
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400 italic">
+                      Producto configurado para venta únicamente en unidades enteras (1, 2, 3...).
                     </p>
                   )}
                 </div>
@@ -2420,6 +2508,7 @@ export default function Inventario() {
                       <input 
                         required 
                         type="number" 
+                        step="any"
                         value={ajusteForm.nuevo_stock} 
                         onChange={e => setAjusteForm({...ajusteForm, nuevo_stock: e.target.value})} 
                         className="w-full h-11 border p-2 rounded-xl outline-none focus:border-orange-500 font-bold text-center text-xl text-orange-600 bg-white" 

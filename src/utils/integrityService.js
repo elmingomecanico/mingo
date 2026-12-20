@@ -26,11 +26,11 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin') 
       if (item.type !== 'servicio' && prodId && qty > 0) {
         const stockRef = ref(rtdb, `inventario/${branchId}/${prodId}/stock_actual`);
         const txRes = await runTransaction(stockRef, (current) => {
-          return (Number(current) || 0) + qty;
+          return Math.round(((Number(current) || 0) + qty) * 1000) / 1000;
         });
 
-        const stockNuevo = Number(txRes.snapshot.val()) || 0;
-        const stockAnterior = stockNuevo - qty;
+        const stockNuevo = Math.round((Number(txRes.snapshot.val()) || 0) * 1000) / 1000;
+        const stockAnterior = Math.round((stockNuevo - qty) * 1000) / 1000;
 
         const kardexKey = push(ref(rtdb, 'kardex')).key;
         multiUpdates[`kardex/${kardexKey}`] = {
@@ -136,7 +136,22 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin') 
     }
   }
 
-  // 8. Eliminar el registro de la venta
+  // 8. Eliminar registros de Pendientes de Entrega / Custodia vinculados para no dejar retiros huérfanos
+  const entregasSnap = await get(ref(rtdb, 'pendientes_entrega'));
+  if (entregasSnap.exists()) {
+    const entregasData = entregasSnap.val();
+    for (const [eId, ent] of Object.entries(entregasData)) {
+      if (
+        ent &&
+        (ent.id_venta === saleId ||
+          (numFactura && (ent.id_venta_origen === numFactura || ent.numero_factura === numFactura)))
+      ) {
+        multiUpdates[`pendientes_entrega/${eId}`] = null;
+      }
+    }
+  }
+
+  // 9. Eliminar el registro de la venta
   multiUpdates[`ventas/${saleId}`] = null;
 
   // Ejecutar borrado en cascada en un único paquete atómico

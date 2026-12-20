@@ -5,6 +5,7 @@ import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { subscribeProductImages, resolveProductImage } from '../utils/storageService';
 import { DEFAULT_SUCURSALES } from '../components/catalogos/BranchManager';
+import { DEFAULT_TIENDA_CONFIG } from '../components/catalogos/TiendaOnlineManager';
 import ImagePreviewModal from '../components/ImagePreviewModal';
 import {
   ShoppingCart, Search, Wrench, Package, Phone, MapPin, Lock, ArrowRight,
@@ -47,6 +48,7 @@ export default function EcommerceStore() {
   const [sucursales, setSucursales] = useState(DEFAULT_SUCURSALES);
   const [categoriasCatalog, setCategoriasCatalog] = useState([]);
   const [modelosCatalog, setModelosCatalog] = useState([]);
+  const [tiendaConfig, setTiendaConfig] = useState(DEFAULT_TIENDA_CONFIG);
   const [loading, setLoading] = useState(true);
 
   // Estados de filtros y búsqueda exclusivamente para REPUESTOS / PRODUCTOS FÍSICOS
@@ -104,6 +106,7 @@ export default function EcommerceStore() {
     const sucRef = ref(rtdb, 'configuracion/sucursales');
     const catRef = ref(rtdb, 'catalogos/categorias');
     const modRef = ref(rtdb, 'catalogos/modelos');
+    const tiendaCfgRef = ref(rtdb, 'configuracion/tienda_online');
 
     const unsubProds = onValue(prodsRef, (snap) => {
       if (snap.exists()) {
@@ -170,6 +173,14 @@ export default function EcommerceStore() {
       }
     });
 
+    const unsubTiendaCfg = onValue(tiendaCfgRef, (snap) => {
+      if (snap.exists()) {
+        setTiendaConfig({ ...DEFAULT_TIENDA_CONFIG, ...snap.val() });
+      } else {
+        setTiendaConfig({ ...DEFAULT_TIENDA_CONFIG });
+      }
+    });
+
     return () => {
       unsubProds();
       unsubImages();
@@ -178,6 +189,7 @@ export default function EcommerceStore() {
       unsubSuc();
       unsubCat();
       unsubMod();
+      unsubTiendaCfg();
     };
   }, []);
 
@@ -259,6 +271,16 @@ export default function EcommerceStore() {
     return ['Todos', ...Array.from(set).sort()];
   }, [modelosCatalog, hydratedProducts]);
 
+  const showPrices = Boolean(tiendaConfig.mostrar_precios);
+  const showServicePrices = Boolean(tiendaConfig.mostrar_precios_servicios);
+  const existenciaMode = tiendaConfig.mostrar_existencia || 'disponible_agotado';
+  const showExistencia = existenciaMode !== 'oculto';
+  const showServicios = tiendaConfig.mostrar_servicios !== false;
+  const showManoObra = tiendaConfig.mostrar_mano_obra !== false;
+  const showWhatsapp = tiendaConfig.mostrar_boton_whatsapp !== false;
+  const showSucursales = tiendaConfig.mostrar_sucursales !== false;
+  const allowCart = tiendaConfig.permitir_pedido_carrito !== false;
+
   // Catálogo de Productos Físicos filtrados (LOS SERVICIOS NUNCA SE MEZCLAN AQUÍ)
   const catalogItems = useMemo(() => {
     let list = [...hydratedProducts];
@@ -277,7 +299,7 @@ export default function EcommerceStore() {
     }
 
     // Filtro solo en stock
-    if (onlyInStock) {
+    if (onlyInStock && showExistencia) {
       list = list.filter(item => item.stockDisponible > 0);
     }
 
@@ -299,8 +321,8 @@ export default function EcommerceStore() {
 
     // Ordenamiento
     list.sort((a, b) => {
-      if (sortBy === 'precio_asc') return Number(a.price || 0) - Number(b.price || 0);
-      if (sortBy === 'precio_desc') return Number(b.price || 0) - Number(a.price || 0);
+      if (showPrices && sortBy === 'precio_asc') return Number(a.price || 0) - Number(b.price || 0);
+      if (showPrices && sortBy === 'precio_desc') return Number(b.price || 0) - Number(a.price || 0);
       if (sortBy === 'nombre_asc') return (a.name || '').localeCompare(b.name || '');
       // Por relevancia: productos con foto y stock primero
       const scoreA = (a.image ? 2 : 0) + (a.stockDisponible > 0 ? 1 : 0);
@@ -310,7 +332,7 @@ export default function EcommerceStore() {
     });
 
     return list;
-  }, [hydratedProducts, selectedCategory, selectedMotoModel, onlyInStock, search, sortBy]);
+  }, [hydratedProducts, selectedCategory, selectedMotoModel, onlyInStock, showExistencia, search, sortBy, showPrices]);
 
   // Operaciones del Carrito (Solo para productos físicos)
   const addToCart = (item, qty = 1, forceInstalacion = false) => {
@@ -455,36 +477,48 @@ export default function EcommerceStore() {
     let tienePendientes = false;
 
     itemsToOrder.forEach((item, idx) => {
-      const unitLabor = item.incluye_instalacion ? Number(item.precio_mano_obra || 0) : 0;
+      const unitLabor = (showManoObra && item.incluye_instalacion) ? Number(item.precio_mano_obra || 0) : 0;
       const subtotalItem = (item.price + unitLabor) * item.qty;
       totalRepuestos += item.price * item.qty;
       totalManoObra += unitLabor * item.qty;
 
       const codeStr = item.codigo_visible ? `[${item.codigo_visible}] ` : '';
-      lines.push(`${idx + 1}. *${item.qty}x* ${codeStr}${item.name} — *C$ ${subtotalItem.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}*`);
+      if (showPrices) {
+        lines.push(`${idx + 1}. *${item.qty}x* ${codeStr}${item.name} — *C$ ${subtotalItem.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}*`);
+      } else {
+        lines.push(`${idx + 1}. *${item.qty}x* ${codeStr}${item.name}`);
+      }
       
-      if (item.incluye_instalacion) {
-        lines.push(`   🔧 _Incluye Mano de Obra: ${item.nombre_mano_obra || 'Instalación en Taller'} (+ C$ ${unitLabor.toFixed(2)} c/u)_`);
+      if (showManoObra && item.incluye_instalacion) {
+        lines.push(`   🔧 _Incluye Mano de Obra: ${item.nombre_mano_obra || 'Instalación en Taller'}${showPrices ? ` (+ C$ ${unitLabor.toFixed(2)} c/u)` : ''}_`);
       }
 
-      // Desglose de disponibilidad para entrega inmediata vs pendiente
-      const stock = Number(item.stockDisponible || 0);
-      if (item.qty > stock) {
-        tienePendientes = true;
-        if (stock > 0) {
-          lines.push(`   ⚠️ _Disponibilidad: ${stock} uds entrega inmediata + ${item.qty - stock} uds pendiente de entrega (pedido especial)_`);
-        } else {
-          lines.push(`   ⚠️ _Disponibilidad: Sin stock inmediato (Bajo pedido especial / Pendiente de entrega)_`);
+      // Desglose de disponibilidad para entrega inmediata vs pendiente (solo si las existencias están visibles)
+      if (showExistencia) {
+        const stock = Number(item.stockDisponible || 0);
+        if (item.qty > stock) {
+          tienePendientes = true;
+          if (stock > 0 && existenciaMode === 'cantidad_exacta') {
+            lines.push(`   ⚠️ _Disponibilidad: ${stock} uds entrega inmediata + ${item.qty - stock} uds pendiente de entrega (pedido especial)_`);
+          } else if (stock > 0) {
+            lines.push(`   ⚠️ _Disponibilidad: Cantidad parcial inmediata / resto pendiente de entrega_`);
+          } else {
+            lines.push(`   ⚠️ _Disponibilidad: Sin stock inmediato (Bajo pedido especial / Pendiente de entrega)_`);
+          }
         }
       }
     });
 
     const totalGeneral = totalRepuestos + totalManoObra;
     lines.push(``);
-    lines.push(`💰 *TOTAL GENERAL ESTIMADO: C$ ${totalGeneral.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}*`);
-    if (totalManoObra > 0) {
-      lines.push(`   • Repuestos: C$ ${totalRepuestos.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-      lines.push(`   • Mano de Obra / Instalación: C$ ${totalManoObra.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+    if (showPrices) {
+      lines.push(`💰 *TOTAL GENERAL ESTIMADO: C$ ${totalGeneral.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}*`);
+      if (totalManoObra > 0) {
+        lines.push(`   • Repuestos: C$ ${totalRepuestos.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+        lines.push(`   • Mano de Obra / Instalación: C$ ${totalManoObra.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+      }
+    } else {
+      lines.push(`💬 _Solicito cotización oficial y confirmación de disponibilidad para este pedido._`);
     }
     lines.push(`────────────────────`);
 
@@ -524,7 +558,8 @@ export default function EcommerceStore() {
   };
 
   const handleQuickWhatsAppItem = (item) => {
-    const text = `Hola Taller El Mingo, deseo cotizar el siguiente repuesto:\n*${item.name}* [${item.codigo_visible || item.id}]\nPrecio: C$ ${Number(item.price || 0).toFixed(2)}\n¿Tienen disponibilidad inmediata?`;
+    const priceLine = showPrices ? `\nPrecio: C$ ${Number(item.price || 0).toFixed(2)}` : '';
+    const text = `Hola Taller El Mingo, deseo cotizar el siguiente repuesto:\n*${item.name}* [${item.codigo_visible || item.id}]${priceLine}\n¿Me confirman disponibilidad y precio?`;
     const url = `https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
@@ -650,27 +685,31 @@ export default function EcommerceStore() {
             {/* Acciones: Enlace a Servicios de Taller + Carrito + Login */}
             <div className="flex items-center gap-2 sm:gap-3">
               {/* Botón directo de salto a Servicios */}
-              <a
-                href="#servicios-taller"
-                className="hidden sm:flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 px-3 py-2 rounded-xl text-xs font-black transition-all"
-              >
-                <Wrench size={14} className="text-blue-700" />
-                <span>Servicios de Taller</span>
-              </a>
+              {showServicios && (
+                <a
+                  href="#servicios-taller"
+                  className="hidden sm:flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 px-3 py-2 rounded-xl text-xs font-black transition-all"
+                >
+                  <Wrench size={14} className="text-blue-700" />
+                  <span>Servicios de Taller</span>
+                </a>
+              )}
 
               {/* Botón Carrito / Pedido de Repuestos */}
-              <button
-                onClick={() => setIsCartOpen(true)}
-                className="relative bg-blue-600 hover:bg-blue-700 active:scale-95 text-white px-3.5 sm:px-4 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center gap-2 shadow-md shadow-blue-600/20 transition-all cursor-pointer"
-              >
-                <ShoppingCart size={18} />
-                <span className="hidden sm:inline">Mi Pedido</span>
-                {cartCount > 0 && (
-                  <span className="bg-amber-400 text-blue-950 font-black text-xs px-2 py-0.5 rounded-full min-w-[22px] text-center">
-                    {cartCount}
-                  </span>
-                )}
-              </button>
+              {allowCart && (
+                <button
+                  onClick={() => setIsCartOpen(true)}
+                  className="relative bg-blue-600 hover:bg-blue-700 active:scale-95 text-white px-3.5 sm:px-4 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center gap-2 shadow-md shadow-blue-600/20 transition-all cursor-pointer"
+                >
+                  <ShoppingCart size={18} />
+                  <span className="hidden sm:inline">Mi Pedido</span>
+                  {cartCount > 0 && (
+                    <span className="bg-amber-400 text-blue-950 font-black text-xs px-2 py-0.5 rounded-full min-w-[22px] text-center">
+                      {cartCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               {/* Botón Login */}
               {!user && (
@@ -706,12 +745,14 @@ export default function EcommerceStore() {
                 </button>
               )}
             </div>
-            <a
-              href="#servicios-taller"
-              className="bg-blue-50 text-blue-900 border border-blue-200 px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1 shrink-0"
-            >
-              <Wrench size={14} /> Taller
-            </a>
+            {showServicios && (
+              <a
+                href="#servicios-taller"
+                className="bg-blue-50 text-blue-900 border border-blue-200 px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1 shrink-0"
+              >
+                <Wrench size={14} /> Taller
+              </a>
+            )}
             <button
               onClick={() => setShowMobileFilters(!showMobileFilters)}
               className={`px-3 py-2 rounded-xl border font-bold text-xs flex items-center gap-1.5 shrink-0 ${
@@ -741,14 +782,16 @@ export default function EcommerceStore() {
               <p className="text-blue-200 text-sm sm:text-base mt-2 max-w-xl">
                 Encuentra repuestos originales y compatibles para tu moto. Agrega al carrito para armar tu cotización con envío por encomienda o retiro en sucursal.
               </p>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <a
-                  href="#servicios-taller"
-                  className="inline-flex items-center gap-2 bg-amber-400 hover:bg-amber-300 text-blue-950 font-black text-xs px-4 py-2.5 rounded-xl shadow-md transition-all"
-                >
-                  <Wrench size={15} /> Ver Servicios de Taller y Mano de Obra
-                </a>
-              </div>
+              {showServicios && (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <a
+                    href="#servicios-taller"
+                    className="inline-flex items-center gap-2 bg-amber-400 hover:bg-amber-300 text-blue-950 font-black text-xs px-4 py-2.5 rounded-xl shadow-md transition-all"
+                  >
+                    <Wrench size={15} /> Ver Servicios de Taller y Mano de Obra
+                  </a>
+                </div>
+              )}
             </div>
 
             {/* Selector de Moto para Repuestos */}
@@ -799,15 +842,17 @@ export default function EcommerceStore() {
                 ))}
               </select>
 
-              <label className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200/70 px-3 py-1.5 rounded-xl cursor-pointer text-xs font-bold text-slate-700 select-none">
-                <input
-                  type="checkbox"
-                  checked={onlyInStock}
-                  onChange={(e) => setOnlyInStock(e.target.checked)}
-                  className="rounded text-blue-600 focus:ring-blue-500"
-                />
-                Solo con stock disponible
-              </label>
+              {showExistencia && tiendaConfig.mostrar_filtro_solo_stock !== false && (
+                <label className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200/70 px-3 py-1.5 rounded-xl cursor-pointer text-xs font-bold text-slate-700 select-none">
+                  <input
+                    type="checkbox"
+                    checked={onlyInStock}
+                    onChange={(e) => setOnlyInStock(e.target.checked)}
+                    className="rounded text-blue-600 focus:ring-blue-500"
+                  />
+                  Solo con stock disponible
+                </label>
+              )}
 
               <select
                 value={sortBy}
@@ -815,8 +860,8 @@ export default function EcommerceStore() {
                 className="bg-slate-100 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none cursor-pointer"
               >
                 <option value="relevancia">Ordenar: Destacados</option>
-                <option value="precio_asc">Precio: Menor a Mayor</option>
-                <option value="precio_desc">Precio: Mayor a Menor</option>
+                {showPrices && <option value="precio_asc">Precio: Menor a Mayor</option>}
+                {showPrices && <option value="precio_desc">Precio: Mayor a Menor</option>}
                 <option value="nombre_asc">Nombre: A - Z</option>
               </select>
             </div>
@@ -979,14 +1024,16 @@ export default function EcommerceStore() {
                         {item.codigo_visible || item.id}
                       </span>
 
-                      {hasStock ? (
-                        <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-xs bg-emerald-500 text-white">
-                          Disponible
-                        </span>
-                      ) : (
-                        <span className="bg-slate-700 text-slate-100 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                          Agotado
-                        </span>
+                      {showExistencia && (
+                        hasStock ? (
+                          <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-xs bg-emerald-500 text-white">
+                            {existenciaMode === 'cantidad_exacta' ? `${item.stockDisponible} disp.` : 'Disponible'}
+                          </span>
+                        ) : (
+                          <span className="bg-slate-700 text-slate-100 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                            Agotado
+                          </span>
+                        )
                       )}
                     </div>
                   </div>
@@ -1007,10 +1054,18 @@ export default function EcommerceStore() {
                         {item.name || item.nombre}
                       </h3>
 
-                      {item.aplica_mano_obra && (
+                      {item.venta_granel && (
+                        <div className="mt-1.5 flex items-center gap-1 text-[10px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md w-fit">
+                          <span>🧪 Venta a granel ({item.unidad_granel || 'Litro'})</span>
+                        </div>
+                      )}
+
+                      {showManoObra && item.aplica_mano_obra && (
                         <div className="mt-1.5 flex items-center gap-1.5 text-[10px] font-bold text-amber-900 bg-amber-50 border border-amber-200/90 px-2 py-0.5 rounded-md w-fit">
                           <Wrench size={11} className="text-amber-700 shrink-0" />
-                          <span>Instalación opcional (+ C$ {Number(item.precio_mano_obra || 0).toFixed(2)})</span>
+                          <span>
+                            Instalación opcional{showPrices ? ` (+ C$ ${Number(item.precio_mano_obra || 0).toFixed(2)})` : ''}
+                          </span>
                         </div>
                       )}
 
@@ -1038,50 +1093,68 @@ export default function EcommerceStore() {
 
                     {/* Precio y Botón de Carrito */}
                     <div className="pt-3 border-t border-slate-100 flex flex-col gap-2.5">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                            Precio de Venta
+                      <div className="flex items-center justify-between gap-2">
+                        {showPrices ? (
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                              Precio de Venta
+                            </span>
+                            <span className="text-lg sm:text-xl font-black text-blue-950">
+                              C$ {Number(item.price || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">
+                            {tiendaConfig.texto_precio_oculto || 'Consultar precio'}
                           </span>
-                          <span className="text-lg sm:text-xl font-black text-blue-950">
-                            C$ {Number(item.price || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        </div>
+                        )}
 
-                        <button
-                          onClick={() => handleQuickWhatsAppItem(item)}
-                          title="Consultar por WhatsApp"
-                          className="text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 p-2 rounded-xl transition-colors cursor-pointer"
-                        >
-                          <MessageCircle size={18} />
-                        </button>
+                        {showWhatsapp && (
+                          <button
+                            onClick={() => handleQuickWhatsAppItem(item)}
+                            title="Consultar por WhatsApp"
+                            className="text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 p-2 rounded-xl transition-colors cursor-pointer ml-auto"
+                          >
+                            <MessageCircle size={18} />
+                          </button>
+                        )}
                       </div>
 
-                      {inCartItem ? (
-                        <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-xl p-1">
+                      {allowCart ? (
+                        inCartItem ? (
+                          <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-xl p-1">
+                            <button
+                              onClick={() => updateCartQty(item.id, -1)}
+                              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-blue-900 font-black flex items-center justify-center shadow-2xs cursor-pointer"
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <span className="font-black text-xs text-blue-950">
+                              {inCartItem.qty} en pedido
+                            </span>
+                            <button
+                              onClick={() => updateCartQty(item.id, 1)}
+                              className="w-8 h-8 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-black flex items-center justify-center shadow-2xs cursor-pointer"
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
+                        ) : (
                           <button
-                            onClick={() => updateCartQty(item.id, -1)}
-                            className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-blue-900 font-black flex items-center justify-center shadow-2xs cursor-pointer"
+                            onClick={() => addToCart(item, 1)}
+                            className="w-full bg-blue-900 hover:bg-blue-800 active:scale-98 text-white font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
                           >
-                            <Minus size={14} />
+                            <ShoppingCart size={15} />
+                            Agregar al Pedido
                           </button>
-                          <span className="font-black text-xs text-blue-950">
-                            {inCartItem.qty} en pedido
-                          </span>
-                          <button
-                            onClick={() => updateCartQty(item.id, 1)}
-                            className="w-8 h-8 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-black flex items-center justify-center shadow-2xs cursor-pointer"
-                          >
-                            <Plus size={14} />
-                          </button>
-                        </div>
-                      ) : (
+                        )
+                      ) : showWhatsapp && (
                         <button
-                          onClick={() => addToCart(item, 1)}
-                          className="w-full bg-blue-900 hover:bg-blue-800 active:scale-98 text-white font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                          onClick={() => handleQuickWhatsAppItem(item)}
+                          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
                         >
-                          <ShoppingCart size={15} />
-                          Agregar al Pedido
+                          <MessageCircle size={15} />
+                          Cotizar por WhatsApp
                         </button>
                       )}
                     </div>
@@ -1096,6 +1169,7 @@ export default function EcommerceStore() {
       {/* ========================================================================= */}
       {/* SECCIÓN DEDICADA DE SERVICIOS DE TALLER (SIEMPRE VISIBLE, NUNCA EN CARRITO) */}
       {/* ========================================================================= */}
+      {showServicios && (
       <section id="servicios-taller" className="bg-gradient-to-b from-slate-100 via-white to-slate-100 border-t-2 border-slate-200 py-12 scroll-mt-20">
         <div className="max-w-7xl mx-auto px-4">
           <div className="flex flex-col md:flex-row items-start md:items-end justify-between gap-4 mb-8">
@@ -1164,19 +1238,21 @@ export default function EcommerceStore() {
                   </div>
 
                   <div className="pt-3 border-t border-slate-100">
-                    <div className="mb-3">
-                      <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                        Mano de Obra (Referencial)
-                      </span>
-                      <span className="text-xl font-black text-blue-950">
-                        C$ {Number(srv.precio || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </span>
-                    </div>
+                    {showServicePrices && (
+                      <div className="mb-3">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                          Mano de Obra (Referencial)
+                        </span>
+                        <span className="text-xl font-black text-blue-950">
+                          C$ {Number(srv.precio || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 gap-2">
                       <a
                         href={`https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent(
-                          `Hola Taller El Mingo, deseo cotizar y agendar el servicio de: *${srv.nombre}* (Ref. C$ ${Number(srv.precio || 0).toFixed(2)}). ¿Tienen disponibilidad de mecánico?`
+                          `Hola Taller El Mingo, deseo cotizar y agendar el servicio de: *${srv.nombre}*${showServicePrices ? ` (Ref. C$ ${Number(srv.precio || 0).toFixed(2)})` : ''}. ¿Tienen disponibilidad de mecánico?`
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -1219,8 +1295,10 @@ export default function EcommerceStore() {
           </div>
         </div>
       </section>
+      )}
 
       {/* SECCIÓN DE SUCURSALES Y DIRECCIONES */}
+      {showSucursales && (
       <section className="bg-white border-t border-slate-200 py-10">
         <div className="max-w-7xl mx-auto px-4">
           <div className="text-center max-w-xl mx-auto mb-8">
@@ -1250,15 +1328,17 @@ export default function EcommerceStore() {
                   </p>
                 </div>
                 <div className="pt-3 border-t border-slate-200/80 flex items-center justify-between gap-2">
-                  <button
-                    onClick={() => {
-                      setSelectedBranch(suc.id);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
-                  >
-                    Ver stock de esta sede →
-                  </button>
+                  {showExistencia ? (
+                    <button
+                      onClick={() => {
+                        setSelectedBranch(suc.id);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Ver stock de esta sede →
+                    </button>
+                  ) : <span />}
                   <a
                     href={`https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent(`Hola Taller El Mingo (${suc.nombre}), deseo hacer una consulta.`)}`}
                     target="_blank"
@@ -1273,6 +1353,7 @@ export default function EcommerceStore() {
           </div>
         </div>
       </section>
+      )}
 
       {/* FOOTER */}
       <footer className="bg-slate-950 text-slate-400 text-xs py-8 border-t border-slate-800">
@@ -1302,7 +1383,7 @@ export default function EcommerceStore() {
       </footer>
 
       {/* BOTÓN FLOTANTE DE PEDIDO EN MÓVIL */}
-      {cartCount > 0 && !isCartOpen && (
+      {allowCart && cartCount > 0 && !isCartOpen && (
         <div className="fixed bottom-4 inset-x-4 z-40 sm:hidden">
           <button
             onClick={() => setIsCartOpen(true)}
@@ -1314,13 +1395,17 @@ export default function EcommerceStore() {
               </span>
               <span>Ver Pedido de Repuestos</span>
             </div>
-            <span>C$ {cartTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} →</span>
+            <span>
+              {showPrices
+                ? `C$ ${cartTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} →`
+                : 'Cotizar Pedido →'}
+            </span>
           </button>
         </div>
       )}
 
       {/* DRAWER LATERAL DEL CARRITO PARA REPUESTOS */}
-      {isCartOpen && (
+      {allowCart && isCartOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-200">
             {/* Header Carrito */}
@@ -1379,12 +1464,18 @@ export default function EcommerceStore() {
                               <div className="min-w-0 flex-1">
                                 <p className="text-[10px] font-mono font-bold text-slate-400">{item.codigo_visible}</p>
                                 <p className="font-bold text-xs text-slate-800 break-words leading-snug">{item.name}</p>
-                                <p className="text-xs font-black text-blue-900 mt-0.5">
-                                  C$ {itemSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                  <span className="text-[10px] font-normal text-slate-500 ml-1">
-                                    (C$ {itemUnitTotal.toFixed(2)} c/u)
-                                  </span>
-                                </p>
+                                {showPrices ? (
+                                  <p className="text-xs font-black text-blue-900 mt-0.5">
+                                    C$ {itemSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    <span className="text-[10px] font-normal text-slate-500 ml-1">
+                                      (C$ {itemUnitTotal.toFixed(2)} c/u)
+                                    </span>
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] font-bold text-blue-700 mt-0.5">
+                                    {tiendaConfig.texto_precio_oculto || 'Consultar precio'}
+                                  </p>
+                                )}
                               </div>
                             </div>
 
@@ -1415,7 +1506,7 @@ export default function EcommerceStore() {
                           </div>
 
                           {/* Opción de Mano de Obra en Taller */}
-                          {item.aplica_mano_obra && (
+                          {showManoObra && item.aplica_mano_obra && (
                             <div className="pt-2 border-t border-slate-200/70">
                               <label className="flex items-center gap-2 cursor-pointer select-none bg-white border border-amber-200 p-2 rounded-lg text-xs font-bold text-amber-950 hover:bg-amber-50/50 transition-colors">
                                 <input
@@ -1428,23 +1519,27 @@ export default function EcommerceStore() {
                                 <span className="flex-1">
                                   {item.nombre_mano_obra || 'Incluir cambio / instalación en taller'}
                                 </span>
-                                <span className="text-amber-800 font-mono font-black shrink-0">
-                                  + C$ {Number(item.precio_mano_obra || 0).toFixed(2)}
-                                </span>
+                                {showPrices && (
+                                  <span className="text-amber-800 font-mono font-black shrink-0">
+                                    + C$ {Number(item.precio_mano_obra || 0).toFixed(2)}
+                                  </span>
+                                )}
                               </label>
                             </div>
                           )}
 
                           {/* Aviso de Entrega Inmediata vs Pendiente de Entrega */}
-                          {hasStockDeficit && (
+                          {showExistencia && hasStockDeficit && (
                             <div className="p-2 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-900 leading-tight">
                               {stockDisp > 0 ? (
                                 <span>
-                                  ⚠️ <strong>Entrega inmediata:</strong> {stockDisp} {stockDisp === 1 ? 'unidad' : 'unidades'}. <strong>Pendiente de entrega:</strong> {item.qty - stockDisp} {item.qty - stockDisp === 1 ? 'unidad' : 'unidades'} (bajo pedido especial).
+                                  {existenciaMode === 'cantidad_exacta'
+                                    ? <>⚠️ <strong>Entrega inmediata:</strong> {stockDisp} {stockDisp === 1 ? 'unidad' : 'unidades'}. <strong>Pendiente de entrega:</strong> {item.qty - stockDisp} {item.qty - stockDisp === 1 ? 'unidad' : 'unidades'} (bajo pedido especial).</>
+                                    : <>⚠️ <strong>Disponibilidad parcial:</strong> Tu pedido supera el stock inmediato en bodega; el resto puede gestionarse pendiente de entrega.</>}
                                 </span>
                               ) : (
                                 <span>
-                                  ⚠️ <strong>Pedido Especial:</strong> No disponemos de stock físico inmediato ({item.qty} uds quedarán como pendiente de entrega).
+                                  ⚠️ <strong>Pedido Especial:</strong> Sin stock inmediato en este momento (disponible bajo pedido especial).
                                 </span>
                               )}
                             </div>
@@ -1545,10 +1640,18 @@ export default function EcommerceStore() {
             {cart.length > 0 && (
               <div className="p-4 border-t border-slate-200 bg-slate-50 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-500 uppercase">Total Estimado Repuestos</span>
-                  <span className="text-2xl font-black text-blue-950">
-                    C$ {cartTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <span className="text-xs font-bold text-slate-500 uppercase">
+                    {showPrices ? 'Total Estimado Repuestos' : 'Cotización de Pedido'}
                   </span>
+                  {showPrices ? (
+                    <span className="text-2xl font-black text-blue-950">
+                      C$ {cartTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  ) : (
+                    <span className="text-xs font-black text-blue-800 bg-blue-100 px-2.5 py-1 rounded-lg">
+                      Confirmar precios por WhatsApp
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -1624,8 +1727,8 @@ export default function EcommerceStore() {
                 )}
               </div>
 
-              {/* Disponibilidad por sucursal (Sin números exactos al cliente) */}
-              {detailModalItem.stockPorSucursal && (
+              {/* Disponibilidad por sucursal */}
+              {showExistencia && detailModalItem.stockPorSucursal && (
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
                   <p className="text-[11px] font-black text-slate-500 uppercase mb-2">
                     Disponibilidad por Sucursal
@@ -1639,7 +1742,7 @@ export default function EcommerceStore() {
                           <span className={`text-xs font-black px-2.5 py-0.5 rounded-full ${
                             st > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
                           }`}>
-                            {st > 0 ? 'Disponible' : 'Agotado'}
+                            {st > 0 ? (existenciaMode === 'cantidad_exacta' ? `${st} disp.` : 'Disponible') : 'Agotado'}
                           </span>
                         </div>
                       );
@@ -1649,7 +1752,7 @@ export default function EcommerceStore() {
               )}
 
               {/* Opción de Mano de Obra / Instalación en Taller */}
-              {detailModalItem.aplica_mano_obra && (
+              {showManoObra && detailModalItem.aplica_mano_obra && (
                 <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <label className="flex items-center gap-2.5 cursor-pointer select-none">
@@ -1663,16 +1766,18 @@ export default function EcommerceStore() {
                         ¿Deseas incluir la instalación / cambio en taller?
                       </span>
                     </label>
-                    <span className="text-xs font-mono font-black text-amber-800 bg-amber-200/80 px-2.5 py-0.5 rounded-md shrink-0">
-                      + C$ {Number(detailModalItem.precio_mano_obra || 0).toFixed(2)}
-                    </span>
+                    {showPrices && (
+                      <span className="text-xs font-mono font-black text-amber-800 bg-amber-200/80 px-2.5 py-0.5 rounded-md shrink-0">
+                        + C$ {Number(detailModalItem.precio_mano_obra || 0).toFixed(2)}
+                      </span>
+                    )}
                   </div>
 
                   <p className="text-[11px] text-amber-900 leading-relaxed pl-6">
                     {detailModalItem.nombre_mano_obra || 'Instalación y montaje técnico en taller por mecánicos calificados.'} Llegarás con tu moto a la sucursal asignada.
                   </p>
 
-                  {modalIncluyeInstalacion && (
+                  {showPrices && modalIncluyeInstalacion && (
                     <div className="pt-2 border-t border-amber-200/80 flex justify-between items-center text-xs font-black text-blue-950 pl-6">
                       <span>Presupuesto con Instalación:</span>
                       <span className="text-base text-blue-900 font-mono">
@@ -1684,27 +1789,43 @@ export default function EcommerceStore() {
               )}
 
               <div className="flex items-center justify-between pt-3 border-t border-slate-200">
-                <div>
-                  <span className="text-xs text-slate-400 font-bold block">
-                    {modalIncluyeInstalacion ? 'Total Repuesto + Instalación' : 'Precio Oficial'}
+                {showPrices ? (
+                  <div>
+                    <span className="text-xs text-slate-400 font-bold block">
+                      {modalIncluyeInstalacion ? 'Total Repuesto + Instalación' : 'Precio Oficial'}
+                    </span>
+                    <span className="text-2xl font-black text-blue-950">
+                      C$ {(Number(detailModalItem.price || 0) + (modalIncluyeInstalacion ? Number(detailModalItem.precio_mano_obra || 0) : 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-xs font-black text-blue-800 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl">
+                    {tiendaConfig.texto_precio_oculto || 'Consultar precio'}
                   </span>
-                  <span className="text-2xl font-black text-blue-950">
-                    C$ {(Number(detailModalItem.price || 0) + (modalIncluyeInstalacion ? Number(detailModalItem.precio_mano_obra || 0) : 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                </div>
+                )}
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      addToCart(detailModalItem, 1, modalIncluyeInstalacion);
-                      setDetailModalItem(null);
-                      setModalIncluyeInstalacion(false);
-                    }}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-black text-xs px-4 py-3 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md transition-all"
-                  >
-                    <ShoppingCart size={16} />
-                    {modalIncluyeInstalacion ? 'Agregar con Instalación' : 'Agregar al Pedido'}
-                  </button>
+                  {allowCart ? (
+                    <button
+                      onClick={() => {
+                        addToCart(detailModalItem, 1, showManoObra && modalIncluyeInstalacion);
+                        setDetailModalItem(null);
+                        setModalIncluyeInstalacion(false);
+                      }}
+                      className="bg-blue-600 hover:bg-blue-700 text-white font-black text-xs px-4 py-3 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md transition-all"
+                    >
+                      <ShoppingCart size={16} />
+                      {modalIncluyeInstalacion ? 'Agregar con Instalación' : 'Agregar al Pedido'}
+                    </button>
+                  ) : showWhatsapp && (
+                    <button
+                      onClick={() => handleQuickWhatsAppItem(detailModalItem)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-3 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-sm"
+                    >
+                      <MessageCircle size={16} />
+                      Consultar por WhatsApp
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1716,6 +1837,7 @@ export default function EcommerceStore() {
       <ImagePreviewModal
         isOpen={Boolean(previewProduct)}
         product={previewProduct}
+        hidePrice={!showPrices}
         onClose={() => setPreviewProduct(null)}
       />
     </div>

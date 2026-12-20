@@ -591,9 +591,9 @@ export default function Compras() {
         let stockBefore = 0;
         const txRes = await runTransaction(itemInvRef, (currentStock) => {
           stockBefore = Number(currentStock) || 0;
-          return stockBefore + m.totalUnidadesFisicas;
+          return Math.round((stockBefore + m.totalUnidadesFisicas) * 1000) / 1000;
         });
-        const stockAfter = Number(txRes.snapshot.val()) || 0;
+        const stockAfter = Math.round((Number(txRes.snapshot.val()) || 0) * 1000) / 1000;
         stockSnapshots[item.id] = { stockBefore, stockAfter };
       }
 
@@ -660,7 +660,7 @@ export default function Compras() {
           categoria: 'Pago a Proveedor (Repuestos/Insumos)',
           concepto: `Compra al contado factura ${numeroFactura.trim()} (${selectedProveedor.label})`,
           monto: totalFacturaAPagar,
-          metodo_pago: 'Efectivo',
+          metodo_pago: metodoPago,
           id_referencia: compraId,
           numero_comprobante: numeroFactura.trim(),
           beneficiario: selectedProveedor.label,

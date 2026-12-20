@@ -28,23 +28,29 @@ export default function Home() {
       setLoading(false);
     };
 
-    // 1. Obtener Ventas de Hoy
+    // 1. Obtener Ventas de Hoy (en hora local para evitar saltos por UTC)
     const ventasRef = ref(rtdb, 'ventas');
     const unsubVentas = onValue(ventasRef, (snapshot) => {
       if (snapshot.exists()) {
         const val = snapshot.val();
         let hoyCount = 0;
         let hoyMonto = 0;
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayLocal = new Date().toLocaleDateString('en-CA');
 
         Object.values(val).forEach(venta => {
-          if (venta.fecha && venta.fecha.startsWith(todayStr)) {
-            hoyCount++;
-            hoyMonto += Number(venta.total || 0);
+          if (venta?.fecha) {
+            const ventaLocal = new Date(venta.fecha).toLocaleDateString('en-CA');
+            if (ventaLocal === todayLocal) {
+              hoyCount++;
+              hoyMonto += Number(venta.total || 0);
+            }
           }
         });
         setVentasHoy(hoyCount);
         setMontoVentasHoy(hoyMonto);
+      } else {
+        setVentasHoy(0);
+        setMontoVentasHoy(0);
       }
     }, (err) => handleError('ventas', err));
 
@@ -123,7 +129,7 @@ export default function Home() {
       unsubCxC();
       unsubCxP();
     };
-  }, [user]);
+  }, [user, sucursalActiva]);
 
   const firstName = user?.nombre_completo?.split(' ')[0] || 'Usuario';
 

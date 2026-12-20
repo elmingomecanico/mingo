@@ -79,7 +79,14 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
   const is58mm = cfg.ancho_papel === '58mm';
   const printWidth = is58mm ? '58mm' : '80mm';
 
-  const subtotalBruto = sale.items?.reduce((sum, item) => sum + ((Number(item.precio_unitario || item.price) || 0) * (Number(item.cantidad || item.qty) || 1)), 0) || sale.total;
+  const subtotalBruto = sale.items?.reduce((sum, item) => {
+    const qty = Number(item.cantidad || item.qty) || 1;
+    const pu = Number(item.precio_unitario || item.price) || 0;
+    const rawSub = item.subtotal_bruto != null
+      ? Number(item.subtotal_bruto)
+      : (item.subtotal != null ? (Number(item.subtotal) + Number(item.descuento || 0)) : (qty * pu));
+    return sum + rawSub;
+  }, 0) || sale.total;
   const totalDescuentos = sale.items?.reduce((sum, item) => sum + (Number(item.descuento) || 0), 0) || (sale.descuento_total || 0);
 
   const fontSizeClass = cfg.tamano_letra === 'compacta' 
@@ -178,6 +185,7 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
             const qty = Number(item.cantidad || item.qty) || 1;
             const pu = Number(item.precio_unitario || item.price) || 0;
             const sub = Number(item.subtotal != null ? item.subtotal : (qty * pu)) || 0;
+            const unitLabel = item.es_venta_granel && item.unidad_granel ? ` ${item.unidad_granel}` : '';
 
             return (
               <div key={index} className="py-1.5 space-y-0.5">
@@ -189,7 +197,10 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
                   {cfg.mostrar_codigo_producto && itemCode && skuPos === 'junto' && (
                     <span className="font-bold text-[9px] text-gray-700 mr-1">[{itemCode}]</span>
                   )}
-                  <span className="font-medium text-gray-900">{item.nombre || item.name || item.id_producto}</span>
+                  <span className="font-medium text-gray-900">
+                    {item.nombre || item.name || item.id_producto}
+                    {item.es_venta_granel ? ' (Granel)' : ''}
+                  </span>
                   {renderCustodyItemBadge(item, sale)}
                   {cfg.mostrar_codigo_producto && itemCode && skuPos === 'abajo' && (
                     <span className="text-[8px] text-gray-500 block font-mono">SKU: {itemCode}</span>
@@ -199,7 +210,7 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
                 {/* LÍNEA 2: Cantidad × P.U. a la izquierda, Total a la derecha */}
                 <div className="flex justify-between items-baseline text-[10px] pt-0.5">
                   <div className="text-gray-700">
-                    <span className="font-bold text-black">{qty}</span>
+                    <span className="font-bold text-black">{qty}{unitLabel}</span>
                     <span className="text-gray-400 mx-1">×</span>
                     <span className="text-gray-800 font-mono">{formatMoney(pu, cfg, true)}</span>
                     {hasDesc && (
@@ -239,10 +250,11 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
               const qty = Number(item.cantidad || item.qty) || 1;
               const pu = Number(item.precio_unitario || item.price) || 0;
               const sub = Number(item.subtotal != null ? item.subtotal : (qty * pu)) || 0;
+              const unitLabel = item.es_venta_granel && item.unidad_granel ? ` ${item.unidad_granel}` : '';
 
               return (
                 <tr key={index} className="py-1">
-                  <td className="py-1 align-top text-left font-bold">{qty}</td>
+                  <td className="py-1 align-top text-left font-bold">{qty}{unitLabel}</td>
                   <td className="py-1 align-top pr-1 leading-snug">
                     <div>
                       {cfg.mostrar_codigo_producto && itemCode && skuPos === 'arriba' && (
@@ -251,7 +263,7 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
                       {cfg.mostrar_codigo_producto && itemCode && skuPos === 'junto' && (
                         <span className="font-bold text-[9px] text-gray-700 mr-1">[{itemCode}]</span>
                       )}
-                      <span>{item.nombre || item.name || item.id_producto}</span>
+                      <span>{item.nombre || item.name || item.id_producto}{item.es_venta_granel ? ' (Granel)' : ''}</span>
                       {renderCustodyItemBadge(item, sale)}
                       {cfg.mostrar_codigo_producto && itemCode && skuPos === 'abajo' && (
                         <span className="text-[8px] text-gray-500 block font-mono">SKU: {itemCode}</span>
@@ -288,16 +300,17 @@ const TicketPrinter = forwardRef(({ sale, isPreview = false, customConfig = null
             const qty = Number(item.cantidad || item.qty) || 1;
             const pu = Number(item.precio_unitario || item.price) || 0;
             const sub = Number(item.subtotal != null ? item.subtotal : (qty * pu)) || 0;
+            const unitLabel = item.es_venta_granel && item.unidad_granel ? ` ${item.unidad_granel}` : '';
 
             return (
               <div key={index} className="py-1 text-[10px]">
                 <div className="flex justify-between items-start gap-2">
                   <div className="min-w-0 flex-1 leading-snug">
-                    <span className="font-bold mr-1">{qty}×</span>
+                    <span className="font-bold mr-1">{qty}{unitLabel}×</span>
                     {cfg.mostrar_codigo_producto && itemCode && (
                       <span className="font-bold text-[9px] text-gray-600 mr-1">[{itemCode}]</span>
                     )}
-                    <span>{item.nombre || item.name || item.id_producto}</span>
+                    <span>{item.nombre || item.name || item.id_producto}{item.es_venta_granel ? ' (Granel)' : ''}</span>
                     {renderCustodyItemBadge(item, sale)}
                     <div className="text-[9px] text-gray-500 font-mono">
                       P.U.: {formatMoney(pu, cfg, true)}

@@ -283,27 +283,30 @@ export default function Contabilidad() {
       if (m.id_referencia) registeredRefs.add(m.id_referencia);
     });
 
-    // 2. Ventas POS históricas y en vivo
+    // 2. Ventas POS al contado (las ventas a crédito ingresan al flujo en los abonos de CxC para evitar duplicidad)
     ventas.forEach(v => {
-      list.push({
-        id: `ven-${v.id}`,
-        fecha: v.fecha,
-        tipo: 'Ingreso',
-        categoria: 'Ventas Mostrador y Taller (POS)',
-        concepto: `Factura ${v.numero_factura || v.id} - ${v.cliente?.nombre || 'Cliente de Mostrador'}`,
-        monto: Number(v.total || 0),
-        metodo_pago: v.metodo_pago || 'Efectivo',
-        comprobante: v.numero_factura || v.id,
-        beneficiario: v.cliente?.nombre || 'Cliente de Mostrador',
-        sucursal: v.sucursal || 'SUC-01',
-        usuario: v.cajero || 'Cajero POS',
-        esManual: false
-      });
+      if (v.metodo_pago !== 'Crédito' && v.metodo_pago !== 'Crédito Empleado' && !registeredRefs.has(v.id)) {
+        const cliNombre = v.nombre_cliente || v.cliente?.nombre || 'Cliente de Mostrador';
+        list.push({
+          id: `ven-${v.id}`,
+          fecha: v.fecha,
+          tipo: 'Ingreso',
+          categoria: 'Ventas Mostrador y Taller (POS)',
+          concepto: `Factura ${v.numero_factura || v.id} - ${cliNombre}`,
+          monto: Number(v.total || 0),
+          metodo_pago: v.metodo_pago || 'Efectivo',
+          comprobante: v.numero_factura || v.id,
+          beneficiario: cliNombre,
+          sucursal: v.sucursal || 'SUC-01',
+          usuario: v.cajero || 'Cajero POS',
+          esManual: false
+        });
+      }
     });
 
-    // 3. Compras al contado (las de crédito se contabilizan en el abono a CxP)
+    // 3. Compras al contado (las de crédito se contabilizan en el abono a CxP; evitar duplicar si ya existe en movimientos_contables)
     compras.forEach(c => {
-      if (c.metodo_pago !== 'Crédito') {
+      if (c.metodo_pago !== 'Crédito' && !registeredRefs.has(c.id)) {
         list.push({
           id: `comp-${c.id}`,
           fecha: c.fecha,
