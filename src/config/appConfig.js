@@ -7,7 +7,14 @@ export const APP_FEATURE_FLAGS = {
    * Cambiar a `true` únicamente si en el futuro se requiere reactivar
    * las herramientas de "Puesta a Cero & Mantenimiento" y "Restablecer" consecutivos.
    */
-  SHOW_FACTORY_RESET_TOOLS: false
+  SHOW_FACTORY_RESET_TOOLS: false,
+
+  /**
+   * Herramientas temporales de desarrollo, migración de folios y panel de
+   * diagnóstico/sincronización de Seguridad (Fase 1).
+   * Cambiar a `true` únicamente cuando se requiera mantenimiento técnico.
+   */
+  SHOW_DEV_TOOLS: false
 };
 
 export const APP_INFO = {

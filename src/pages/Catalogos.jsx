@@ -66,7 +66,7 @@ export default function Catalogos() {
       icon: <Globe size={16} className="text-indigo-500" />,
       desc: 'Controla qué información ve el público en la tienda en línea (precios, existencias, servicios, WhatsApp).'
     },
-    ...(isSuperAdmin
+    ...(isSuperAdmin && APP_FEATURE_FLAGS.SHOW_DEV_TOOLS
       ? [{
           id: 'seguridad',
           name: 'Seguridad (Fase 1)',
@@ -207,7 +207,7 @@ export default function Catalogos() {
           {activeTab === 'consecutivos' && <ConsecutivosManager user={user} />}
           {activeTab === 'notificaciones' && <NotificacionesEmailManager user={user} />}
           {activeTab === 'tienda_online' && <TiendaOnlineManager user={user} />}
-          {activeTab === 'seguridad' && isSuperAdmin && <SeguridadFase1Manager />}
+          {activeTab === 'seguridad' && isSuperAdmin && APP_FEATURE_FLAGS.SHOW_DEV_TOOLS && <SeguridadFase1Manager />}
           {activeTab === 'mantenimiento' && APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS && <MaintenanceManager user={user} />}
         </div>
       </div>

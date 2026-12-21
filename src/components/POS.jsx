@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins } from 'lucide-react';
+import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { ref, onValue, push, set, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -121,6 +121,8 @@ export default function POS() {
   });
 
   const [activeTabId, setActiveTabId] = useState(() => tabs[0]?.id || Date.now().toString());
+  const [isPosMenuOpen, setIsPosMenuOpen] = useState(false);
+  const [showTurnoInfo, setShowTurnoInfo] = useState(false);
 
   const setTabs = (newTabs) => {
     setTabsState(newTabs);
@@ -2119,218 +2121,335 @@ export default function POS() {
         </div>
       ) : (
         /* VISTA 2: CAJA ABIERTA CON TURNO ACTIVO (FACTURACIÓN HABILITADA) */
-        <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
-          
-          {/* Lado Izquierdo (Operativo de Caja) */}
-          <div className="md:col-span-2 space-y-4">
-            
-            {/* TAB BAR ESTILO NAVEGADOR */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-hide">
-              {tabs.map((t) => (
-                <div 
-                  key={t.id} 
-                  onClick={() => setActiveTabId(t.id)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-t-xl border-t border-x cursor-pointer transition-all ${activeTabId === t.id ? 'bg-white border-white shadow-sm font-bold text-blue-600' : 'bg-gray-200 border-gray-300 text-gray-500 hover:bg-gray-100'}`}
+        <div className="w-full space-y-3">
+          {/* BARRA HORIZONTAL COMPACTA DE CAJA (MENÚ EN LÍNEA EN ESCRITORIO / DESPLEGABLE EN PANTALLAS PEQUEÑAS) */}
+          <div className="bg-white border border-gray-200 rounded-xl shadow-xs px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2 relative z-30">
+            {/* Izquierda: Pill de turno + T.C. + Moneda + Sucursal */}
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+              {/* Pill Turno Activo (clic para ver detalle completo) */}
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTurnoInfo((prev) => !prev);
+                    setIsPosMenuOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-colors cursor-pointer whitespace-nowrap"
+                  title="Ver detalles del turno activo"
                 >
-                  <input 
-                    type="text"
-                    value={t.name}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setTabs(tabs.map(tab => tab.id === t.id ? { ...tab, name: val } : tab));
-                    }}
-                    className="bg-transparent border-none outline-none min-w-[70px] max-w-[150px] text-sm font-bold truncate p-0 m-0 cursor-text"
-                    placeholder="Nombre pestaña..."
-                  />
-                  {tabs.length > 1 && (
-                    <button 
-                      onClick={(e) => closeTab(t.id, e)} 
-                      className="p-1 rounded-full hover:bg-red-100 hover:text-red-500 text-gray-400 transition-colors"
-                      title="Cerrar pestaña"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-              ))}
-              <button 
-                onClick={addNewTab}
-                className="flex items-center justify-center p-2 rounded-t-xl bg-blue-100 text-blue-600 hover:bg-blue-200 transition-colors shadow-sm"
-                title="Nueva factura en paralelo (+)"
-              >
-                <Plus size={18} />
-              </button>
-            </div>
+                  <span className="relative flex h-2 w-2 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
+                  </span>
+                  <span>{activeTurno.codigo_caja || userAssignedCaja?.codigo || 'CAJA'} · {activeTurno.numero_turno}</span>
+                  <span className="hidden 2xl:inline bg-white/20 px-1.5 py-0.5 rounded text-[10px] font-bold ml-0.5">
+                    Fondo C$ {Number(activeTurno.total_inicial_cordobas || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <ChevronDown size={13} className="opacity-80" />
+                </button>
 
-            {/* BARRA SUPERIOR CAJA & SUCURSAL */}
-            <div className="bg-white p-4 rounded-xl rounded-tl-none shadow-sm flex flex-wrap items-center justify-between -mt-4 relative z-10 border border-gray-100 gap-3">
-              <div className="flex items-center gap-3">
-                <h1 className="text-xl font-black text-gray-800 flex items-center gap-2">
-                  <ShoppingCart className="text-blue-600" size={22} />
-                  Caja POS
-                </h1>
-
-                {/* Régimen Cuota Fija Badge */}
-                <span className="hidden sm:inline-flex items-center text-[10px] font-black bg-blue-50 text-blue-800 px-2.5 py-1 rounded-full border border-blue-200" title="En Nicaragua Cuota Fija no traslada IVA al consumidor">
-                  Régimen Cuota Fija (0% IVA)
-                </span>
+                {showTurnoInfo && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setShowTurnoInfo(false)} />
+                    <div className="absolute left-0 top-full mt-2 w-72 bg-white border border-gray-200 rounded-2xl shadow-xl p-3.5 z-40 text-xs space-y-2">
+                      <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+                        <span className="font-black text-emerald-700 flex items-center gap-1.5">
+                          <Store size={14} /> Turno Activo
+                        </span>
+                        <span className="text-[10px] font-black bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200">
+                          Cuota Fija · 0% IVA
+                        </span>
+                      </div>
+                      <div className="space-y-1 text-gray-600">
+                        <div className="flex justify-between gap-2"><span className="text-gray-400">Terminal:</span><strong className="text-gray-800 text-right">{activeTurno.nombre_caja || userAssignedCaja?.nombre || 'Caja Principal'}</strong></div>
+                        <div className="flex justify-between gap-2"><span className="text-gray-400">Cajero:</span><strong className="text-gray-800 text-right">{activeTurno.cajero_nombre}</strong></div>
+                        <div className="flex justify-between gap-2"><span className="text-gray-400">Apertura:</span><strong className="text-gray-800">{formatTimeNI(activeTurno.fecha_apertura)}</strong></div>
+                        <div className="flex justify-between gap-2"><span className="text-gray-400">Fondo Inicial:</span><strong className="text-emerald-700 font-mono">C$ {Number(activeTurno.total_inicial_cordobas || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                {/* Control Dinámico de Tasa de Cambio */}
-                <div className="flex items-center gap-1.5 px-2.5 py-1 bg-gray-50 border border-gray-200 rounded-lg text-xs">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase">T.C.:</span>
-                  {isEditingExchangeRate ? (
-                    <div className="flex items-center gap-1">
-                      <input 
-                        type="number" 
-                        step="0.0001"
-                        value={tempTcInput} 
-                        onChange={e => setTempTcInput(e.target.value)} 
-                        className="w-16 border rounded px-1 py-0.5 text-xs font-mono font-bold"
-                      />
-                      <button 
-                        type="button" 
-                        onClick={async () => {
-                          const val = parseFloat(tempTcInput);
-                          if (!val || val <= 0) return toast.error('Tasa inválida');
-                          await update(ref(rtdb, 'configuracion/tasa_cambio'), { valor: val, fecha_actualizacion: new Date().toISOString() });
-                          setIsEditingExchangeRate(false);
-                          toast.success(`Tasa guardada: C$ ${val.toFixed(4)}`);
-                        }}
-                        className="text-xs bg-blue-600 text-white px-1.5 py-0.5 rounded font-bold"
-                      >
-                        ✓
-                      </button>
-                    </div>
-                  ) : (
-                    <button 
-                      type="button" 
-                      onClick={() => setIsEditingExchangeRate(true)}
-                      className="font-mono font-bold text-gray-800 hover:text-blue-600 flex items-center gap-1"
-                      title="Haga clic para actualizar la tasa oficial USD/NIO"
+              {/* Control Dinámico de Tasa de Cambio (en línea md+) */}
+              <div className="hidden md:flex items-center gap-1 px-2 py-1 bg-gray-50 border border-gray-200 rounded-lg text-[11px] shrink-0">
+                <span className="text-[10px] font-bold text-gray-400 uppercase">T.C.:</span>
+                {isEditingExchangeRate ? (
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={tempTcInput}
+                      onChange={e => setTempTcInput(e.target.value)}
+                      className="w-16 border rounded px-1 py-0.5 text-xs font-mono font-bold"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const val = parseFloat(tempTcInput);
+                        if (!val || val <= 0) return toast.error('Tasa inválida');
+                        await update(ref(rtdb, 'configuracion/tasa_cambio'), { valor: val, fecha_actualizacion: new Date().toISOString() });
+                        setIsEditingExchangeRate(false);
+                        toast.success(`Tasa guardada: C$ ${val.toFixed(4)}`);
+                      }}
+                      className="text-xs bg-blue-600 text-white px-1.5 py-0.5 rounded font-bold cursor-pointer"
                     >
-                      C$ {tipoCambio.toFixed(2)}
-                      <Edit3 size={11} className="text-gray-400" />
+                      ✓
                     </button>
-                  )}
-                </div>
-
-                {/* Selector de Moneda de Facturación */}
-                <div className="flex items-center bg-gray-100 p-0.5 rounded-lg border border-gray-200 text-xs font-bold">
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => setMonedaFactura('NIO')}
-                    className={`px-2 py-1 rounded-md transition-all ${monedaFactura === 'NIO' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-500 hover:text-gray-800'}`}
-                    title="Facturación estándar en Córdobas"
+                    onClick={() => setIsEditingExchangeRate(true)}
+                    className="font-mono font-bold text-gray-800 hover:text-blue-600 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    title="Actualizar tasa oficial USD/NIO"
                   >
-                    C$ NIO
+                    C$ {tipoCambio.toFixed(2)}
+                    <Edit3 size={10} className="text-gray-400" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setMonedaFactura('USD')}
-                    className={`px-2 py-1 rounded-md transition-all ${monedaFactura === 'USD' ? 'bg-emerald-600 text-white shadow-xs' : 'text-gray-500 hover:text-gray-800'}`}
-                    title="Adaptable para facturación en Dólares"
-                  >
-                    $ USD
-                  </button>
-                </div>
+                )}
+              </div>
 
-                {/* Selector Sucursal */}
+              {/* Selector de Moneda (en línea md+) */}
+              <div className="hidden md:flex items-center bg-gray-100 p-0.5 rounded-lg border border-gray-200 text-[11px] font-bold shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMonedaFactura('NIO')}
+                  className={`px-1.5 py-0.5 rounded-md transition-all cursor-pointer ${monedaFactura === 'NIO' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-500 hover:text-gray-800'}`}
+                  title="Facturación estándar en Córdobas"
+                >
+                  C$
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMonedaFactura('USD')}
+                  className={`px-1.5 py-0.5 rounded-md transition-all cursor-pointer ${monedaFactura === 'USD' ? 'bg-emerald-600 text-white shadow-xs' : 'text-gray-500 hover:text-gray-800'}`}
+                  title="Facturación en Dólares"
+                >
+                  $
+                </button>
+              </div>
+
+              {/* Selector de Sucursal compacto (en línea xl+) */}
+              <div className="hidden xl:flex items-center min-w-0">
                 {puedeFacturarMultisucursal ? (
-                  <select 
+                  <select
                     value={sucursal}
                     onChange={(e) => setSucursal(e.target.value)}
-                    className="border border-gray-200 p-1.5 rounded-lg bg-gray-50 font-bold text-xs text-gray-700 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    className="border border-gray-200 px-2 py-1 rounded-lg bg-gray-50 font-bold text-[11px] text-gray-700 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer max-w-[200px] truncate"
+                    title="Cambiar sucursal de inventario"
                   >
                     {sucursalesList.map(s => (
                       <option key={s.id} value={s.id}>{s.nombre || s.name} ({s.codigo_visible || s.id})</option>
                     ))}
                   </select>
                 ) : (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gray-100 border border-gray-200 rounded-lg text-xs font-bold text-gray-700 shadow-inner">
-                    <span className="text-gray-400">🔒</span>
-                    <span className="text-blue-700 font-extrabold">{getBranchName(sucursal, sucursalesList)}</span>
-                  </div>
+                  <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 border border-gray-200 rounded-lg text-[11px] font-bold text-blue-700 truncate max-w-[190px]">
+                    🔒 {getBranchName(sucursal, sucursalesList)}
+                  </span>
                 )}
               </div>
             </div>
 
-            {/* BANNER VERDE: TURNO ACTIVO */}
-            <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white p-3.5 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-3 border border-emerald-500 animate-in fade-in">
-              <div className="flex items-center gap-3">
-                <div className="flex h-3.5 w-3.5 relative">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-white"></span>
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-black text-sm tracking-wide flex items-center gap-1.5">
-                      <Store size={16} className="text-emerald-200" />
-                      {activeTurno.codigo_caja || userAssignedCaja?.codigo || 'CAJA'}: {activeTurno.numero_turno}
-                    </span>
-                    <span className="text-[11px] bg-white/20 px-2.5 py-0.5 rounded-full font-bold">
-                      Fondo: C$ {Number(activeTurno.total_inicial_cordobas || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-emerald-100 mt-0.5">
-                    Terminal: <strong>{activeTurno.nombre_caja || userAssignedCaja?.nombre || 'Caja Principal'}</strong> | Cajero: <strong className="text-white">{activeTurno.cajero_nombre}</strong> | Apertura: {formatTimeNI(activeTurno.fecha_apertura)}
-                  </p>
-                </div>
-              </div>
-
-              {/* ACCIONES DEL TURNO DE CAJA */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setPosOpsModal({ open: true, tab: 'facturas' })}
-                  className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-900 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
-                  title="Ver facturas, devolver productos dañados o sin uso, o anular facturas duplicadas"
-                >
-                  <RotateCcw size={15} />
-                  Facturas / Devoluciones
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPosOpsModal({ open: true, tab: 'deudas' })}
-                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 border border-purple-400/40 cursor-pointer"
-                  title="Registrar deuda o adelanto manual a empleado o cliente (con autorización)"
-                >
-                  <HandCoins size={15} />
-                  Deuda / Adelanto
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsMoneyCounterOpen(true)}
-                  className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 backdrop-blur-sm transition-all"
-                  title="Contador de billetes y monedas en Córdobas y Dólares"
-                >
-                  <Calculator size={15} />
-                  Contador de Dinero
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsCashMovementModalOpen(true)}
-                  className="px-3 py-1.5 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
-                  title="Registrar entregas de efectivo a gerencia o gastos de caja chica"
-                >
-                  <ArrowUpRight size={15} />
-                  Salida / Entrega a Gerencia
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsCashCloseModalOpen(true)}
-                  className="px-3.5 py-1.5 bg-gray-900 hover:bg-black text-amber-300 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all active:scale-95 border border-amber-300/30"
-                  title="Cierre y Cuadre de Caja del Turno"
-                >
-                  <Lock size={15} className="text-amber-400" />
-                  Cerrar Caja
-                </button>
-              </div>
+            {/* Derecha Escritorio (lg+): Menú horizontal de acciones en una sola fila */}
+            <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPosOpsModal({ open: true, tab: 'facturas' })}
+                className="px-2.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                title="Ver facturas, devolver productos dañados o sin uso, o anular facturas duplicadas"
+              >
+                <RotateCcw size={14} className="text-amber-700" />
+                Facturas / Dev.
+              </button>
+              <button
+                type="button"
+                onClick={() => setPosOpsModal({ open: true, tab: 'deudas' })}
+                className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                title="Registrar deuda o adelanto manual a empleado o cliente (con autorización)"
+              >
+                <HandCoins size={14} className="text-purple-600" />
+                Deuda / Adelanto
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsMoneyCounterOpen(true)}
+                className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                title="Contador de billetes y monedas en Córdobas y Dólares"
+              >
+                <Calculator size={14} className="text-gray-600" />
+                Contador
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCashMovementModalOpen(true)}
+                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                title="Registrar entregas de efectivo a gerencia o gastos de caja chica"
+              >
+                <ArrowUpRight size={14} className="text-rose-600" />
+                Salida
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCashCloseModalOpen(true)}
+                className="px-2.5 py-1.5 bg-gray-900 hover:bg-black text-amber-300 rounded-lg text-xs font-black flex items-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                title="Cierre y Cuadre de Caja del Turno"
+              >
+                <Lock size={13} className="text-amber-400" />
+                Cerrar Caja
+              </button>
             </div>
 
-            {/* DATOS DE LA VENTA (CLIENTE, PAGO, BUSCADOR) */}
-            <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 space-y-4">
+            {/* Derecha Pantallas pequeñas/medianas (< lg): Menú desplegable */}
+            <div className="lg:hidden relative shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPosMenuOpen((prev) => !prev);
+                  setShowTurnoInfo(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-900 hover:bg-black text-white text-xs font-bold transition-all cursor-pointer"
+                aria-expanded={isPosMenuOpen}
+                aria-label="Opciones de caja"
+              >
+                <SlidersHorizontal size={14} className="text-amber-300" />
+                <span>Opciones</span>
+                <ChevronDown size={13} className={`transition-transform ${isPosMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {isPosMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setIsPosMenuOpen(false)} />
+                  <div className="absolute right-0 top-full mt-2 w-72 bg-white border border-gray-200 rounded-2xl shadow-2xl p-3 z-40 space-y-2.5">
+                    {/* Controles de moneda, T.C. y sede */}
+                    <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-gray-500">Moneda / T.C.:</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-gray-700">C$ {tipoCambio.toFixed(2)}</span>
+                          <div className="flex bg-gray-200 p-0.5 rounded-md font-bold">
+                            <button
+                              type="button"
+                              onClick={() => setMonedaFactura('NIO')}
+                              className={`px-1.5 py-0.5 rounded text-[11px] cursor-pointer ${monedaFactura === 'NIO' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600'}`}
+                            >
+                              C$
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMonedaFactura('USD')}
+                              className={`px-1.5 py-0.5 rounded text-[11px] cursor-pointer ${monedaFactura === 'USD' ? 'bg-emerald-600 text-white shadow-xs' : 'text-gray-600'}`}
+                            >
+                              $
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                      {puedeFacturarMultisucursal ? (
+                        <select
+                          value={sucursal}
+                          onChange={(e) => setSucursal(e.target.value)}
+                          className="w-full border border-gray-200 px-2 py-1.5 rounded-lg bg-white font-bold text-xs text-gray-700 outline-none"
+                        >
+                          {sucursalesList.map(s => (
+                            <option key={s.id} value={s.id}>{s.nombre || s.name} ({s.codigo_visible || s.id})</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <div className="text-[11px] font-bold text-blue-700 truncate">
+                          🔒 {getBranchName(sucursal, sucursalesList)}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Acciones */}
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { setIsPosMenuOpen(false); setPosOpsModal({ open: true, tab: 'facturas' }); }}
+                        className="w-full px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                      >
+                        <RotateCcw size={15} className="text-amber-700" /> Facturas / Devoluciones
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setIsPosMenuOpen(false); setPosOpsModal({ open: true, tab: 'deudas' }); }}
+                        className="w-full px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                      >
+                        <HandCoins size={15} className="text-purple-600" /> Deuda / Adelanto
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setIsPosMenuOpen(false); setIsMoneyCounterOpen(true); }}
+                        className="w-full px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                      >
+                        <Calculator size={15} className="text-gray-600" /> Contador de Dinero
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setIsPosMenuOpen(false); setIsCashMovementModalOpen(true); }}
+                        className="w-full px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                      >
+                        <ArrowUpRight size={15} className="text-rose-600" /> Salida / Entrega a Gerencia
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setIsPosMenuOpen(false); setIsCashCloseModalOpen(true); }}
+                        className="w-full px-3 py-2 bg-gray-900 hover:bg-black text-amber-300 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer"
+                      >
+                        <Lock size={15} className="text-amber-400" /> Cerrar Caja
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-5">
+            {/* Lado Izquierdo (Operativo de Caja) */}
+            <div className="lg:col-span-2 space-y-3 min-w-0">
+              
+              {/* TAB BAR ESTILO NAVEGADOR */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0 scrollbar-hide">
+                {tabs.map((t) => (
+                  <div 
+                    key={t.id} 
+                    onClick={() => setActiveTabId(t.id)}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-t-xl border-t border-x cursor-pointer transition-all shrink-0 ${activeTabId === t.id ? 'bg-white border-gray-100 shadow-xs font-bold text-blue-600' : 'bg-gray-200/80 border-gray-300 text-gray-500 hover:bg-gray-100'}`}
+                  >
+                    <input 
+                      type="text"
+                      value={t.name}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTabs(tabs.map(tab => tab.id === t.id ? { ...tab, name: val } : tab));
+                      }}
+                      className="bg-transparent border-none outline-none min-w-[68px] max-w-[140px] text-xs sm:text-sm font-bold truncate p-0 m-0 cursor-text"
+                      placeholder="Nombre pestaña..."
+                    />
+                    {tabs.length > 1 && (
+                      <button 
+                        onClick={(e) => closeTab(t.id, e)} 
+                        className="p-0.5 rounded-full hover:bg-red-100 hover:text-red-500 text-gray-400 transition-colors cursor-pointer"
+                        title="Cerrar pestaña"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button 
+                  onClick={addNewTab}
+                  className="flex items-center justify-center p-1.5 rounded-t-xl bg-blue-100 text-blue-600 hover:bg-blue-200 transition-colors shadow-xs shrink-0 cursor-pointer"
+                  title="Nueva factura en paralelo (+)"
+                >
+                  <Plus size={16} />
+                </button>
+              </div>
+
+              {/* DATOS DE LA VENTA (CLIENTE, PAGO, BUSCADOR) */}
+              <div className="bg-white p-4 sm:p-5 rounded-xl rounded-tl-none shadow-sm border border-gray-100 space-y-4 -mt-3">
             
             {/* Cliente y Método de Pago */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3274,7 +3393,8 @@ export default function POS() {
           </button>
         </div>
 
-      </div>
+          </div>
+        </div>
       )}
 
       {/* Modal Creación Rápida de Cliente por Cajero */}

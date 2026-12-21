@@ -740,7 +740,7 @@ export default function ConsecutivosManager({ user }) {
       </div>
 
       {/* HERRAMIENTA SUPERADMIN: NORMALIZAR FOLIOS HISTÓRICOS DE FACTURAS (F-FAC-XXXX → F-XXXX / M-XXXX) */}
-      {isSuperAdmin && (
+      {isSuperAdmin && APP_FEATURE_FLAGS.SHOW_DEV_TOOLS && (
         <div className="bg-white p-5 rounded-2xl border-2 border-amber-200 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-amber-100 pb-3">
             <div>
