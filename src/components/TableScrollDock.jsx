@@ -143,7 +143,7 @@ export default function TableScrollDock({ containerRef, pathname, sidebarCollaps
 
   return (
     <div
-      className={`fixed bottom-3 left-2 right-2 ${sidebarCollapsed ? 'md:left-20' : 'md:left-68'} md:right-6 z-40 flex justify-center pointer-events-none no-print`}
+      className={`fixed bottom-3 left-2 right-2 ${sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'} lg:right-6 z-40 flex justify-center pointer-events-none no-print`}
       data-no-table-dock="true"
     >
       <div className="pointer-events-auto bg-slate-900/92 backdrop-blur-md text-white border border-slate-700/80 shadow-2xl rounded-2xl px-3 py-1.5 flex items-center gap-2.5 max-w-md w-full">

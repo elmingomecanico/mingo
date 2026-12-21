@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ref, onValue, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search, Users } from 'lucide-react';
@@ -12,13 +13,34 @@ import { reverseAndDeleteSale, validateTurnoDeletion, logSystemAudit } from '../
 import { useConfirm } from '../context/ConfirmContext';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, formatDateTimeNI } from '../utils/dateUtils';
 
+const VALID_REPORTES_TABS = ['gerencial', 'ventas', 'cierres', 'empleados'];
+
 export default function Reportes() {
   const { user } = useAuth();
   const { confirm, confirmWithReason } = useConfirm();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const isSuperAdmin = user?.rol === 'SuperAdmin';
   const [showAnuladas, setShowAnuladas] = useState(false);
-  const [activeTab, setActiveTab] = useState('gerencial'); // 'gerencial' | 'ventas' | 'cierres'
+  const [activeTab, setActiveTab] = useState(() => {
+    const t = searchParams.get('tab');
+    return t && VALID_REPORTES_TABS.includes(t) ? t : 'gerencial';
+  }); // 'gerencial' | 'ventas' | 'cierres' | 'empleados'
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    const resolved = t && VALID_REPORTES_TABS.includes(t) ? t : 'gerencial';
+    if (resolved !== activeTab) setActiveTab(resolved);
+  }, [searchParams]);
+
+  const handleTabChange = (nextTab) => {
+    setActiveTab(nextTab);
+    if (nextTab === 'gerencial') {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ tab: nextTab }, { replace: true });
+    }
+  };
   const [ventas, setVentas] = useState([]);
   const [turnos, setTurnos] = useState([]);
   const [sucursalesList, setSucursalesList] = useState([]);
@@ -244,10 +266,10 @@ export default function Reportes() {
       </div>
 
       {/* Pestañas: Monitor Gerencial vs Facturas vs Cierres de Caja */}
-      <div className="flex border-b border-gray-200 gap-2 overflow-x-auto">
+      <div className="flex border-b border-gray-200 gap-2 overflow-x-auto scrollbar-hide">
         <button
-          onClick={() => setActiveTab('gerencial')}
-          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap transition-all ${
+          onClick={() => handleTabChange('gerencial')}
+          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
             activeTab === 'gerencial'
               ? 'border-emerald-600 text-emerald-600'
               : 'border-transparent text-gray-500 hover:text-gray-700'
@@ -258,8 +280,8 @@ export default function Reportes() {
         </button>
 
         <button
-          onClick={() => setActiveTab('ventas')}
-          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap transition-all ${
+          onClick={() => handleTabChange('ventas')}
+          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
             activeTab === 'ventas'
               ? 'border-blue-600 text-blue-600'
               : 'border-transparent text-gray-500 hover:text-gray-700'
@@ -270,8 +292,8 @@ export default function Reportes() {
         </button>
 
         <button
-          onClick={() => setActiveTab('cierres')}
-          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap transition-all ${
+          onClick={() => handleTabChange('cierres')}
+          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
             activeTab === 'cierres'
               ? 'border-amber-600 text-amber-600'
               : 'border-transparent text-gray-500 hover:text-gray-700'
@@ -282,8 +304,8 @@ export default function Reportes() {
         </button>
 
         <button
-          onClick={() => setActiveTab('empleados')}
-          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap transition-all ${
+          onClick={() => handleTabChange('empleados')}
+          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
             activeTab === 'empleados'
               ? 'border-indigo-600 text-indigo-600'
               : 'border-transparent text-gray-500 hover:text-gray-700'

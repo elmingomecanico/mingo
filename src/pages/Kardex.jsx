@@ -251,7 +251,7 @@ export default function Kardex() {
   const scopeLabel = `${branchScopeLabel} • ${getPeriodLabel(dateFilterParams)}`;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 animate-in fade-in duration-500 w-full pb-12">
       
       {/* HEADER */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">

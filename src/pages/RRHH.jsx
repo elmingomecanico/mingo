@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -47,11 +47,32 @@ const PERMISOS_CATEGORIAS = {
   ]
 };
 
+const VALID_RRHH_TABS = ['expedientes', 'asistencia', 'accesos_sucursales', 'solicitudes', 'generar', 'historial', 'deudas'];
+
 export default function RRHH() {
   const { user, sucursalActiva } = useAuth();
   const { confirm, confirmWithReason } = useConfirm();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
-  const [activeTab, setActiveTab] = useState('expedientes'); // expedientes, asistencia, solicitudes, generar, historial, deudas
+  const [activeTab, setActiveTab] = useState(() => {
+    const t = searchParams.get('tab');
+    return t && VALID_RRHH_TABS.includes(t) ? t : 'expedientes';
+  }); // expedientes, asistencia, solicitudes, generar, historial, deudas
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    const resolved = t && VALID_RRHH_TABS.includes(t) ? t : 'expedientes';
+    if (resolved !== activeTab) setActiveTab(resolved);
+  }, [searchParams]);
+
+  const handleTabChange = (nextTab) => {
+    setActiveTab(nextTab);
+    if (nextTab === 'expedientes') {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ tab: nextTab }, { replace: true });
+    }
+  };
   
   // Datos principales
   const [usuarios, setUsuarios] = useState([]);
@@ -1699,7 +1720,7 @@ export default function RRHH() {
   const prestModal = empCalculoModal ? calcPrestacionesNicaragua(empCalculoModal) : null;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 animate-in fade-in duration-500 w-full pb-12">
       
       {/* HEADER DE LA PÁGINA */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -1716,7 +1737,7 @@ export default function RRHH() {
         <div className="flex gap-2">
           {solicitudesPendientes.length > 0 && (
             <button
-              onClick={() => setActiveTab('solicitudes')}
+              onClick={() => handleTabChange('solicitudes')}
               className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-colors animate-pulse"
             >
               <Clock size={16} className="text-amber-700" />
@@ -1739,7 +1760,7 @@ export default function RRHH() {
         ].map(tab => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => handleTabChange(tab.id)}
             className={`px-4 py-2.5 font-bold text-sm border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
               activeTab === tab.id 
                 ? 'border-blue-600 text-blue-600 bg-blue-50/40 rounded-t-lg' 

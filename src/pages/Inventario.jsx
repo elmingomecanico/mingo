@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -54,8 +55,29 @@ export const getMaxAllowedDiscount = (product, globalPoliticas) => {
   return rule.maxPct;
 };
 
+const VALID_INVENTARIO_TABS = ['catalogo', 'traspasos', 'ajustes', 'politicas', 'tablas_catalogos'];
+
 export default function Inventario() {
-  const [activeTab, setActiveTab] = useState('catalogo'); // 'catalogo' | 'traspasos' | 'ajustes' | 'politicas' | 'tablas_catalogos'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(() => {
+    const t = searchParams.get('tab');
+    return t && VALID_INVENTARIO_TABS.includes(t) ? t : 'catalogo';
+  }); // 'catalogo' | 'traspasos' | 'ajustes' | 'politicas' | 'tablas_catalogos'
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    const resolved = t && VALID_INVENTARIO_TABS.includes(t) ? t : 'catalogo';
+    if (resolved !== activeTab) setActiveTab(resolved);
+  }, [searchParams]);
+
+  const handleTabChange = (nextTab) => {
+    setActiveTab(nextTab);
+    if (nextTab === 'catalogo') {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ tab: nextTab }, { replace: true });
+    }
+  };
   const [rawProducts, setRawProducts] = useState([]);
   const [productImagesMap, setProductImagesMap] = useState({});
   const [inventory, setInventory] = useState({});
@@ -1003,16 +1025,16 @@ export default function Inventario() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 overflow-x-auto border-b border-gray-200">
-        <button onClick={() => setActiveTab('catalogo')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors ${activeTab === 'catalogo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Catálogo de Productos</button>
-        <button onClick={() => setActiveTab('traspasos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'traspasos' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+      <div className="flex gap-2 overflow-x-auto scrollbar-hide border-b border-gray-200">
+        <button onClick={() => handleTabChange('catalogo')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'catalogo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Catálogo de Productos</button>
+        <button onClick={() => handleTabChange('traspasos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'traspasos' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
           <ArrowRightLeft size={16} /> Traspasos entre Sucursales
         </button>
-        <button onClick={() => setActiveTab('ajustes')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors ${activeTab === 'ajustes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Ajustes de Inventario</button>
-        <button onClick={() => setActiveTab('politicas')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'politicas' ? 'border-amber-600 text-amber-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+        <button onClick={() => handleTabChange('ajustes')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'ajustes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Ajustes de Inventario</button>
+        <button onClick={() => handleTabChange('politicas')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'politicas' ? 'border-amber-600 text-amber-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
           <ShieldCheck size={16} /> Políticas y Condiciones (Gerencia)
         </button>
-        <button onClick={() => setActiveTab('tablas_catalogos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+        <button onClick={() => handleTabChange('tablas_catalogos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
           <Layers size={16} /> Categorías, Unidades, Marcas y Ubicaciones
         </button>
       </div>

@@ -1,8 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ref, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Home, ShoppingCart, Package, BarChart2, Settings, LogOut, Activity, Users, Wallet, Menu, X, ShieldCheck, Truck, Wrench, ShoppingBag, UserCheck, Landmark, Globe, Clock, Info, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import {
+  Home, ShoppingCart, Package, BarChart2, Settings, LogOut, Activity, Users,
+  Wallet, Menu, X, ShieldCheck, Truck, Wrench, ShoppingBag, UserCheck, Landmark,
+  Globe, Clock, Info, PanelLeftClose, PanelLeftOpen, ArrowRightLeft, Receipt,
+  Sliders, MapPin, CreditCard, CalendarDays, HandCoins, Store
+} from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { APP_INFO } from '../config/appConfig';
@@ -10,6 +15,26 @@ import logoIcon from '../assets/logo-icon.jpg';
 import FirebaseHealthBanner from './FirebaseHealthBanner';
 import SucursalGate from './SucursalGate';
 import TableScrollDock from './TableScrollDock';
+
+const isMenuItemActive = (item, pathname, currentTab) => {
+  const [itemPath, itemQuery] = item.path.split('?');
+  if (pathname !== itemPath) return false;
+
+  const targetTab = itemQuery ? new URLSearchParams(itemQuery).get('tab') : null;
+
+  if (Array.isArray(item.matchTabs)) {
+    if (!currentTab) return Boolean(item.defaultTab || item.matchTabs.includes(null));
+    return item.matchTabs.includes(currentTab);
+  }
+  if (Array.isArray(item.excludeTabs)) {
+    return !item.excludeTabs.includes(currentTab);
+  }
+  if (targetTab) {
+    if (!currentTab && item.defaultTab) return true;
+    return currentTab === targetTab;
+  }
+  return true;
+};
 
 export default function Layout({ children }) {
   const location = useLocation();
@@ -27,6 +52,9 @@ export default function Layout({ children }) {
   });
   const [pendingDeliveriesCount, setPendingDeliveriesCount] = useState(0);
   const mainScrollRef = React.useRef(null);
+
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const currentTab = useMemo(() => new URLSearchParams(location.search).get('tab'), [location.search]);
 
   const toggleSidebarCollapsed = () => {
     setSidebarCollapsed((prev) => {
@@ -62,56 +90,83 @@ export default function Layout({ children }) {
     });
     return () => unsub();
   }, []);
-  
-  const menuSections = [
+
+  const menuSections = useMemo(() => [
     {
-      title: 'Operaciones',
+      title: 'Inicio',
       items: [
-        { name: 'Dashboard', path: '/dashboard', icon: <Home size={18} />, perm: 'VER_REPORTES' },
+        { name: 'Dashboard', path: '/dashboard', icon: <Home size={18} />, perm: 'PUBLICO' },
+      ]
+    },
+    {
+      title: 'Ventas & Taller',
+      items: [
         { name: 'Caja POS', path: '/pos', icon: <ShoppingCart size={18} />, perm: 'VER_POS' },
-        { name: 'Órdenes (Taller)', path: '/taller', icon: <Wrench size={18} />, perm: 'VER_TALLER' },
-        { name: 'Pendientes de Entrega', path: '/entregas', icon: <Clock size={18} />, perm: 'VER_POS' },
+        { name: 'Órdenes de Taller', path: '/taller', icon: <Wrench size={18} />, perm: 'VER_TALLER' },
+        { name: 'Servicios', path: '/servicios', icon: <Sliders size={18} />, perm: 'VER_INVENTARIO' },
+        { name: 'Entregas en Custodia', path: '/entregas', icon: <Clock size={18} />, perm: 'VER_POS' },
+        { name: 'Clientes', path: '/clientes', icon: <Users size={18} />, perm: 'VER_CLIENTES' },
       ]
     },
     {
       title: 'Inventario & Compras',
       items: [
-        { name: 'Inventario', path: '/inventario', icon: <Package size={18} />, perm: 'VER_INVENTARIO' },
-        { name: 'Servicios', path: '/servicios', icon: <Wrench size={18} />, perm: 'VER_INVENTARIO' },
+        {
+          name: 'Productos y Stock',
+          path: '/inventario',
+          icon: <Package size={18} />,
+          perm: 'VER_INVENTARIO',
+          matchTabs: ['catalogo', 'ajustes', 'tablas_catalogos', null],
+          defaultTab: true
+        },
+        { name: 'Traspasos', path: '/inventario?tab=traspasos', icon: <ArrowRightLeft size={18} />, perm: 'VER_INVENTARIO' },
         { name: 'Compras', path: '/compras', icon: <ShoppingBag size={18} />, perm: 'VER_COMPRAS' },
+        { name: 'Proveedores', path: '/proveedores', icon: <Truck size={18} />, perm: 'VER_PROVEEDORES' },
         { name: 'Kardex', path: '/kardex', icon: <Activity size={18} />, perm: 'VER_REPORTES' },
       ]
     },
     {
-      title: 'Comercial',
+      title: 'Finanzas & Reportes',
       items: [
-        { name: 'Clientes', path: '/clientes', icon: <Users size={18} />, perm: 'VER_CLIENTES' },
-        { name: 'Cuentas por Cobrar (CxC)', path: '/cxc', icon: <Wallet size={18} />, perm: 'VER_CXC' },
-        { name: 'Proveedores', path: '/proveedores', icon: <Truck size={18} />, perm: 'VER_PROVEEDORES' },
+        { name: 'Monitor de Cajas', path: '/reportes?tab=gerencial', icon: <Store size={18} />, perm: 'VER_REPORTES', defaultTab: true },
+        { name: 'Contabilidad y Bancos', path: '/contabilidad', icon: <Landmark size={18} />, perm: 'VER_CONTABILIDAD', excludeTabs: ['cxp'] },
+        { name: 'Cuentas por Cobrar', path: '/cxc', icon: <Wallet size={18} />, perm: 'VER_CXC' },
+        { name: 'Cuentas por Pagar', path: '/contabilidad?tab=cxp', icon: <CreditCard size={18} />, perm: 'VER_CXP' },
+        { name: 'Historial de Ventas', path: '/reportes?tab=ventas', icon: <Receipt size={18} />, perm: 'VER_REPORTES', matchTabs: ['ventas', 'cierres'] },
       ]
     },
     {
-      title: 'Finanzas',
+      title: 'Personal & RRHH',
       items: [
-        { name: 'Contabilidad & CxP', path: '/contabilidad', icon: <Landmark size={18} />, perm: 'VER_CONTABILIDAD' },
-        { name: 'Reportes y Ventas', path: '/reportes', icon: <BarChart2 size={18} />, perm: 'VER_REPORTES' },
-      ]
-    },
-    {
-      title: 'Recursos Humanos & Personal',
-      items: [
-        { name: 'Personal, RRHH y Accesos', path: '/rrhh', icon: <Users size={18} />, perm: 'VER_USUARIOS' },
-        { name: 'Portal Empleado', path: '/mi-portal', icon: <UserCheck size={18} />, perm: 'PUBLICO' },
+        {
+          name: 'Personal y Asistencia',
+          path: '/rrhh?tab=expedientes',
+          icon: <Users size={18} />,
+          perm: 'VER_USUARIOS',
+          defaultTab: true,
+          matchTabs: ['expedientes', 'asistencia', 'accesos_sucursales', 'solicitudes']
+        },
+        {
+          name: 'Planilla y Nómina',
+          path: '/rrhh?tab=generar',
+          icon: <CalendarDays size={18} />,
+          perm: 'VER_USUARIOS',
+          matchTabs: ['generar', 'historial', 'deudas']
+        },
+        { name: 'Deudas de Empleados', path: '/reportes?tab=empleados', icon: <HandCoins size={18} />, perm: 'VER_REPORTES' },
+        { name: 'Mi Portal', path: '/mi-portal', icon: <UserCheck size={18} />, perm: 'PUBLICO' },
       ]
     },
     {
       title: 'Administración',
       items: [
-        { name: 'Configuración del Sistema', path: '/catalogos', icon: <Settings size={18} />, perm: 'VER_CATALOGOS' },
+        { name: 'Reglas Comerciales', path: '/inventario?tab=politicas', icon: <BarChart2 size={18} />, perm: 'VER_INVENTARIO', adminOnly: true },
+        { name: 'Configuración', path: '/catalogos', icon: <Settings size={18} />, perm: 'VER_CATALOGOS', excludeTabs: ['auditoria'] },
+        { name: 'Bitácora de Auditoría', path: '/catalogos?tab=auditoria', icon: <ShieldCheck size={18} />, perm: 'VER_CATALOGOS', adminOnly: true },
         { name: 'Acerca de', path: '/acerca-de', icon: <Info size={18} />, perm: 'PUBLICO' },
       ]
     }
-  ];
+  ], []);
 
   // Función para verificar permiso
   const hasPermission = (perm) => {
@@ -120,122 +175,122 @@ export default function Layout({ children }) {
     if (user.rol === 'SuperAdmin') return true;
     if (perm === 'VER_TALLER' && user.funcion === 'Mecánico') return true;
     if (perm === 'VER_CONTABILIDAD' && (user.permisos?.includes('VER_CONTABILIDAD') || user.permisos?.includes('VER_CXP') || user.permisos?.includes('VER_REPORTES'))) return true;
+    if (perm === 'VER_CXP' && (user.permisos?.includes('VER_CXP') || user.permisos?.includes('VER_CONTABILIDAD'))) return true;
     return user.permisos && user.permisos.includes(perm);
   };
+
+  // Título y sección activa para el Topbar unificado
+  const activeMeta = useMemo(() => {
+    for (const sec of menuSections) {
+      for (const item of sec.items) {
+        if (isMenuItemActive(item, location.pathname, currentTab)) {
+          return { section: sec.title, title: item.name };
+        }
+      }
+    }
+    return { section: 'El Mingo', title: 'ERP System' };
+  }, [menuSections, location.pathname, currentTab]);
 
   const handleLogout = () => {
     logout();
     navigate('/', { replace: true });
   };
 
+  const activeSucursalName = sucursalActiva ? (sucursalesNombres[sucursalActiva] || sucursalActiva) : null;
+
   return (
     <div className="flex h-screen bg-gray-100 font-sans text-gray-800 overflow-hidden">
       <Toaster position="top-right" />
       <SucursalGate />
       {cambiandoSucursal && <SucursalGate forceOpen onClose={() => setCambiandoSucursal(false)} />}
-      
-      {/* Mobile Menu Overlay */}
+
+      {/* Mobile / Tablet Menu Overlay */}
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setIsMobileMenuOpen(false)}></div>
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-[1px] z-40 lg:hidden"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
       )}
 
-      {/* Sidebar Desktop & Mobile */}
-      <div className={`fixed inset-y-0 left-0 z-50 w-64 ${sidebarCollapsed ? 'md:w-16' : 'md:w-64'} bg-blue-900 text-white flex flex-col transform transition-all duration-300 ease-in-out md:relative md:translate-x-0 shrink-0 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className={`${sidebarCollapsed ? 'p-4 md:px-2 md:py-4' : 'p-5 sm:p-6'} flex items-center ${sidebarCollapsed ? 'justify-between md:justify-center' : 'justify-between'} border-b border-blue-800 gap-2`}>
-          <div className={`flex items-center gap-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <img src={logoIcon} alt="El Mingo" className="w-10 h-10 rounded-full border-2 border-white shrink-0" />
-            <div>
-              <h2 className="text-xl font-black tracking-tight leading-tight">El Mingo</h2>
-              <p className="text-[10px] text-blue-300 font-mono tracking-widest uppercase">ERP System</p>
+      {/* Sidebar Desktop (lg+) & Drawer Mobile/Tablet (< lg) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 ${sidebarCollapsed ? 'lg:w-16' : 'lg:w-60'} bg-blue-900 text-white flex flex-col transform transition-all duration-300 ease-in-out lg:relative lg:translate-x-0 shrink-0 shadow-xl lg:shadow-none ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
+      >
+        {/* Brand Header */}
+        <div className={`h-14 px-4 flex items-center ${sidebarCollapsed ? 'justify-between lg:justify-center lg:px-2' : 'justify-between'} border-b border-blue-800 gap-2 shrink-0`}>
+          <Link
+            to="/dashboard"
+            onClick={() => setIsMobileMenuOpen(false)}
+            className="flex items-center gap-2.5 min-w-0"
+            title="El Mingo ERP"
+          >
+            <img src={logoIcon} alt="El Mingo" className="w-8 h-8 rounded-full border-2 border-white shrink-0" />
+            <div className={`min-w-0 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
+              <h2 className="text-base font-black tracking-tight leading-none truncate">El Mingo</h2>
+              <p className="text-[9px] text-blue-300 font-mono tracking-widest uppercase mt-0.5">ERP System</p>
             </div>
-          </div>
+          </Link>
           <button
             type="button"
-            onClick={toggleSidebarCollapsed}
-            className="hidden md:flex items-center justify-center text-blue-200 hover:text-white hover:bg-blue-800 p-1.5 rounded-lg transition-colors cursor-pointer shrink-0"
-            title={sidebarCollapsed ? 'Expandir menú lateral' : 'Contraer menú lateral para ver tablas más amplias'}
+            className="lg:hidden text-blue-200 hover:text-white p-1.5 rounded-lg hover:bg-blue-800 cursor-pointer"
+            onClick={() => setIsMobileMenuOpen(false)}
+            aria-label="Cerrar menú"
           >
-            {sidebarCollapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+            <X size={20} />
           </button>
-          <button className="md:hidden text-blue-200" onClick={() => setIsMobileMenuOpen(false)}>
-            <X size={24} />
-          </button>
-        </div>
-
-        {/* User Info */}
-        <div className={`px-6 py-4 border-b border-blue-800 bg-blue-950/30 ${sidebarCollapsed ? 'md:px-2 md:py-3' : ''}`}>
-          <p className={`text-xs text-blue-300 font-bold uppercase mb-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>Sesión Iniciada</p>
-          <div className={`flex items-center gap-2 ${sidebarCollapsed ? 'md:justify-center' : ''}`}>
-            <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center font-bold shrink-0" title={user?.nombre_completo}>
-              {user?.nombre_completo?.charAt(0) || 'U'}
-            </div>
-            <div className={`overflow-hidden ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-              <p className="font-bold text-sm truncate">{user?.nombre_completo}</p>
-              <p className="text-xs text-blue-300 truncate">{user?.rol} • {sucursalActiva || user?.id_sucursal}</p>
-            </div>
-          </div>
-          {sucursalActiva && (
-            <button
-              type="button"
-              onClick={() => setCambiandoSucursal(true)}
-              className={`mt-2 w-full text-left text-[11px] bg-blue-800/60 hover:bg-blue-700 border border-blue-700 rounded-lg px-2.5 py-1.5 text-blue-100 font-semibold cursor-pointer ${sidebarCollapsed ? 'md:hidden' : ''}`}
-              title="Cambiar sucursal de trabajo"
-            >
-              📍 Sede: <strong>{sucursalesNombres[sucursalActiva] || sucursalActiva}</strong> · Cambiar
-            </button>
-          )}
         </div>
 
         {/* Enlace rápido a la Tienda Pública */}
-        <div className={`px-3 pt-3 ${sidebarCollapsed ? 'md:px-2' : ''}`}>
+        <div className={`px-3 pt-3 ${sidebarCollapsed ? 'lg:px-2' : ''}`}>
           <Link
             to="/"
             onClick={() => setIsMobileMenuOpen(false)}
             title="Ver Tienda Online"
-            className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-300 text-xs font-black transition-all ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}`}
+            className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-300 text-xs font-black transition-all ${sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''}`}
           >
             <span className="flex items-center gap-2">
               <Globe size={16} className="shrink-0" />
-              <span className={sidebarCollapsed ? 'md:hidden' : ''}>Ver Tienda Online</span>
+              <span className={sidebarCollapsed ? 'lg:hidden' : ''}>Tienda Online</span>
             </span>
-            <span className={`text-[10px] bg-amber-400 text-blue-950 px-1.5 py-0.5 rounded font-black ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <span className={`text-[9px] bg-amber-400 text-blue-950 px-1.5 py-0.5 rounded font-black ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
               PÚBLICO
             </span>
           </Link>
         </div>
-        
-        <nav className={`flex-1 overflow-y-auto py-3 px-3 space-y-4 ${sidebarCollapsed ? 'md:px-2 md:space-y-2' : ''}`}>
+
+        {/* Navegación agrupada */}
+        <nav className={`flex-1 overflow-y-auto py-3 px-2.5 space-y-3.5 ${sidebarCollapsed ? 'lg:px-2 lg:space-y-2' : ''}`}>
           {menuSections.map((sec, secIdx) => {
             const visibleItems = sec.items.filter(item => {
-              if (item.name === 'Dashboard' || item.path === '/mi-portal') return true;
+              if (item.adminOnly && !isAdminOrSuper) return false;
               return hasPermission(item.perm);
             });
 
             if (visibleItems.length === 0) return null;
 
             return (
-              <div key={secIdx} className="space-y-1">
-                <p className={`text-[10px] uppercase font-bold text-blue-300/70 tracking-wider px-3 mb-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+              <div key={secIdx} className="space-y-0.5">
+                <p className={`text-[10px] uppercase font-bold text-blue-300/75 tracking-wider px-2.5 mb-1 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
                   {sec.title}
                 </p>
                 {visibleItems.map(item => {
-                  const isActive = location.pathname === item.path;
+                  const isActive = isMenuItemActive(item, location.pathname, currentTab);
                   return (
-                    <Link 
-                      key={item.name} 
+                    <Link
+                      key={item.name}
                       to={item.path}
                       onClick={() => setIsMobileMenuOpen(false)}
                       title={item.name}
-                      className={`flex items-center gap-2.5 px-3 py-2 rounded-xl transition-all duration-200 text-xs font-semibold relative ${sidebarCollapsed ? 'md:justify-center md:px-0 md:py-2.5' : ''}
-                        ${isActive 
-                          ? 'bg-blue-600 text-white shadow-md shadow-blue-950' 
-                          : 'text-blue-100 hover:bg-blue-800 hover:text-white'
+                      className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all duration-150 text-xs font-semibold relative ${sidebarCollapsed ? 'lg:justify-center lg:px-0 lg:py-2.5' : ''}
+                        ${isActive
+                          ? 'bg-blue-600 text-white shadow-md shadow-blue-950/60'
+                          : 'text-blue-100 hover:bg-blue-800/90 hover:text-white'
                         }`}
                     >
                       <span className="shrink-0">{item.icon}</span>
-                      <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>{item.name}</span>
+                      <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>{item.name}</span>
                       {item.path === '/entregas' && pendingDeliveriesCount > 0 && (
-                        <span className={`ml-auto bg-amber-400 text-blue-950 text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-xs ${sidebarCollapsed ? 'md:ml-0 md:absolute md:top-1 md:right-1 md:px-1 md:text-[9px]' : ''}`}>
+                        <span className={`ml-auto bg-amber-400 text-blue-950 text-[10px] font-black px-1.5 py-0.5 rounded-full leading-none shadow-xs ${sidebarCollapsed ? 'lg:ml-0 lg:absolute lg:top-0.5 lg:right-0.5 lg:px-1 lg:text-[9px]' : ''}`}>
                           {pendingDeliveriesCount}
                         </span>
                       )}
@@ -247,49 +302,122 @@ export default function Layout({ children }) {
           })}
         </nav>
 
-        <div className={`p-4 border-t border-blue-800 space-y-2 ${sidebarCollapsed ? 'md:p-2' : ''}`}>
+        {/* Footer Sidebar */}
+        <div className={`p-3 border-t border-blue-800 space-y-1.5 shrink-0 ${sidebarCollapsed ? 'lg:p-2' : ''}`}>
           <Link
             to="/acerca-de"
             onClick={() => setIsMobileMenuOpen(false)}
             title={`${APP_INFO.companyName} © ${APP_INFO.copyrightYear} v${APP_INFO.version}`}
-            className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-[11px] text-blue-300 hover:text-white hover:bg-blue-800/50 transition-colors ${sidebarCollapsed ? 'md:hidden' : ''}`}
+            className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[10px] text-blue-300 hover:text-white hover:bg-blue-800/50 transition-colors ${sidebarCollapsed ? 'lg:hidden' : ''}`}
           >
-            <span className="font-semibold">{APP_INFO.companyName} © {APP_INFO.copyrightYear}</span>
-            <span className="font-mono font-bold bg-blue-800/70 px-1.5 py-0.5 rounded text-blue-100">
+            <span className="font-semibold truncate">{APP_INFO.companyName} © {APP_INFO.copyrightYear}</span>
+            <span className="font-mono font-bold bg-blue-800/70 px-1.5 py-0.5 rounded text-blue-100 shrink-0">
               v{APP_INFO.version}
             </span>
           </Link>
           <button
+            type="button"
             onClick={handleLogout}
             title="Cerrar Sesión"
-            className={`flex items-center gap-3 text-blue-200 hover:text-white hover:bg-red-500/20 px-4 py-3 rounded-xl w-full transition-colors font-bold cursor-pointer ${sidebarCollapsed ? 'md:justify-center md:px-0 md:py-2.5' : ''}`}
+            className={`flex items-center gap-2.5 text-blue-200 hover:text-white hover:bg-red-500/20 px-3 py-2.5 rounded-xl w-full transition-colors text-xs font-bold cursor-pointer ${sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''}`}
           >
-            <LogOut size={20} className="shrink-0" />
-            <span className={sidebarCollapsed ? 'md:hidden' : ''}>Cerrar Sesión</span>
+            <LogOut size={18} className="shrink-0" />
+            <span className={sidebarCollapsed ? 'lg:hidden' : ''}>Cerrar Sesión</span>
           </button>
         </div>
-      </div>
+      </aside>
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
-        {/* Top Header Mobile */}
-        <div className="md:hidden bg-white border-b border-gray-200 p-4 flex justify-between items-center z-30 shadow-sm">
-          <div className="flex items-center gap-3">
-            <img src={logoIcon} alt="El Mingo" className="w-8 h-8 rounded-full" />
-            <h1 className="font-black text-gray-800 text-lg">El Mingo ERP</h1>
+        {/* Topbar Unificado (Móvil, Tablet y Escritorio) */}
+        <header className="h-14 bg-white border-b border-gray-200 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-30 shadow-xs shrink-0 no-print">
+          {/* Izquierda: Menú + Breadcrumb/Título */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              className="lg:hidden text-gray-600 p-2 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer shrink-0"
+              aria-label="Abrir menú"
+            >
+              <Menu size={22} />
+            </button>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              className="hidden lg:flex items-center justify-center text-gray-500 hover:text-blue-700 hover:bg-blue-50 p-2 rounded-xl transition-colors cursor-pointer shrink-0"
+              title={sidebarCollapsed ? 'Expandir menú lateral' : 'Contraer menú lateral para ampliar tablas'}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+            </button>
+            <div className="min-w-0">
+              <p className="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-gray-400 leading-none truncate">
+                {activeMeta.section}
+              </p>
+              <h1 className="text-sm sm:text-base font-black text-gray-800 leading-tight truncate">
+                {activeMeta.title}
+              </h1>
+            </div>
           </div>
-          <button onClick={() => setIsMobileMenuOpen(true)} className="text-gray-600 p-2 hover:bg-gray-100 rounded-lg">
-            <Menu size={24} />
-          </button>
-        </div>
 
-        <div ref={mainScrollRef} className="flex-1 overflow-y-auto bg-gray-50/50 p-2.5 sm:p-4 lg:p-5 pb-20 md:pb-16">
+          {/* Derecha: Sede Activa, Atajos POS/Tienda, Usuario */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {activeSucursalName && (
+              <button
+                type="button"
+                onClick={() => setCambiandoSucursal(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold transition-colors cursor-pointer max-w-[140px] sm:max-w-[220px]"
+                title="Cambiar sucursal de trabajo"
+              >
+                <MapPin size={14} className="text-blue-600 shrink-0" />
+                <span className="truncate">{activeSucursalName}</span>
+              </button>
+            )}
+
+            {hasPermission('VER_POS') && location.pathname !== '/pos' && (
+              <Link
+                to="/pos"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors"
+                title="Ir a Caja POS"
+              >
+                <ShoppingCart size={14} />
+                <span className="hidden md:inline">Caja POS</span>
+              </Link>
+            )}
+
+            <Link
+              to="/"
+              className="hidden sm:inline-flex items-center justify-center p-2 rounded-xl text-gray-500 hover:text-amber-700 hover:bg-amber-50 transition-colors"
+              title="Abrir Tienda Online Pública"
+              aria-label="Tienda Online"
+            >
+              <Globe size={18} />
+            </Link>
+
+            <div className="flex items-center gap-2 pl-1.5 sm:pl-2 sm:border-l border-gray-200">
+              <div
+                className="w-8 h-8 rounded-full bg-blue-700 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs"
+                title={`${user?.nombre_completo || 'Usuario'} (${user?.rol || ''})`}
+              >
+                {user?.nombre_completo?.charAt(0) || 'U'}
+              </div>
+              <div className="hidden md:block leading-tight max-w-[140px]">
+                <p className="text-xs font-bold text-gray-800 truncate">{user?.nombre_completo}</p>
+                <p className="text-[10px] font-semibold text-gray-400 truncate">{user?.rol}</p>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <main
+          ref={mainScrollRef}
+          className="flex-1 overflow-y-auto bg-gray-50/60 p-2.5 sm:p-4 lg:p-5 pb-20 md:pb-16"
+        >
           <FirebaseHealthBanner />
           {children}
-        </div>
+        </main>
         <TableScrollDock
           containerRef={mainScrollRef}
-          pathname={location.pathname}
+          pathname={`${location.pathname}${location.search}`}
           sidebarCollapsed={sidebarCollapsed}
         />
       </div>

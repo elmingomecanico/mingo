@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+html, body, #root {
+  overflow-x: clip;
+}
+
+.scrollbar-hide {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
 @media print {
   /* Ocultar cualquier botón, barra de acciones o elementos de interfaz en cualquier impresión */
   .no-print,
@@ -35,6 +47,7 @@
 .overflow-x-auto {
   scrollbar-width: auto;
   scrollbar-color: #64748b #e2e8f0;
+  -webkit-overflow-scrolling: touch;
 }
 .custom-scrollbar::-webkit-scrollbar,
 .overflow-x-auto::-webkit-scrollbar {
@@ -59,10 +72,16 @@
 
 /* Limitar altura de contenedores de tabla para que su barra horizontal inferior sea visible dentro de pantalla */
 .overflow-x-auto:has(> table) {
-  max-height: 68vh;
+  max-height: 70vh;
   overflow-x: auto;
   overflow-y: auto;
   position: relative;
+}
+
+@media (max-width: 768px) {
+  .overflow-x-auto:has(> table) {
+    max-height: 60vh;
+  }
 }
 
 .overflow-x-auto:has(> table) > table > thead {

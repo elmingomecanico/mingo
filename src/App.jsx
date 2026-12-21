@@ -3,25 +3,45 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { ConfirmProvider } from './context/ConfirmContext'
 import Layout from './components/Layout'
-import POS from './components/POS'
-import Home from './pages/Home'
-import Inventario from './pages/Inventario'
-import Reportes from './pages/Reportes'
-import Kardex from './pages/Kardex'
-import Catalogos from './pages/Catalogos'
-import Clientes from './pages/Clientes'
-import CxC from './pages/CxC'
-import Proveedores from './pages/Proveedores'
-import Compras from './pages/Compras'
-import Contabilidad from './pages/Contabilidad'
-import Servicios from './pages/Servicios'
-import Login from './pages/Login'
-import OrdenesTrabajo from './pages/OrdenesTrabajo'
-import RRHH from './pages/RRHH'
-import PortalEmpleado from './pages/PortalEmpleado'
-import EcommerceStore from './pages/EcommerceStore'
-import PendientesEntrega from './pages/PendientesEntrega'
-import AcercaDe from './pages/AcercaDe'
+
+// Code splitting: cada módulo se carga bajo demanda para acelerar la carga inicial en móvil y escritorio
+const POS = React.lazy(() => import('./components/POS'))
+const Home = React.lazy(() => import('./pages/Home'))
+const Inventario = React.lazy(() => import('./pages/Inventario'))
+const Reportes = React.lazy(() => import('./pages/Reportes'))
+const Kardex = React.lazy(() => import('./pages/Kardex'))
+const Catalogos = React.lazy(() => import('./pages/Catalogos'))
+const Clientes = React.lazy(() => import('./pages/Clientes'))
+const CxC = React.lazy(() => import('./pages/CxC'))
+const Proveedores = React.lazy(() => import('./pages/Proveedores'))
+const Compras = React.lazy(() => import('./pages/Compras'))
+const Contabilidad = React.lazy(() => import('./pages/Contabilidad'))
+const Servicios = React.lazy(() => import('./pages/Servicios'))
+const Login = React.lazy(() => import('./pages/Login'))
+const OrdenesTrabajo = React.lazy(() => import('./pages/OrdenesTrabajo'))
+const RRHH = React.lazy(() => import('./pages/RRHH'))
+const PortalEmpleado = React.lazy(() => import('./pages/PortalEmpleado'))
+const EcommerceStore = React.lazy(() => import('./pages/EcommerceStore'))
+const PendientesEntrega = React.lazy(() => import('./pages/PendientesEntrega'))
+const AcercaDe = React.lazy(() => import('./pages/AcercaDe'))
+
+function RouteFallback() {
+  return (
+    <div className="w-full min-h-[50vh] flex flex-col items-center justify-center gap-3 text-gray-500">
+      <div className="w-9 h-9 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
+      <p className="text-xs font-bold tracking-wide">Cargando módulo...</p>
+    </div>
+  );
+}
+
+function PageFallback() {
+  return (
+    <div className="h-screen w-screen flex flex-col items-center justify-center gap-3 bg-gray-100 text-gray-500">
+      <div className="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
+      <p className="text-sm font-bold tracking-wide">Cargando sistema...</p>
+    </div>
+  );
+}
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -108,7 +128,7 @@ function AppRouter() {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return <div className="h-screen flex items-center justify-center bg-gray-100 font-bold text-gray-500">Cargando sistema...</div>;
+    return <PageFallback />;
   }
 
   // Función para validar permiso
@@ -127,18 +147,24 @@ function AppRouter() {
     if (perm && !hasPermission(perm)) {
       return <Navigate to="/dashboard" replace />;
     }
-    return <Layout>{children}</Layout>;
+    return (
+      <Layout>
+        <React.Suspense fallback={<RouteFallback />}>
+          {children}
+        </React.Suspense>
+      </Layout>
+    );
   };
 
   return (
     <BrowserRouter>
       <Routes>
         {/* PÁGINA PRINCIPAL PÚBLICA: ECOMMERCE & CATÁLOGO EN LÍNEA */}
-        <Route path="/" element={<EcommerceStore />} />
-        <Route path="/tienda" element={<EcommerceStore />} />
+        <Route path="/" element={<React.Suspense fallback={<PageFallback />}><EcommerceStore /></React.Suspense>} />
+        <Route path="/tienda" element={<React.Suspense fallback={<PageFallback />}><EcommerceStore /></React.Suspense>} />
 
         {/* ACCESO PERSONAL / FACTURACIÓN */}
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={<React.Suspense fallback={<PageFallback />}><Login /></React.Suspense>} />
 
         {/* RUTAS INTERNAS DEL ERP (PROTEGIDAS) */}
         <Route path="/dashboard" element={<ProtectedRoute><Home /></ProtectedRoute>} />
@@ -179,4 +205,3 @@ function App() {
 }
 
 export default App
-
