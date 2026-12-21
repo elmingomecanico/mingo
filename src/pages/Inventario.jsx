@@ -996,6 +996,8 @@ export default function Inventario() {
     }
   };
 
+  const isDedicatedView = activeTab === 'traspasos' || activeTab === 'politicas';
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       
@@ -1003,41 +1005,59 @@ export default function Inventario() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Package className="text-blue-600" /> 
-            Gestión de Inventario
+            {activeTab === 'traspasos' ? (
+              <>
+                <ArrowRightLeft className="text-emerald-600" />
+                Traspasos entre Sucursales
+              </>
+            ) : activeTab === 'politicas' ? (
+              <>
+                <ShieldCheck className="text-amber-600" />
+                Reglas Comerciales y Políticas POS
+              </>
+            ) : (
+              <>
+                <Package className="text-blue-600" />
+                Productos
+              </>
+            )}
           </h1>
-          <p className="text-gray-500 text-sm">Catálogo de productos y control de existencias.</p>
+          <p className="text-gray-500 text-sm">
+            {activeTab === 'traspasos'
+              ? 'Traslados de mercancía entre sucursales con trazabilidad en Kardex y hoja de remisión.'
+              : activeTab === 'politicas'
+              ? 'Configuración de descuentos, límites por producto y autorización de venta en negativo.'
+              : 'Catálogo de productos, ajustes de existencias y clasificaciones.'}
+          </p>
         </div>
         
-        <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-          <select 
-            value={sucursal}
-            onChange={(e) => setSucursal(e.target.value)}
-            className="border-gray-200 bg-white border p-2.5 rounded-lg font-medium text-gray-700 shadow-sm outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {sucursalesList.map(s => (
-              <option key={s.id} value={s.id}>
-                {s.nombre || s.name} ({s.codigo_visible || s.id})
-              </option>
-            ))}
-          </select>
-        </div>
+        {!isDedicatedView && (
+          <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+            <select 
+              value={sucursal}
+              onChange={(e) => setSucursal(e.target.value)}
+              className="border-gray-200 bg-white border p-2.5 rounded-lg font-medium text-gray-700 shadow-sm outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {sucursalesList.map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.nombre || s.name} ({s.codigo_visible || s.id})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 overflow-x-auto scrollbar-hide border-b border-gray-200">
-        <button onClick={() => handleTabChange('catalogo')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'catalogo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Catálogo de Productos</button>
-        <button onClick={() => handleTabChange('traspasos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'traspasos' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-          <ArrowRightLeft size={16} /> Traspasos entre Sucursales
-        </button>
-        <button onClick={() => handleTabChange('ajustes')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'ajustes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Ajustes de Inventario</button>
-        <button onClick={() => handleTabChange('politicas')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'politicas' ? 'border-amber-600 text-amber-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-          <ShieldCheck size={16} /> Políticas y Condiciones (Gerencia)
-        </button>
-        <button onClick={() => handleTabChange('tablas_catalogos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-          <Layers size={16} /> Categorías, Unidades, Marcas y Ubicaciones
-        </button>
-      </div>
+      {/* Tabs propios de Productos (Traspasos y Reglas Comerciales tienen acceso directo en el menú lateral) */}
+      {!isDedicatedView && (
+        <div className="flex gap-2 overflow-x-auto scrollbar-hide border-b border-gray-200">
+          <button onClick={() => handleTabChange('catalogo')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'catalogo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Catálogo de Productos</button>
+          <button onClick={() => handleTabChange('ajustes')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'ajustes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Ajustes de Inventario</button>
+          <button onClick={() => handleTabChange('tablas_catalogos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+            <Layers size={16} /> Categorías, Unidades, Marcas y Ubicaciones
+          </button>
+        </div>
+      )}
 
       {activeTab === 'catalogo' && (
         <div className="space-y-4">

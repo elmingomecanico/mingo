@@ -1719,6 +1719,8 @@ export default function RRHH() {
   const antigModal = empCalculoModal ? calcAntiguedad(empCalculoModal.fecha_ingreso) : null;
   const prestModal = empCalculoModal ? calcPrestacionesNicaragua(empCalculoModal) : null;
 
+  const isPayrollSection = ['generar', 'historial', 'deudas'].includes(activeTab);
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500 w-full pb-12">
       
@@ -1726,19 +1728,30 @@ export default function RRHH() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Users className="text-blue-600" /> 
-            Recursos Humanos y Nómina Integral
+            {isPayrollSection ? (
+              <>
+                <CalendarDays className="text-blue-600" />
+                Planilla y Nómina
+              </>
+            ) : (
+              <>
+                <Users className="text-blue-600" />
+                Personal y Asistencia
+              </>
+            )}
           </h1>
           <p className="text-gray-500 text-sm">
-            Expedientes de personal, asistencia diaria, vacaciones por ley, solicitudes de colaboradores y cálculo flexible de planilla.
+            {isPayrollSection
+              ? 'Cálculo flexible de planilla, historial de nóminas emitidas y control de deducciones/deudas.'
+              : 'Expedientes de personal, asistencia diaria, control de sedes y solicitudes de colaboradores.'}
           </p>
         </div>
 
         <div className="flex gap-2">
-          {solicitudesPendientes.length > 0 && (
+          {!isPayrollSection && solicitudesPendientes.length > 0 && (
             <button
               onClick={() => handleTabChange('solicitudes')}
-              className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-colors animate-pulse"
+              className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-colors animate-pulse cursor-pointer"
             >
               <Clock size={16} className="text-amber-700" />
               {solicitudesPendientes.length} Solicitud(es) Pendiente(s)
@@ -1747,21 +1760,25 @@ export default function RRHH() {
         </div>
       </div>
 
-      {/* PESTAÑAS DE NAVEGACIÓN MODULAR */}
+      {/* PESTAÑAS DEL BLOQUE ACTIVO (Personal vs Planilla están separados en el menú lateral) */}
       <div className="flex gap-2 overflow-x-auto border-b border-gray-200 scrollbar-hide">
-        {[
-          { id: 'expedientes', label: 'Expedientes de Personal', icon: <Briefcase size={16} /> },
-          { id: 'asistencia', label: 'Control de Asistencia', icon: <Clock size={16} /> },
-          { id: 'accesos_sucursales', label: 'Control de Sedes / Accesos', icon: <Store size={16} /> },
-          { id: 'solicitudes', label: `Solicitudes (${solicitudesPendientes.length})`, icon: <Palmtree size={16} /> },
-          { id: 'generar', label: 'Generar Planilla', icon: <CalendarDays size={16} /> },
-          { id: 'historial', label: 'Historial de Nóminas', icon: <History size={16} /> },
-          { id: 'deudas', label: 'Deducciones y Deudas', icon: <HandCoins size={16} /> }
-        ].map(tab => (
+        {(isPayrollSection
+          ? [
+              { id: 'generar', label: 'Generar Planilla', icon: <CalendarDays size={16} /> },
+              { id: 'historial', label: 'Historial de Nóminas', icon: <History size={16} /> },
+              { id: 'deudas', label: 'Deducciones y Deudas', icon: <HandCoins size={16} /> }
+            ]
+          : [
+              { id: 'expedientes', label: 'Expedientes de Personal', icon: <Briefcase size={16} /> },
+              { id: 'asistencia', label: 'Control de Asistencia', icon: <Clock size={16} /> },
+              { id: 'accesos_sucursales', label: 'Control de Sedes / Accesos', icon: <Store size={16} /> },
+              { id: 'solicitudes', label: `Solicitudes (${solicitudesPendientes.length})`, icon: <Palmtree size={16} /> }
+            ]
+        ).map(tab => (
           <button
             key={tab.id}
             onClick={() => handleTabChange(tab.id)}
-            className={`px-4 py-2.5 font-bold text-sm border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+            className={`px-4 py-2.5 font-bold text-sm border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === tab.id 
                 ? 'border-blue-600 text-blue-600 bg-blue-50/40 rounded-t-lg' 
                 : 'border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-50'

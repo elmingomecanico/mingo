@@ -1529,75 +1529,64 @@ export default function Contabilidad() {
         </div>
       </div>
 
-      {/* PESTAÑAS DE NAVEGACIÓN */}
-      <div className="flex border-b border-gray-200 gap-2 overflow-x-auto scrollbar-hide">
-        <button
-          onClick={() => setActiveTab('flujo')}
-          className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${activeTab === 'flujo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-        >
-          <FileText size={16} />
-          Libro Diario & Flujo de Caja
-        </button>
+      {/* PESTAÑAS DE NAVEGACIÓN (CxP tiene su acceso independiente en el menú lateral) */}
+      {activeTab !== 'cxp' && (
+        <div className="flex border-b border-gray-200 gap-2 overflow-x-auto scrollbar-hide">
+          <button
+            onClick={() => setActiveTab('flujo')}
+            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'flujo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          >
+            <FileText size={16} />
+            Libro Diario & Flujo de Caja
+          </button>
 
-        <button
-          onClick={() => setActiveTab('bancos')}
-          className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${activeTab === 'bancos' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-        >
-          <Landmark size={16} />
-          Cuentas Bancarias & Tesorería
-          {cuentasBancarias.length > 0 && (
-            <span className="bg-blue-100 text-blue-700 text-xs px-2 py-0.5 rounded-full font-bold">
-              {cuentasBancarias.length}
-            </span>
-          )}
-        </button>
+          <button
+            onClick={() => setActiveTab('bancos')}
+            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'bancos' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          >
+            <Landmark size={16} />
+            Cuentas Bancarias & Tesorería
+            {cuentasBancarias.length > 0 && (
+              <span className="bg-blue-100 text-blue-700 text-xs px-2 py-0.5 rounded-full font-bold">
+                {cuentasBancarias.length}
+              </span>
+            )}
+          </button>
 
-        <button
-          onClick={() => setActiveTab('apertura')}
-          className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${activeTab === 'apertura' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-        >
-          <Scale size={16} />
-          Asiento Inicial de Apertura
-          {asientoApertura ? (
-            <span className="bg-emerald-100 text-emerald-700 text-xs px-1.5 py-0.5 rounded-full font-bold">
-              ✓
-            </span>
-          ) : (
-            <span className="bg-amber-100 text-amber-700 text-xs px-1.5 py-0.5 rounded-full font-bold">
-              !
-            </span>
-          )}
-        </button>
+          <button
+            onClick={() => setActiveTab('apertura')}
+            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'apertura' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          >
+            <Scale size={16} />
+            Asiento Inicial de Apertura
+            {asientoApertura ? (
+              <span className="bg-emerald-100 text-emerald-700 text-xs px-1.5 py-0.5 rounded-full font-bold">
+                ✓
+              </span>
+            ) : (
+              <span className="bg-amber-100 text-amber-700 text-xs px-1.5 py-0.5 rounded-full font-bold">
+                !
+              </span>
+            )}
+          </button>
 
-        <button
-          onClick={() => setActiveTab('cxp')}
-          className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${activeTab === 'cxp' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-        >
-          <CreditCard size={16} />
-          Cuentas por Pagar (CxP)
-          {totalDeudaCxP > 0 && (
-            <span className="bg-rose-100 text-rose-700 text-xs px-2 py-0.5 rounded-full font-bold">
-              C$ {totalDeudaCxP.toFixed(0)}
-            </span>
-          )}
-        </button>
+          <button
+            onClick={() => setActiveTab('resultados')}
+            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'resultados' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          >
+            <PieChart size={16} />
+            Estado de Resultados
+          </button>
 
-        <button
-          onClick={() => setActiveTab('resultados')}
-          className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${activeTab === 'resultados' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-        >
-          <PieChart size={16} />
-          Estado de Resultados
-        </button>
-
-        <button
-          onClick={() => setActiveTab('categorias')}
-          className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${activeTab === 'categorias' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-        >
-          <Tag size={16} />
-          Categorías de Gastos
-        </button>
-      </div>
+          <button
+            onClick={() => setActiveTab('categorias')}
+            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'categorias' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          >
+            <Tag size={16} />
+            Categorías de Gastos
+          </button>
+        </div>
+      )}
 
       {/* ================= TAB 1: LIBRO DIARIO & FLUJO DE CAJA ================= */}
       {activeTab === 'flujo' && (

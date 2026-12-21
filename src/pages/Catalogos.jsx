@@ -106,7 +106,34 @@ export default function Catalogos() {
     }
   };
 
+  const isAuditView = activeTab === 'auditoria' && isAdminOrSuper;
+  const visibleConfigTabs = tabs.filter(t => t.id !== 'auditoria');
   const currentTabMeta = tabs.find(t => t.id === activeTab) || tabs[0];
+
+  if (isAuditView) {
+    return (
+      <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-500 w-full">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-black text-gray-800 flex items-center gap-2">
+              <ShieldCheck className="text-emerald-600" size={22} />
+              Bitácora de Auditoría
+            </h1>
+            <p className="text-gray-500 text-xs sm:text-sm">
+              Registro inmutable de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold">
+            <ShieldCheck size={14} className="text-emerald-600" />
+            <span>Solo lectura (Admin)</span>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-5 lg:p-6 min-w-0">
+          <AuditoriaViewer />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-500 w-full">
@@ -118,7 +145,7 @@ export default function Catalogos() {
             Configuración del Sistema
           </h1>
           <p className="text-gray-500 text-xs sm:text-sm">
-            Parámetros de empresa, sucursales, impresión térmica, folios, tienda en línea y auditoría.
+            Parámetros de empresa, sucursales, impresión térmica, folios y tienda en línea.
           </p>
         </div>
 
@@ -129,7 +156,7 @@ export default function Catalogos() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-xl text-xs font-bold transition-colors"
             >
               <Sliders size={14} />
-              Reglas de Descuentos y Stock
+              Reglas Comerciales
             </Link>
           )}
           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-bold">
@@ -141,9 +168,9 @@ export default function Catalogos() {
 
       {/* Contenedor ancho completo con tabs horizontales tipo pill */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden w-full">
-        {/* Barra horizontal deslizable de pestañas */}
+        {/* Barra horizontal deslizable de pestañas (Auditoría tiene su acceso propio en el menú lateral) */}
         <div className="flex gap-1.5 overflow-x-auto scrollbar-hide p-2.5 sm:p-3 bg-gray-50/80 border-b border-gray-100">
-          {tabs.map((tab) => {
+          {visibleConfigTabs.map((tab) => {
             const isSelected = activeTab === tab.id;
             return (
               <button
@@ -182,7 +209,6 @@ export default function Catalogos() {
           {activeTab === 'consecutivos' && <ConsecutivosManager user={user} />}
           {activeTab === 'notificaciones' && <NotificacionesEmailManager user={user} />}
           {activeTab === 'tienda_online' && <TiendaOnlineManager user={user} />}
-          {activeTab === 'auditoria' && isAdminOrSuper && <AuditoriaViewer />}
           {activeTab === 'mantenimiento' && APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS && <MaintenanceManager user={user} />}
         </div>
       </div>

@@ -112,7 +112,7 @@ export default function Layout({ children }) {
       title: 'Inventario & Compras',
       items: [
         {
-          name: 'Productos y Stock',
+          name: 'Productos',
           path: '/inventario',
           icon: <Package size={18} />,
           perm: 'VER_INVENTARIO',

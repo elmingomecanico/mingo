@@ -237,10 +237,30 @@ export default function Reportes() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <BarChart2 className="text-amber-500" /> 
-            Reportes, Ventas y Cierres de Caja
+            {activeTab === 'gerencial' ? (
+              <>
+                <Store className="text-emerald-600" />
+                Monitor de Cajas
+              </>
+            ) : activeTab === 'empleados' ? (
+              <>
+                <Users className="text-indigo-600" />
+                Deudas de Empleados
+              </>
+            ) : (
+              <>
+                <BarChart2 className="text-amber-500" />
+                Historial de Ventas y Cierres
+              </>
+            )}
           </h1>
-          <p className="text-gray-500 text-sm">Resumen de ingresos, facturas y auditoría de turnos de caja.</p>
+          <p className="text-gray-500 text-sm">
+            {activeTab === 'gerencial'
+              ? 'Supervisión en tiempo real de cajas abiertas, ingresos y cuadre por sucursal.'
+              : activeTab === 'empleados'
+              ? 'Estado de cuenta consolidadas por colaborador: créditos, adelantos y préstamos.'
+              : 'Detalle de facturas emitidas y auditoría de cierres de caja.'}
+          </p>
         </div>
         
         <select 
@@ -265,56 +285,34 @@ export default function Reportes() {
         </select>
       </div>
 
-      {/* Pestañas: Monitor Gerencial vs Facturas vs Cierres de Caja */}
-      <div className="flex border-b border-gray-200 gap-2 overflow-x-auto scrollbar-hide">
-        <button
-          onClick={() => handleTabChange('gerencial')}
-          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-            activeTab === 'gerencial'
-              ? 'border-emerald-600 text-emerald-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Store size={18} />
-          Monitor Gerencial de Cajas (Tiempo Real)
-        </button>
+      {/* Pestañas únicamente para Ventas y Cierres (Monitor y Deudas tienen acceso propio en el menú lateral) */}
+      {(activeTab === 'ventas' || activeTab === 'cierres') && (
+        <div className="flex border-b border-gray-200 gap-2 overflow-x-auto scrollbar-hide">
+          <button
+            onClick={() => handleTabChange('ventas')}
+            className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+              activeTab === 'ventas'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            <ShoppingBag size={18} />
+            Facturación y Ventas ({filteredVentas.length})
+          </button>
 
-        <button
-          onClick={() => handleTabChange('ventas')}
-          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-            activeTab === 'ventas'
-              ? 'border-blue-600 text-blue-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <ShoppingBag size={18} />
-          Facturación y Ventas ({filteredVentas.length})
-        </button>
-
-        <button
-          onClick={() => handleTabChange('cierres')}
-          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-            activeTab === 'cierres'
-              ? 'border-amber-600 text-amber-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Lock size={18} />
-          Auditoría de Cierres de Caja ({filteredTurnos.length})
-        </button>
-
-        <button
-          onClick={() => handleTabChange('empleados')}
-          className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-            activeTab === 'empleados'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Users size={18} />
-          Estado de Cuenta Empleados
-        </button>
-      </div>
+          <button
+            onClick={() => handleTabChange('cierres')}
+            className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+              activeTab === 'cierres'
+                ? 'border-amber-600 text-amber-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            <Lock size={18} />
+            Auditoría de Cierres de Caja ({filteredTurnos.length})
+          </button>
+        </div>
+      )}
 
       {/* CONTENIDO SEGÚN LA PESTAÑA */}
       {activeTab === 'gerencial' && (
