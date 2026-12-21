@@ -26,6 +26,13 @@ import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 import { findMatchingEmployeeForClient, resolveEmployeeForClientSelection } from '../utils/clientEmployeeMatch';
 import { formatTimeNI } from '../utils/dateUtils';
+import {
+  resolveProductDiscountRule,
+  calculateMaxDiscountAmount,
+  clampDiscountValue,
+  distributeInvoiceDiscount,
+  getGlobalDiscountRule
+} from '../utils/discountPolicy';
 
 // Catálogo maestro de sucursales con nombres amigables (sincronizado reactivamente con RTDB)
 export let SUCURSALES = DEFAULT_SUCURSALES;
@@ -228,6 +235,8 @@ export default function POS() {
   const [isPaymentCashModalOpen, setIsPaymentCashModalOpen] = useState(false);
   const [tipoCambio, setTipoCambio] = useState(36.6240);
   const [monedaFactura, setMonedaFactura] = useState('NIO'); // 'NIO' | 'USD'
+  const [generalDiscMode, setGeneralDiscMode] = useState('C$');
+  const [generalDiscVal, setGeneralDiscVal] = useState('');
   const [isEditingExchangeRate, setIsEditingExchangeRate] = useState(false);
   const [tempTcInput, setTempTcInput] = useState('36.6240');
 
@@ -638,29 +647,28 @@ export default function POS() {
     return Number(((Number(item?.price || 0)) * (Number(item?.qty || 0))).toFixed(2));
   };
 
-  // Determinación estricta y blindada del descuento de un ítem según los 3 niveles:
-  // 1. Cliente con Privilegios: descuento automático fijado por gerencia (o 0 si el método no califica). Cajero bloqueado.
-  // 2. Cliente Registrado sin Privilegios: 0.00 siempre. Cajero bloqueado.
-  // 3. Cliente de Mostrador: descuento manual/promoción editable por el cajero.
+  // Determinación estricta y blindada del descuento de un ítem según políticas globales, de producto y nivel de cliente:
+  const allowRegularClientDiscount = politicasInventario?.permitir_descuento_clientes_regulares !== false;
+  const canManualDiscount = isMostrador || (!hasPrivilegios && allowRegularClientDiscount);
+
   const getItemDiscount = (item) => {
     const itemTotal = getItemGrossSubtotal(item);
-    if (!isMostrador) {
-      if (hasPrivilegios && descuentoEval.aplica) {
-        return Number(((itemTotal * (clienteActualObj.descuento_fijo || 0)) / 100).toFixed(2));
+    const rule = resolveProductDiscountRule(item, politicasInventario);
+    const maxMoney = calculateMaxDiscountAmount(rule, itemTotal, item.qty);
+    if (!rule.allowed || maxMoney <= 0) return 0;
+
+    if (hasPrivilegios) {
+      if (descuentoEval.aplica) {
+        return Math.min(maxMoney, Number(((itemTotal * (clienteActualObj.descuento_fijo || 0)) / 100).toFixed(2)));
       }
       return 0;
     }
-    return Math.min(itemTotal, Math.max(0, Number((item.discount || 0).toFixed(2))));
+    if (!canManualDiscount) return 0;
+    return Math.min(maxMoney, Math.min(itemTotal, Math.max(0, Number((item.discount || 0).toFixed(2)))));
   };
 
   const getItemDiscountPercent = (item) => {
     const itemTotal = getItemGrossSubtotal(item);
-    if (!isMostrador) {
-      if (hasPrivilegios && descuentoEval.aplica) {
-        return clienteActualObj.descuento_fijo || 0;
-      }
-      return 0;
-    }
     if (itemTotal <= 0) return 0;
     const disc = getItemDiscount(item);
     return Number(((disc / itemTotal) * 100).toFixed(1));
@@ -678,14 +686,17 @@ export default function POS() {
     let updatedCart = cart;
     if (clienteActualObj && (clienteActualObj.descuento_fijo || 0) > 0) {
       if (newEval.aplica) {
-        // Se activa el descuento para este método
+        // Se activa el descuento para este método (respetando tope de cada producto)
         updatedCart = cart.map(item => {
           const itemTotal = getItemGrossSubtotal(item);
-          const autoDesc = Number(((itemTotal * newEval.porcentaje) / 100).toFixed(2));
+          const rule = resolveProductDiscountRule(item, politicasInventario);
+          const maxMoney = calculateMaxDiscountAmount(rule, itemTotal, item.qty);
+          const autoDesc = Math.min(maxMoney, Number(((itemTotal * newEval.porcentaje) / 100).toFixed(2)));
+          const autoPct = itemTotal > 0 ? Number(((autoDesc / itemTotal) * 100).toFixed(1)) : 0;
           return {
             ...item,
             discount: autoDesc,
-            discountPercent: newEval.porcentaje,
+            discountPercent: autoPct,
             discountMode: '%'
           };
         });
@@ -707,8 +718,8 @@ export default function POS() {
           toast(`🎁 Regalía aplicable con ${newMetodo}: ${newEval.regalia}`, { duration: 5000, icon: '🎁' });
         }
       }
-    } else if (!isMostrador) {
-      // Cliente registrado sin privilegios de descuento: siempre 0
+    } else if (!isMostrador && !allowRegularClientDiscount) {
+      // Cliente registrado sin privilegios cuando gerencia bloquea descuentos manuales
       updatedCart = cart.map(item => ({
         ...item,
         discount: 0,
@@ -759,11 +770,14 @@ export default function POS() {
         if (aplica) {
           updatedCart = cart.map(item => {
             const itemTotal = getItemGrossSubtotal(item);
-            const autoDesc = Number(((itemTotal * porcentaje) / 100).toFixed(2));
+            const rule = resolveProductDiscountRule(item, politicasInventario);
+            const maxMoney = calculateMaxDiscountAmount(rule, itemTotal, item.qty);
+            const autoDesc = Math.min(maxMoney, Number(((itemTotal * porcentaje) / 100).toFixed(2)));
+            const autoPct = itemTotal > 0 ? Number(((autoDesc / itemTotal) * 100).toFixed(1)) : 0;
             return {
               ...item,
               discount: autoDesc,
-              discountPercent: porcentaje,
+              discountPercent: autoPct,
               discountMode: '%'
             };
           });
@@ -782,17 +796,21 @@ export default function POS() {
           }
         }
       } else {
-        // Sin privilegios VIP: bloqueo a 0
-        updatedCart = cart.map(item => ({
-          ...item,
-          discount: 0,
-          discountPercent: 0,
-          discountMode: 'C$'
-        }));
+        if (!allowRegularClientDiscount) {
+          // Sin privilegios VIP y gerencia bloquea descuentos manuales a registrados
+          updatedCart = cart.map(item => ({
+            ...item,
+            discount: 0,
+            discountPercent: 0,
+            discountMode: 'C$'
+          }));
+        }
         if (matchedEmp) {
           toast(`👤 Colaborador: ${clientName} (Elegible para Crédito a Empleado)`, { icon: '👤' });
-        } else {
+        } else if (!allowRegularClientDiscount) {
           toast(`👤 ${clientName}: Cliente sin privilegios de descuento otorgados por gerencia.`, { icon: 'ℹ️' });
+        } else {
+          toast(`👤 Cliente seleccionado: ${clientName}`, { icon: 'ℹ️' });
         }
       }
     }
@@ -1078,23 +1096,36 @@ export default function POS() {
     const itemTotal = item.es_venta_granel ? updatedBulkSubtotal : Number((Number(item.price || 0) * newQty).toFixed(2));
     let finalDiscount = item.discount || 0;
     let finalPercent = item.discountPercent || 0;
+    const rule = resolveProductDiscountRule(item, politicasInventario);
 
-    if (!isMostrador) {
-      if (hasPrivilegios && descuentoEval.aplica) {
-        finalPercent = clienteActualObj.descuento_fijo || 0;
-        finalDiscount = Number(((itemTotal * finalPercent) / 100).toFixed(2));
+    if (hasPrivilegios) {
+      if (descuentoEval.aplica) {
+        const res = clampDiscountValue({
+          rule,
+          subtotalBruto: itemTotal,
+          qty: newQty,
+          mode: '%',
+          value: clienteActualObj.descuento_fijo || 0
+        });
+        finalDiscount = res.discount;
+        finalPercent = res.discountPercent;
       } else {
         finalPercent = 0;
         finalDiscount = 0;
       }
+    } else if (canManualDiscount) {
+      const res = clampDiscountValue({
+        rule,
+        subtotalBruto: itemTotal,
+        qty: newQty,
+        mode: item.discountMode || 'C$',
+        value: item.discountMode === '%' ? (item.discountPercent || 0) : (item.discount || 0)
+      });
+      finalDiscount = res.discount;
+      finalPercent = res.discountPercent;
     } else {
-      if (item.discountMode === '%') {
-        finalPercent = item.discountPercent || 0;
-        finalDiscount = Number(((itemTotal * finalPercent) / 100).toFixed(2));
-      } else {
-        finalDiscount = Math.min(itemTotal, item.discount || 0);
-        finalPercent = itemTotal > 0 ? Number(((finalDiscount / itemTotal) * 100).toFixed(1)) : 0;
-      }
+      finalPercent = 0;
+      finalDiscount = 0;
     }
 
     setCart(cart.map(c => getItemKey(c) === targetCartId ? { 
@@ -1180,28 +1211,25 @@ export default function POS() {
     toast.success(`Producto reasignado a ${getBranchName(newSucursal)}`);
   };
 
-  // Manejador inteligente de Descuentos para Mostrador (Conversión bidireccional C$ <-> %)
+  // Manejador inteligente de Descuentos (Conversión bidireccional C$ <-> %, respetando regla global/producto)
   const handleDiscountChange = (targetCartId, rawVal, currentMode) => {
-    if (!isMostrador) return; // Solo permitido para clientes de mostrador
-    const val = Math.max(0, parseFloat(rawVal) || 0);
+    if (!canManualDiscount) return;
     setCart(cart.map(c => {
       if (getItemKey(c) === targetCartId) {
         const itemTotal = getItemGrossSubtotal(c);
-        let finalDiscount = 0;
-        let finalPercent = 0;
-
-        if (currentMode === '%') {
-          finalPercent = Math.min(100, val);
-          finalDiscount = Number(((itemTotal * finalPercent) / 100).toFixed(2));
-        } else {
-          finalDiscount = Math.min(itemTotal, val);
-          finalPercent = itemTotal > 0 ? Number(((finalDiscount / itemTotal) * 100).toFixed(1)) : 0;
-        }
+        const rule = resolveProductDiscountRule(c, politicasInventario);
+        const res = clampDiscountValue({
+          rule,
+          subtotalBruto: itemTotal,
+          qty: c.qty,
+          mode: currentMode,
+          value: rawVal
+        });
 
         return {
           ...c,
-          discount: finalDiscount,
-          discountPercent: finalPercent,
+          discount: res.discount,
+          discountPercent: res.discountPercent,
           discountMode: currentMode
         };
       }
@@ -1211,7 +1239,7 @@ export default function POS() {
 
   // Alternar entre modo Porcentaje (%) y Córdobas (C$)
   const toggleDiscountMode = (targetCartId) => {
-    if (!isMostrador) return;
+    if (!canManualDiscount) return;
     setCart(cart.map(c => {
       if (getItemKey(c) === targetCartId) {
         const currentMode = c.discountMode || 'C$';
@@ -1243,6 +1271,52 @@ export default function POS() {
   const subtotalBruto = cart.reduce((sum, item) => sum + getItemGrossSubtotal(item), 0);
   const totalDescuentos = cart.reduce((sum, item) => sum + getItemDiscount(item), 0);
   const total = Math.max(0, subtotalBruto - totalDescuentos);
+
+  const globalDiscRule = getGlobalDiscountRule(politicasInventario);
+  const totalMaxDiscountAllowedInCart = cart.reduce((sum, item) => {
+    const r = resolveProductDiscountRule(item, politicasInventario);
+    return sum + calculateMaxDiscountAmount(r, getItemGrossSubtotal(item), item.qty);
+  }, 0);
+
+  const handleApplyGeneralDiscount = () => {
+    if (!canManualDiscount || cart.length === 0) return;
+    const raw = parseFloat(generalDiscVal);
+    if (isNaN(raw) || raw < 0) {
+      toast.error('Ingresa un valor de descuento válido.');
+      return;
+    }
+    const result = distributeInvoiceDiscount({
+      cart,
+      getItemGrossSubtotal,
+      globalPoliticas: politicasInventario,
+      mode: generalDiscMode,
+      value: raw
+    });
+    setCart(result.updatedCart);
+    if (raw === 0) {
+      setGeneralDiscVal('');
+      toast.success('Descuento general removido.');
+      return;
+    }
+    if (result.eligibleCount === 0) {
+      toast.error('Ningún artículo en el carrito permite descuento según políticas de gerencia.');
+      return;
+    }
+    let msg = `🏷️ Descuento general aplicado: -C$ ${result.appliedTotal.toFixed(2)}`;
+    if (result.wasClamped) {
+      msg += ` (ajustado al tope permitido)`;
+    }
+    if (result.blockedCount > 0) {
+      msg += ` • ${result.blockedCount} artículo(s) sin descuento permitido`;
+    }
+    toast.success(msg, { duration: 4000 });
+  };
+
+  const handleClearGeneralDiscount = () => {
+    setGeneralDiscVal('');
+    setCart(cart.map(item => ({ ...item, discount: 0, discountPercent: 0 })));
+    toast.success('Descuentos de la factura eliminados.');
+  };
 
   // Análisis Multisucursal del carrito actual
   const uniqueSucursalesInCart = Array.from(new Set(cart.map(item => item.sucursal || sucursal)));
@@ -2285,7 +2359,7 @@ export default function POS() {
                             </span>
                           )}
                         </>
-                      ) : !isClienteEmpleado ? (
+                      ) : (!isClienteEmpleado && !allowRegularClientDiscount) ? (
                         <span className="text-[11px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full flex items-center gap-1" title="Cliente registrado sin privilegios de descuento otorgados por gerencia">
                           <Lock size={10} /> Sin descuento asignado
                         </span>
@@ -2956,6 +3030,78 @@ export default function POS() {
                 </div>
               )}
             </div>
+
+            {/* Descuento General a la Factura */}
+            {cart.length > 0 && canManualDiscount && (
+              <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-black uppercase text-emerald-900 flex items-center gap-1">
+                    <Percent size={12} className="text-emerald-700" />
+                    Descuento General
+                  </span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    globalDiscRule.mode === 'libre'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : globalDiscRule.mode === 'bloqueado'
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-white text-gray-700 border border-emerald-200'
+                  }`}>
+                    {globalDiscRule.shortLabel}
+                  </span>
+                </div>
+
+                {totalMaxDiscountAllowedInCart <= 0 ? (
+                  <p className="text-[11px] text-rose-700 font-medium">
+                    Los artículos en carrito no permiten descuento.
+                  </p>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex-1 flex items-center bg-white border border-emerald-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-emerald-400">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={generalDiscVal}
+                        onChange={(e) => setGeneralDiscVal(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyGeneralDiscount();
+                          }
+                        }}
+                        placeholder="0"
+                        className="w-full px-2 py-1.5 text-center text-xs font-bold text-red-600 outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setGeneralDiscMode(prev => prev === 'C$' ? '%' : 'C$')}
+                        className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border-l text-[11px] font-black cursor-pointer"
+                        title="Alternar entre C$ y %"
+                      >
+                        {generalDiscMode}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleApplyGeneralDiscount}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-black cursor-pointer shrink-0"
+                    >
+                      Aplicar
+                    </button>
+                    {totalDescuentos > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearGeneralDiscount}
+                        className="px-2 py-1.5 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-[11px] font-bold cursor-pointer shrink-0"
+                        title="Quitar todos los descuentos"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Desglose Multisucursal cuando hay productos de distintas sucursales */}
             {isMultiSucursal && (

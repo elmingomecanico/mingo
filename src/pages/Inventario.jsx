@@ -32,6 +32,7 @@ import { formatDateTimeNI } from '../utils/dateUtils';
 import { useConfirm } from '../context/ConfirmContext';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
+import { getGlobalDiscountRule, getProductStoredDiscountRule, resolveProductDiscountRule } from '../utils/discountPolicy';
 
 export const canSellNegative = (product, globalPoliticas) => {
   if (!product) return false;
@@ -42,18 +43,15 @@ export const canSellNegative = (product, globalPoliticas) => {
 };
 
 export const canApplyDiscount = (product, globalPoliticas) => {
-  if (!product) return true;
-  if (product.permite_descuento === false) return false;
-  if (globalPoliticas?.permitir_descuento_global === false) return false;
-  return true;
+  return resolveProductDiscountRule(product, globalPoliticas).allowed;
 };
 
 export const getMaxAllowedDiscount = (product, globalPoliticas) => {
-  if (!canApplyDiscount(product, globalPoliticas)) return 0;
-  if (product?.descuento_maximo !== undefined && product?.descuento_maximo !== null && product?.descuento_maximo !== '') {
-    return Number(product.descuento_maximo);
-  }
-  return Number(globalPoliticas?.descuento_maximo_global ?? 15);
+  const rule = resolveProductDiscountRule(product, globalPoliticas);
+  if (!rule.allowed) return 0;
+  if (rule.mode === 'libre') return 100;
+  if (rule.mode === 'cordobas') return 100;
+  return rule.maxPct;
 };
 
 export default function Inventario() {
@@ -93,7 +91,10 @@ export default function Inventario() {
     permitir_venta_negativa_global: false,
     alerta_stock_negativo: true,
     permitir_descuento_global: true,
-    descuento_maximo_global: 15
+    tipo_descuento_global: 'porcentaje',
+    descuento_maximo_global: 15,
+    descuento_maximo_cordobas_global: 50,
+    permitir_descuento_clientes_regulares: true
   });
   const [savingPoliticas, setSavingPoliticas] = useState(false);
   const [politicasSearch, setPoliticasSearch] = useState('');
@@ -123,7 +124,7 @@ export default function Inventario() {
 
   const [formData, setFormData] = useState({
     codigo_visible: '', name: '', price: '', cost: '', cat: '', unidad_medida: 'Unidad', stock_actual: 0, stock_minimo: 0, ubicacion: '', compatibilidad: [], image: '', images: [],
-    permitir_negativo: 'heredar', permite_descuento: true, descuento_maximo: 15,
+    permitir_negativo: 'heredar', regla_descuento: 'heredar', permite_descuento: true, descuento_maximo: 15, descuento_maximo_cordobas: 50,
     aplica_mano_obra: false, id_servicio_asociado: '', nombre_mano_obra: '', precio_mano_obra: '',
     venta_granel: false, unidad_granel: 'Litro',
     guardar_en_varias_sucursales: false,
@@ -330,13 +331,24 @@ export default function Inventario() {
     }
   };
 
+  const handleUpdateProductPoliticaFields = async (productId, fieldsObj) => {
+    try {
+      await update(ref(rtdb, `productos/${productId}`), fieldsObj);
+      toast.success('Condición de producto actualizada', { id: `pol_${productId}` });
+    } catch (e) {
+      toast.error('Error al actualizar: ' + e.message);
+    }
+  };
+
   const handleBulkUpdatePolitica = async (actionType) => {
     if (products.length === 0) return;
     const confirmMsg = 
       actionType === 'permitir_todos' ? '¿Permitir venta en negativo a TODOS los productos del catálogo?' :
       actionType === 'bloquear_todos' ? '¿Bloquear venta en negativo (exigir stock) a TODOS los productos?' :
-      actionType === 'heredar_todos' ? '¿Restablecer TODOS los productos a "Heredar regla global"?' :
-      actionType === 'habilitar_descuentos' ? '¿Habilitar descuentos a TODOS los productos?' :
+      actionType === 'heredar_todos' ? '¿Restablecer TODOS los productos a "Heredar regla global" de venta en negativo?' :
+      actionType === 'heredar_descuentos_todos' ? '¿Restablecer la regla de descuento de TODOS los productos a "Heredar Regla Global"?' :
+      actionType === 'descuento_libre_todos' ? '¿Activar DESCUENTO LIBRE (sin tope) a TODOS los productos del catálogo?' :
+      actionType === 'habilitar_descuentos' ? '¿Habilitar descuentos (heredar regla global) a TODOS los productos?' :
       '¿Bloquear descuentos a TODOS los productos?';
 
     const ok = await confirm({
@@ -358,9 +370,14 @@ export default function Inventario() {
           updates[`productos/${p.id}/permitir_negativo`] = 'no';
         } else if (actionType === 'heredar_todos') {
           updates[`productos/${p.id}/permitir_negativo`] = 'heredar';
-        } else if (actionType === 'habilitar_descuentos') {
+        } else if (actionType === 'heredar_descuentos_todos' || actionType === 'habilitar_descuentos') {
+          updates[`productos/${p.id}/regla_descuento`] = 'heredar';
+          updates[`productos/${p.id}/permite_descuento`] = true;
+        } else if (actionType === 'descuento_libre_todos') {
+          updates[`productos/${p.id}/regla_descuento`] = 'libre';
           updates[`productos/${p.id}/permite_descuento`] = true;
         } else if (actionType === 'bloquear_descuentos') {
+          updates[`productos/${p.id}/regla_descuento`] = 'bloqueado';
           updates[`productos/${p.id}/permite_descuento`] = false;
         }
       });
@@ -461,6 +478,7 @@ export default function Inventario() {
         : (prod.image_url ? [prod.image_url] : (prod.image ? [prod.image] : []));
 
       setOriginalImagesSnapshot(initialImages);
+      const storedDisc = getProductStoredDiscountRule(prod);
 
       setFormData({
         codigo_visible: prod.codigo_visible || prod.id,
@@ -478,8 +496,10 @@ export default function Inventario() {
         guardar_en_varias_sucursales: false,
         sucursales_destino: allSucursalIds,
         permitir_negativo: prod.permitir_negativo || 'heredar',
-        permite_descuento: prod.permite_descuento !== undefined ? Boolean(prod.permite_descuento) : true,
-        descuento_maximo: prod.descuento_maximo !== undefined ? Number(prod.descuento_maximo) : 15,
+        regla_descuento: storedDisc.regla,
+        permite_descuento: storedDisc.regla !== 'bloqueado',
+        descuento_maximo: storedDisc.maxPct,
+        descuento_maximo_cordobas: storedDisc.maxCordobas,
         aplica_mano_obra: Boolean(prod.aplica_mano_obra),
         id_servicio_asociado: prod.id_servicio_asociado || '',
         nombre_mano_obra: prod.nombre_mano_obra || '',
@@ -516,7 +536,7 @@ export default function Inventario() {
       setFormData({ 
         codigo_visible: suggestedCode,
         name: '', price: '', cost: '', cat: '', unidad_medida: 'Unidad', stock_actual: 0, stock_minimo: 0, ubicacion: '', compatibilidad: [], image: '', images: [],
-        permitir_negativo: 'heredar', permite_descuento: true, descuento_maximo: 15,
+        permitir_negativo: 'heredar', regla_descuento: 'heredar', permite_descuento: true, descuento_maximo: 15, descuento_maximo_cordobas: 50,
         aplica_mano_obra: false, id_servicio_asociado: '', nombre_mano_obra: '', precio_mano_obra: '',
         venta_granel: false, unidad_granel: 'Litro',
         guardar_en_varias_sucursales: false,
@@ -728,8 +748,14 @@ export default function Inventario() {
         total_fotos: imgMeta.total_fotos || 0,
         image: '', // Las imágenes residen optimizadas en Cloudflare R2 y nodo independiente
         permitir_negativo: formData.permitir_negativo || 'heredar',
-        permite_descuento: formData.permite_descuento !== undefined ? Boolean(formData.permite_descuento) : true,
-        descuento_maximo: Number(formData.descuento_maximo) || 15,
+        regla_descuento: formData.regla_descuento || 'heredar',
+        permite_descuento: (formData.regla_descuento || 'heredar') !== 'bloqueado',
+        descuento_maximo: formData.descuento_maximo !== '' && formData.descuento_maximo !== undefined
+          ? Math.min(100, Math.max(0, Number(formData.descuento_maximo)))
+          : 15,
+        descuento_maximo_cordobas: formData.descuento_maximo_cordobas !== '' && formData.descuento_maximo_cordobas !== undefined
+          ? Math.max(0, Number(formData.descuento_maximo_cordobas))
+          : 50,
         aplica_mano_obra: Boolean(formData.aplica_mano_obra),
         id_servicio_asociado: formData.aplica_mano_obra ? (formData.id_servicio_asociado || '') : '',
         nombre_mano_obra: formData.aplica_mano_obra ? (formData.nombre_mano_obra?.trim() || '') : '',
@@ -1397,64 +1423,149 @@ export default function Inventario() {
 
             {/* CARD 3: DESCUENTO GLOBAL */}
             <div className="p-4 sm:p-5 rounded-2xl border bg-white border-gray-200 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1">
-                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                      Margen Comercial
-                    </span>
-                    <h3 className="font-bold text-gray-900 text-sm mt-1.5">
-                      Descuentos Máximos en Mostrador
-                    </h3>
-                    <p className="text-xs text-gray-500 mt-1 leading-snug">
-                      Permitir que el cajero aplique rebajas en el mostrador y definir el límite porcentual global para artículos sin regla específica.
-                    </p>
-                  </div>
+              {(() => {
+                const globalDiscRule = getGlobalDiscountRule(politicas);
+                return (
+                  <>
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex-1">
+                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            Margen Comercial
+                          </span>
+                          <h3 className="font-bold text-gray-900 text-sm mt-1.5">
+                            Política Global de Descuentos
+                          </h3>
+                          <p className="text-xs text-gray-500 mt-1 leading-snug">
+                            Configura descuentos <strong>libres</strong>, con tope en <strong>porcentaje (%)</strong> o en <strong>córdobas (C$/ud)</strong> para artículos que hereden la regla global.
+                          </p>
+                        </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextVal = !politicas.permitir_descuento_global;
-                      const next = { ...politicas, permitir_descuento_global: nextVal };
-                      setPoliticas(next);
-                      handleSavePoliticasGlobal(next);
-                    }}
-                    className={`w-12 h-7 flex items-center rounded-full p-1 cursor-pointer transition-colors duration-200 shrink-0 ${
-                      politicas.permitir_descuento_global ? 'bg-emerald-600' : 'bg-gray-300'
-                    }`}
-                  >
-                    <div className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform duration-200 ${
-                      politicas.permitir_descuento_global ? 'translate-x-5' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVal = !globalDiscRule.enabled;
+                            const next = { ...politicas, permitir_descuento_global: nextVal };
+                            setPoliticas(next);
+                            handleSavePoliticasGlobal(next);
+                          }}
+                          className={`w-12 h-7 flex items-center rounded-full p-1 cursor-pointer transition-colors duration-200 shrink-0 ${
+                            globalDiscRule.enabled ? 'bg-emerald-600' : 'bg-gray-300'
+                          }`}
+                        >
+                          <div className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform duration-200 ${
+                            globalDiscRule.enabled ? 'translate-x-5' : 'translate-x-0'
+                          }`} />
+                        </button>
+                      </div>
 
-                <div className="mt-3 flex items-center gap-2">
-                  <label className="text-xs font-bold text-gray-700 uppercase">Tope Global:</label>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={politicas.descuento_maximo_global || 15}
-                      onChange={(e) => {
-                        const val = Math.min(100, Math.max(0, Number(e.target.value)));
-                        setPoliticas({ ...politicas, descuento_maximo_global: val });
-                      }}
-                      onBlur={() => handleSavePoliticasGlobal(politicas)}
-                      className="w-16 p-1.5 text-center text-xs font-bold border border-gray-200 rounded-lg outline-none focus:border-emerald-500"
-                    />
-                    <span className="text-xs font-bold text-gray-500">%</span>
-                  </div>
-                </div>
-              </div>
+                      <div className="mt-3 space-y-2.5">
+                        <div>
+                          <label className="text-[11px] font-bold text-gray-700 uppercase block mb-1">Modalidad Global:</label>
+                          <select
+                            disabled={!globalDiscRule.enabled}
+                            value={globalDiscRule.rawType}
+                            onChange={(e) => {
+                              const next = { ...politicas, tipo_descuento_global: e.target.value };
+                              setPoliticas(next);
+                              handleSavePoliticasGlobal(next);
+                            }}
+                            className="w-full p-2 text-xs font-bold border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-emerald-500 disabled:bg-gray-100 disabled:text-gray-400 cursor-pointer"
+                          >
+                            <option value="libre">✨ Descuento Libre (Sin tope)</option>
+                            <option value="porcentaje">% Máximo en Porcentaje (%)</option>
+                            <option value="cordobas">💵 Máximo en Córdobas (C$/ud)</option>
+                          </select>
+                        </div>
 
-              <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                <span className="text-gray-500 font-medium">Permitir descuentos:</span>
-                <span className={`font-black ${politicas.permitir_descuento_global ? 'text-emerald-700' : 'text-gray-700'}`}>
-                  {politicas.permitir_descuento_global ? `SÍ (Máx ${politicas.descuento_maximo_global || 15}%)` : 'BLOQUEADOS'}
-                </span>
-              </div>
+                        {globalDiscRule.enabled && globalDiscRule.rawType === 'porcentaje' && (
+                          <div className="flex items-center gap-2">
+                            <label className="text-xs font-bold text-gray-700 uppercase">Tope Global:</label>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                value={politicas.descuento_maximo_global ?? 15}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const val = raw === '' ? '' : Math.min(100, Math.max(0, Number(raw)));
+                                  setPoliticas({ ...politicas, descuento_maximo_global: val });
+                                }}
+                                onBlur={() => {
+                                  const clean = politicas.descuento_maximo_global === '' ? 15 : Math.min(100, Math.max(0, Number(politicas.descuento_maximo_global)));
+                                  const next = { ...politicas, descuento_maximo_global: clean };
+                                  setPoliticas(next);
+                                  handleSavePoliticasGlobal(next);
+                                }}
+                                className="w-16 p-1.5 text-center text-xs font-bold border border-gray-200 rounded-lg outline-none focus:border-emerald-500"
+                              />
+                              <span className="text-xs font-bold text-gray-500">%</span>
+                            </div>
+                          </div>
+                        )}
+
+                        {globalDiscRule.enabled && globalDiscRule.rawType === 'cordobas' && (
+                          <div className="flex items-center gap-2">
+                            <label className="text-xs font-bold text-gray-700 uppercase">Tope Global:</label>
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs font-bold text-gray-500">C$</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={politicas.descuento_maximo_cordobas_global ?? 50}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const val = raw === '' ? '' : Math.max(0, Number(raw));
+                                  setPoliticas({ ...politicas, descuento_maximo_cordobas_global: val });
+                                }}
+                                onBlur={() => {
+                                  const clean = politicas.descuento_maximo_cordobas_global === '' ? 50 : Math.max(0, Number(politicas.descuento_maximo_cordobas_global));
+                                  const next = { ...politicas, descuento_maximo_cordobas_global: clean };
+                                  setPoliticas(next);
+                                  handleSavePoliticasGlobal(next);
+                                }}
+                                className="w-20 p-1.5 text-center text-xs font-bold border border-gray-200 rounded-lg outline-none focus:border-emerald-500"
+                              />
+                              <span className="text-[11px] font-bold text-gray-500">/ ud</span>
+                            </div>
+                          </div>
+                        )}
+
+                        {globalDiscRule.enabled && globalDiscRule.rawType === 'libre' && (
+                          <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-medium leading-snug">
+                            Sin límite fijo: el cajero puede rebajar en C$ o % libremente hasta el precio del artículo.
+                          </div>
+                        )}
+
+                        <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={politicas.permitir_descuento_clientes_regulares !== false}
+                            onChange={(e) => {
+                              const next = { ...politicas, permitir_descuento_clientes_regulares: e.target.checked };
+                              setPoliticas(next);
+                              handleSavePoliticasGlobal(next);
+                            }}
+                            className="mt-0.5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                          />
+                          <span className="text-[11px] text-gray-600 leading-snug">
+                            Permitir descuentos manuales a <strong>clientes regulares registrados</strong> (sin descuento VIP fijo)
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between text-xs gap-2">
+                      <span className="text-gray-500 font-medium">Estado global:</span>
+                      <span className={`font-black text-right ${globalDiscRule.enabled ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {globalDiscRule.label}
+                      </span>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -1497,11 +1608,19 @@ export default function Inventario() {
               </button>
               <button
                 type="button"
-                onClick={() => handleBulkUpdatePolitica('habilitar_descuentos')}
+                onClick={() => handleBulkUpdatePolitica('heredar_descuentos_todos')}
+                disabled={savingPoliticas}
+                className="px-3 py-1.5 bg-white hover:bg-gray-100 border border-gray-300 rounded-xl text-xs font-bold text-gray-700 shadow-2xs transition-colors flex items-center gap-1.5"
+              >
+                <span>🌐 Descuento: Todos Heredar Global</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBulkUpdatePolitica('descuento_libre_todos')}
                 disabled={savingPoliticas}
                 className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl text-xs font-bold text-emerald-800 shadow-2xs transition-colors flex items-center gap-1.5"
               >
-                <span>🏷️ Habilitar Descuentos a Todos</span>
+                <span>✨ Descuento Libre a Todos</span>
               </button>
               <button
                 type="button"
@@ -1560,8 +1679,8 @@ export default function Inventario() {
                     <th className="p-3.5">Producto</th>
                     <th className="p-3.5 text-center">Stock Actual (Sucursales)</th>
                     <th className="p-3.5">Política Venta en Negativo</th>
-                    <th className="p-3.5">Descuento</th>
-                    <th className="p-3.5 text-center">Descuento Máx (%)</th>
+                    <th className="p-3.5">Regla de Descuento</th>
+                    <th className="p-3.5 text-center">Tope Máximo</th>
                     <th className="p-3.5 text-center">Efecto en Caja</th>
                   </tr>
                 </thead>
@@ -1589,12 +1708,13 @@ export default function Inventario() {
                       );
                     }
 
+                    const globalDiscRule = getGlobalDiscountRule(politicas);
                     return listFiltered.map(p => {
                       const totalStock = sucursalesList.reduce((acc, s) => acc + (allInventory[s.id]?.[p.id]?.stock_actual || 0), 0);
                       const negEffective = canSellNegative(p, politicas);
                       const currentNegRule = p.permitir_negativo || 'heredar';
-                      const currentAllowsDisc = p.permite_descuento !== undefined ? Boolean(p.permite_descuento) : true;
-                      const maxDisc = p.descuento_maximo !== undefined ? Number(p.descuento_maximo) : 15;
+                      const storedDisc = getProductStoredDiscountRule(p);
+                      const effectiveDiscRule = resolveProductDiscountRule(p, politicas);
 
                       return (
                         <tr key={p.id} className="hover:bg-amber-50/30 transition-colors">
@@ -1657,47 +1777,108 @@ export default function Inventario() {
                             </select>
                           </td>
 
-                          {/* AUTORIZAR DESCUENTO */}
+                          {/* REGLA DE DESCUENTO */}
                           <td className="p-3.5">
                             <select
-                              value={currentAllowsDisc ? 'si' : 'no'}
-                              onChange={(e) => handleUpdateProductPolitica(p.id, 'permite_descuento', e.target.value === 'si')}
+                              value={storedDisc.regla}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                handleUpdateProductPoliticaFields(p.id, {
+                                  regla_descuento: val,
+                                  permite_descuento: val !== 'bloqueado'
+                                });
+                              }}
                               className={`p-2 rounded-xl text-xs font-bold border outline-none cursor-pointer ${
-                                currentAllowsDisc ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-red-50 border-red-300 text-red-900'
+                                storedDisc.regla === 'libre'
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                  : storedDisc.regla === 'porcentaje'
+                                    ? 'bg-blue-50 border-blue-300 text-blue-900'
+                                    : storedDisc.regla === 'cordobas'
+                                      ? 'bg-indigo-50 border-indigo-300 text-indigo-900'
+                                      : storedDisc.regla === 'bloqueado'
+                                        ? 'bg-red-50 border-red-300 text-red-900'
+                                        : 'bg-white border-gray-200 text-gray-700'
                               }`}
                             >
-                              <option value="si">✅ Sí Autorizado</option>
-                              <option value="no">🚫 Bloqueado</option>
+                              <option value="heredar">🌐 Heredar Global ({globalDiscRule.shortLabel})</option>
+                              <option value="libre">✨ Descuento Libre</option>
+                              <option value="porcentaje">% Máximo en Porcentaje</option>
+                              <option value="cordobas">💵 Máximo en Córdobas (C$/ud)</option>
+                              <option value="bloqueado">🚫 Bloqueado</option>
                             </select>
                           </td>
 
-                          {/* DESCUENTO MÁX (%) */}
+                          {/* TOPE MÁXIMO */}
                           <td className="p-3.5 text-center">
-                            <input
-                              type="number"
-                              min="0"
-                              max="100"
-                              disabled={!currentAllowsDisc}
-                              value={maxDisc}
-                              onChange={(e) => {
-                                const val = Math.min(100, Math.max(0, Number(e.target.value)));
-                                handleUpdateProductPolitica(p.id, 'descuento_maximo', val);
-                              }}
-                              className="w-16 p-1.5 text-center text-xs font-bold border border-gray-200 rounded-lg outline-none focus:border-amber-500 disabled:bg-gray-100 disabled:text-gray-400"
-                            />
+                            {storedDisc.regla === 'heredar' ? (
+                              <span className="inline-block px-2 py-1 rounded-lg text-[11px] font-bold bg-gray-100 text-gray-600">
+                                Global: {globalDiscRule.shortLabel}
+                              </span>
+                            ) : storedDisc.regla === 'libre' ? (
+                              <span className="inline-block px-2 py-1 rounded-lg text-[11px] font-black bg-emerald-100 text-emerald-800">
+                                ✨ Libre (C$ o %)
+                              </span>
+                            ) : storedDisc.regla === 'bloqueado' ? (
+                              <span className="inline-block px-2 py-1 rounded-lg text-[11px] font-bold bg-rose-100 text-rose-700">
+                                🚫 Sin desc.
+                              </span>
+                            ) : storedDisc.regla === 'porcentaje' ? (
+                              <div className="inline-flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  value={p.descuento_maximo ?? storedDisc.maxPct}
+                                  onChange={(e) => {
+                                    const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                                    handleUpdateProductPolitica(p.id, 'descuento_maximo', val);
+                                  }}
+                                  className="w-16 p-1.5 text-center text-xs font-bold border border-blue-200 rounded-lg outline-none focus:border-blue-500"
+                                />
+                                <span className="text-xs font-bold text-gray-500">%</span>
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center gap-1">
+                                <span className="text-xs font-bold text-gray-500">C$</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={p.descuento_maximo_cordobas ?? storedDisc.maxCordobas}
+                                  onChange={(e) => {
+                                    const val = Math.max(0, Number(e.target.value) || 0);
+                                    handleUpdateProductPolitica(p.id, 'descuento_maximo_cordobas', val);
+                                  }}
+                                  className="w-20 p-1.5 text-center text-xs font-bold border border-indigo-200 rounded-lg outline-none focus:border-indigo-500"
+                                />
+                              </div>
+                            )}
                           </td>
 
                           {/* EFECTO EN CAJA */}
                           <td className="p-3.5 text-center">
-                            {negEffective ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-amber-100 text-amber-800 border border-amber-200">
-                                ⚡ Negativo Autorizado
+                            <div className="flex flex-col items-center gap-1">
+                              {negEffective ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-200">
+                                  ⚡ Negativo OK
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-gray-100 text-gray-700 border border-gray-200">
+                                  🔒 Req. Stock
+                                </span>
+                              )}
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                !effectiveDiscRule.allowed
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : effectiveDiscRule.mode === 'libre'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : effectiveDiscRule.mode === 'cordobas'
+                                      ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                      : 'bg-blue-50 text-blue-800 border-blue-200'
+                              }`}>
+                                {effectiveDiscRule.shortLabel}
                               </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-gray-100 text-gray-700 border border-gray-200">
-                                🔒 Requiere Stock
-                              </span>
-                            )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2136,37 +2317,81 @@ export default function Inventario() {
 
                     <div>
                       <label className="block text-xs font-bold text-amber-900 mb-1 uppercase">
-                        Autorizar Descuento
+                        Política de Descuento
                       </label>
                       <select 
-                        value={formData.permite_descuento ? 'si' : 'no'} 
-                        onChange={e => setFormData({ ...formData, permite_descuento: e.target.value === 'si' })}
+                        value={formData.regla_descuento || 'heredar'} 
+                        onChange={e => {
+                          const val = e.target.value;
+                          setFormData({
+                            ...formData,
+                            regla_descuento: val,
+                            permite_descuento: val !== 'bloqueado'
+                          });
+                        }}
                         className="w-full border border-amber-300 bg-white p-2.5 rounded-xl outline-none focus:border-amber-500 text-xs sm:text-sm font-medium"
                       >
-                        <option value="si">✅ Sí autorizar descuento</option>
-                        <option value="no">🚫 No permitir descuentos</option>
+                        <option value="heredar">🌐 Heredar Global ({getGlobalDiscountRule(politicas).shortLabel})</option>
+                        <option value="libre">✨ Descuento Libre (Sin tope)</option>
+                        <option value="porcentaje">% Máximo en Porcentaje</option>
+                        <option value="cordobas">💵 Máximo en Córdobas (C$/ud)</option>
+                        <option value="bloqueado">🚫 Bloqueado (Sin descuento)</option>
                       </select>
                       <span className="text-[10px] text-amber-800 mt-1 block leading-tight">
-                        Si se bloquea, el cajero no podrá aplicar rebajas en el mostrador a este artículo.
+                        Define si el cajero puede dar rebaja libre, con tope en %, en C$/unidad o ninguno.
                       </span>
                     </div>
 
                     <div>
                       <label className="block text-xs font-bold text-amber-900 mb-1 uppercase">
-                        Descuento Máximo (%)
+                        Tope Máximo de Descuento
                       </label>
-                      <input 
-                        type="number" 
-                        min="0" 
-                        max="100"
-                        disabled={!formData.permite_descuento}
-                        value={formData.descuento_maximo} 
-                        onChange={e => setFormData({ ...formData, descuento_maximo: Math.min(100, Math.max(0, Number(e.target.value))) })}
-                        className="w-full border border-amber-300 disabled:bg-gray-100 disabled:text-gray-400 bg-white p-2.5 rounded-xl outline-none focus:border-amber-500 text-xs sm:text-sm font-bold text-center" 
-                        placeholder="15" 
-                      />
+                      {(formData.regla_descuento || 'heredar') === 'porcentaje' ? (
+                        <div className="flex items-center gap-1.5">
+                          <input 
+                            type="number" 
+                            min="0" 
+                            max="100"
+                            value={formData.descuento_maximo ?? 15} 
+                            onChange={e => setFormData({ ...formData, descuento_maximo: e.target.value === '' ? '' : Math.min(100, Math.max(0, Number(e.target.value))) })}
+                            className="w-full border border-blue-300 bg-white p-2.5 rounded-xl outline-none focus:border-blue-500 text-xs sm:text-sm font-bold text-center" 
+                            placeholder="15" 
+                          />
+                          <span className="text-sm font-black text-blue-800">%</span>
+                        </div>
+                      ) : (formData.regla_descuento || 'heredar') === 'cordobas' ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-black text-indigo-800">C$</span>
+                          <input 
+                            type="number" 
+                            min="0" 
+                            step="0.5"
+                            value={formData.descuento_maximo_cordobas ?? 50} 
+                            onChange={e => setFormData({ ...formData, descuento_maximo_cordobas: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)) })}
+                            className="w-full border border-indigo-300 bg-white p-2.5 rounded-xl outline-none focus:border-indigo-500 text-xs sm:text-sm font-bold text-center" 
+                            placeholder="50" 
+                          />
+                          <span className="text-[11px] font-bold text-indigo-700 shrink-0">/ ud</span>
+                        </div>
+                      ) : (formData.regla_descuento || 'heredar') === 'libre' ? (
+                        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 text-center">
+                          ✨ Libre: sin límite fijo (C$ o %)
+                        </div>
+                      ) : (formData.regla_descuento || 'heredar') === 'bloqueado' ? (
+                        <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 text-center">
+                          🚫 Descuentos deshabilitados
+                        </div>
+                      ) : (
+                        <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-bold text-gray-600 text-center">
+                          Usa regla global: {getGlobalDiscountRule(politicas).label}
+                        </div>
+                      )}
                       <span className="text-[10px] text-amber-800 mt-1 block leading-tight">
-                        Porcentaje máximo permitido para rebajar en mostrador.
+                        {(formData.regla_descuento || 'heredar') === 'cordobas'
+                          ? 'Monto máximo en córdobas que se puede rebajar por cada unidad.'
+                          : (formData.regla_descuento || 'heredar') === 'porcentaje'
+                            ? 'Porcentaje máximo permitido para rebajar en mostrador.'
+                            : 'Hereda o aplica el modo elegido sin necesidad de tope manual.'}
                       </span>
                     </div>
                   </div>

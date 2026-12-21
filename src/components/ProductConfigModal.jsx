@@ -16,6 +16,7 @@ import {
   Zap
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { resolveProductDiscountRule, clampDiscountValue } from '../utils/discountPolicy';
 
 export default function ProductConfigModal({
   isOpen,
@@ -136,14 +137,11 @@ export default function ProductConfigModal({
     Boolean(politicasInventario?.permitir_venta_negativa_global)
   );
 
-  // Evaluar política de descuentos para este producto
-  const allowsDiscount = isService || (
-    product.permite_descuento !== false && 
-    politicasInventario?.permitir_descuento_global !== false
-  );
-  const maxDiscountAllowedPct = product.descuento_maximo !== undefined && product.descuento_maximo !== null && product.descuento_maximo !== ''
-    ? Number(product.descuento_maximo)
-    : Number(politicasInventario?.descuento_maximo_global ?? 15);
+  // Evaluar política de descuentos para este producto (libre, %, C$/ud, bloqueado o heredado)
+  const discountRule = resolveProductDiscountRule(product, politicasInventario);
+  const allowsDiscount = discountRule.allowed;
+  const allowRegularClients = politicasInventario?.permitir_descuento_clientes_regulares !== false;
+  const canManualDiscount = isMostrador || (!hasPrivilegios && allowRegularClients);
 
   // Stock físico registrado en la sucursal seleccionada
   const stockInSelected = isService ? 999999 : (getStock ? getStock(product.id, selectedBranch) : 9999);
@@ -235,31 +233,52 @@ export default function ProductConfigModal({
 
   let effectiveDiscount = 0;
   let effectivePercent = 0;
+  let maxDiscountMoney = 0;
+  let wasClamped = false;
 
   if (!allowsDiscount) {
     // Si la política de gerencia bloqueó descuentos para este producto
     effectivePercent = 0;
     effectiveDiscount = 0;
-  } else if (!isMostrador) {
-    if (hasPrivilegios && descuentoEval?.aplica) {
-      const vipPct = Math.min(clienteActualObj?.descuento_fijo || 0, maxDiscountAllowedPct);
-      effectivePercent = vipPct;
-      effectiveDiscount = Number(((subtotalBruto * effectivePercent) / 100).toFixed(2));
+    maxDiscountMoney = 0;
+    wasClamped = false;
+  } else if (hasPrivilegios) {
+    if (descuentoEval?.aplica) {
+      const res = clampDiscountValue({
+        rule: discountRule,
+        subtotalBruto,
+        qty: numericQty,
+        mode: '%',
+        value: clienteActualObj?.descuento_fijo || 0
+      });
+      effectiveDiscount = res.discount;
+      effectivePercent = res.discountPercent;
+      maxDiscountMoney = res.maxDiscountMoney;
+      wasClamped = res.wasClamped;
     } else {
       effectivePercent = 0;
       effectiveDiscount = 0;
+      maxDiscountMoney = 0;
+      wasClamped = false;
     }
+  } else if (canManualDiscount) {
+    // Mostrador o cliente regular registrado (si está permitido globalmente)
+    const res = clampDiscountValue({
+      rule: discountRule,
+      subtotalBruto,
+      qty: numericQty,
+      mode: discountMode,
+      value: discountVal
+    });
+    effectiveDiscount = res.discount;
+    effectivePercent = res.discountPercent;
+    maxDiscountMoney = res.maxDiscountMoney;
+    wasClamped = res.wasClamped;
   } else {
-    // Modo Mostrador (permite descuento manual respetando tope de gerencia)
-    const val = Math.max(0, parseFloat(discountVal) || 0);
-    if (discountMode === '%') {
-      effectivePercent = Math.min(maxDiscountAllowedPct, Math.min(100, val));
-      effectiveDiscount = Number(((subtotalBruto * effectivePercent) / 100).toFixed(2));
-    } else {
-      const maxDiscountMoney = (subtotalBruto * maxDiscountAllowedPct) / 100;
-      effectiveDiscount = Math.min(maxDiscountMoney, Math.min(subtotalBruto, val));
-      effectivePercent = subtotalBruto > 0 ? Number(((effectiveDiscount / subtotalBruto) * 100).toFixed(1)) : 0;
-    }
+    effectivePercent = 0;
+    effectiveDiscount = 0;
+    maxDiscountMoney = 0;
+    wasClamped = false;
   }
 
   const subtotalNeto = Math.max(0, subtotalBruto - effectiveDiscount);
@@ -750,13 +769,23 @@ export default function ProductConfigModal({
 
           {/* DESCUENTO (OPCIONAL O REGLAS VIP) */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <label className="text-xs font-black uppercase text-gray-600">
                 Descuento
               </label>
-              {allowsDiscount && isMostrador && (
-                <span className="text-[11px] text-gray-400 font-medium">
-                  Manual para mostrador (Tope: {maxDiscountAllowedPct}%)
+              {allowsDiscount && canManualDiscount && (
+                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                  discountRule.mode === 'libre'
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : discountRule.mode === 'cordobas'
+                      ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                      : 'bg-blue-50 text-blue-700 border border-blue-200'
+                }`}>
+                  {discountRule.mode === 'libre'
+                    ? '✨ Descuento libre (C$ o %)'
+                    : discountRule.mode === 'cordobas'
+                      ? `Tope: ${discountRule.label}${numericQty !== 1 ? ` (Máx C$ ${maxDiscountMoney.toFixed(2)})` : ''}`
+                      : `Tope: ${discountRule.label} (Máx C$ ${maxDiscountMoney.toFixed(2)})`}
                 </span>
               )}
             </div>
@@ -765,35 +794,9 @@ export default function ProductConfigModal({
               <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <Lock size={14} className="text-rose-500" />
-                  <span className="font-bold">Descuentos bloqueados para este producto según políticas de gerencia</span>
+                  <span className="font-bold">Descuentos bloqueados para este artículo según políticas de gerencia</span>
                 </div>
                 <span className="font-bold">C$ 0.00</span>
-              </div>
-            ) : isMostrador ? (
-              <div className="flex items-center gap-2 bg-gray-50 p-2.5 rounded-2xl border border-gray-200">
-                <div className="flex-1 flex items-center bg-white border border-gray-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-blue-400">
-                  <input
-                    type="number"
-                    min="0"
-                    step={discountMode === '%' ? "1" : "5"}
-                    value={discountVal}
-                    onChange={(e) => setDiscountVal(e.target.value)}
-                    placeholder="0"
-                    className="w-full p-2 text-center text-sm font-bold text-red-600 outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setDiscountMode(prev => prev === '%' ? 'C$' : '%')}
-                    className="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 border-l font-black text-xs flex items-center gap-1"
-                    title="Alternar entre % y C$"
-                  >
-                    <span>{discountMode}</span>
-                    <RefreshCw size={11} className="text-gray-500" />
-                  </button>
-                </div>
-                <div className="text-right text-xs text-gray-500 shrink-0 font-medium">
-                  {discountMode === '%' ? `≈ C$ ${effectiveDiscount.toFixed(2)}` : `≈ ${effectivePercent.toFixed(1)}%`}
-                </div>
               </div>
             ) : hasPrivilegios ? (
               descuentoEval?.aplica ? (
@@ -811,9 +814,63 @@ export default function ProductConfigModal({
                   <span className="font-bold">C$ 0.00</span>
                 </div>
               )
+            ) : canManualDiscount ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 bg-gray-50 p-2.5 rounded-2xl border border-gray-200">
+                  <div className="flex-1 flex items-center bg-white border border-gray-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-blue-400">
+                    <input
+                      type="number"
+                      min="0"
+                      step={discountMode === '%' ? '1' : '1'}
+                      value={discountVal}
+                      onChange={(e) => setDiscountVal(e.target.value)}
+                      placeholder="0"
+                      className="w-full p-2 text-center text-sm font-bold text-red-600 outline-none"
+                    />
+                    {Number(discountVal) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDiscountVal(0)}
+                        className="px-2 py-2 text-gray-400 hover:text-gray-700 text-xs font-black cursor-pointer"
+                        title="Quitar descuento"
+                      >
+                        ×
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (discountMode === '%') {
+                          setDiscountMode('C$');
+                          setDiscountVal(effectiveDiscount > 0 ? Number(effectiveDiscount.toFixed(2)) : 0);
+                        } else {
+                          setDiscountMode('%');
+                          setDiscountVal(effectivePercent > 0 ? Number(effectivePercent.toFixed(1)) : 0);
+                        }
+                      }}
+                      className="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 border-l font-black text-xs flex items-center gap-1 cursor-pointer"
+                      title="Alternar entre % y C$"
+                    >
+                      <span>{discountMode}</span>
+                      <RefreshCw size={11} className="text-gray-500" />
+                    </button>
+                  </div>
+                  <div className="text-right text-xs text-gray-500 shrink-0 font-medium">
+                    {discountMode === '%' ? `≈ C$ ${effectiveDiscount.toFixed(2)}` : `≈ ${effectivePercent.toFixed(1)}%`}
+                  </div>
+                </div>
+                {wasClamped && (
+                  <div className="flex items-start gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-[11px] font-semibold text-amber-900">
+                    <AlertTriangle size={14} className="text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      El monto ingresado supera el tope de gerencia. Se aplicó el máximo permitido: <strong>C$ {maxDiscountMoney.toFixed(2)}</strong>.
+                    </span>
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="p-2.5 rounded-2xl bg-gray-50 border border-gray-200 text-xs text-gray-400 flex items-center justify-between">
-                <span>Cliente regular sin autorización de descuento</span>
+                <span>Cliente regular sin autorización de descuento manual</span>
                 <span className="font-bold">C$ 0.00</span>
               </div>
             )}
