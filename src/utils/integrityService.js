@@ -2171,3 +2171,287 @@ export const saveOrRectifyPayroll = async ({
   await update(ref(rtdb), multiUpdates);
   return { nominaId: finalNominaId, estado: nominaDoc.estado, totalPagado };
 };
+
+const round3Stock = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+
+/**
+ * Construye el plan atómico para unificar dos códigos de producto duplicados.
+ * Suma existencias por sucursal en el producto destino, reescribe referencias históricas
+ * y opcionalmente elimina el código duplicado para dejarlo libre y reutilizable.
+ */
+export const buildProductMergePlan = async ({ sourceId, targetId, deleteSource = true }) => {
+  if (!sourceId || !targetId) throw new Error('Debes seleccionar el código duplicado y el código principal.');
+  if (sourceId === targetId) throw new Error('El código duplicado y el código principal no pueden ser el mismo.');
+
+  const [
+    prodSnap,
+    invSnap,
+    ventasSnap,
+    comprasSnap,
+    kardexSnap,
+    ajustesSnap,
+    traspasosSnap,
+    entregasSnap,
+    otSnap,
+    devSnap,
+    imgSnap
+  ] = await Promise.all([
+    get(ref(rtdb, 'productos')),
+    get(ref(rtdb, 'inventario')),
+    get(ref(rtdb, 'ventas')),
+    get(ref(rtdb, 'compras')),
+    get(ref(rtdb, 'kardex')),
+    get(ref(rtdb, 'ajustes_inventario')),
+    get(ref(rtdb, 'traspasos')),
+    get(ref(rtdb, 'pendientes_entrega')),
+    get(ref(rtdb, 'ordenes_trabajo')),
+    get(ref(rtdb, 'devoluciones')),
+    get(ref(rtdb, 'productos_imagenes'))
+  ]);
+
+  const productos = prodSnap.exists() ? prodSnap.val() : {};
+  const source = productos[sourceId];
+  const target = productos[targetId];
+  if (!source) throw new Error('El producto duplicado seleccionado ya no existe.');
+  if (!target) throw new Error('El producto principal seleccionado ya no existe.');
+
+  const targetCodigo = target.codigo_visible || target.codigo || targetId;
+  const targetName = target.name || target.nombre || targetId;
+  const updates = {};
+  const branchMerges = [];
+
+  // 1. Sumar existencias en todas las sucursales
+  if (invSnap.exists()) {
+    const invAll = invSnap.val();
+    for (const [bKey, bMap] of Object.entries(invAll)) {
+      if (!bMap || typeof bMap !== 'object') continue;
+      const srcInv = bMap[sourceId];
+      if (!srcInv || typeof srcInv !== 'object') continue;
+      const tgtInv = bMap[targetId] || {};
+      const stSource = Number(srcInv.stock_actual || 0);
+      const stTarget = Number(tgtInv.stock_actual || 0);
+      const stFinal = round3Stock(stTarget + stSource);
+
+      updates[`inventario/${bKey}/${targetId}/stock_actual`] = stFinal;
+      if (srcInv.ubicacion && !tgtInv.ubicacion) {
+        updates[`inventario/${bKey}/${targetId}/ubicacion`] = srcInv.ubicacion;
+      }
+
+      if (deleteSource) {
+        updates[`inventario/${bKey}/${sourceId}`] = null;
+      } else {
+        updates[`inventario/${bKey}/${sourceId}/stock_actual`] = 0;
+      }
+
+      branchMerges.push({
+        sucursal: bKey,
+        stockOrigen: stSource,
+        stockDestinoAntes: stTarget,
+        stockDestinoFinal: stFinal
+      });
+    }
+  }
+
+  const counts = {
+    ventas: 0,
+    compras: 0,
+    kardex: 0,
+    ajustes_inventario: 0,
+    traspasos: 0,
+    pendientes_entrega: 0,
+    ordenes_trabajo: 0,
+    devoluciones: 0
+  };
+
+  const patchItemArray = (arr) => {
+    if (!Array.isArray(arr)) return { changed: false, next: arr, hits: 0 };
+    let changed = false;
+    let hits = 0;
+    const next = arr.map((it) => {
+      if (!it || typeof it !== 'object') return it;
+      const matchesId = it.id === sourceId || it.id_producto === sourceId;
+      if (!matchesId) return it;
+      changed = true;
+      hits += 1;
+      const patched = { ...it };
+      if ('id' in patched && patched.id === sourceId) patched.id = targetId;
+      if ('id_producto' in patched && patched.id_producto === sourceId) patched.id_producto = targetId;
+      if ('codigo' in patched) patched.codigo = targetCodigo;
+      if ('codigo_visible' in patched) patched.codigo_visible = targetCodigo;
+      if ('name' in patched) patched.name = targetName;
+      if ('nombre' in patched) patched.nombre = targetName;
+      if ('nombre_producto' in patched) patched.nombre_producto = targetName;
+      return patched;
+    });
+    return { changed, next, hits };
+  };
+
+  // 2. Reescribir referencias en ventas, compras, traspasos, pendientes_entrega, devoluciones
+  const arrayCollections = [
+    ['ventas', ventasSnap, 'items'],
+    ['compras', comprasSnap, 'items'],
+    ['traspasos', traspasosSnap, 'items'],
+    ['pendientes_entrega', entregasSnap, 'items'],
+    ['devoluciones', devSnap, 'items']
+  ];
+  for (const [col, snap, field] of arrayCollections) {
+    if (!snap.exists()) continue;
+    for (const [docId, doc] of Object.entries(snap.val())) {
+      if (!doc) continue;
+      const res = patchItemArray(doc[field]);
+      if (res.changed) {
+        updates[`${col}/${docId}/${field}`] = res.next;
+        counts[col] += res.hits;
+      }
+    }
+  }
+
+  // 3. Órdenes de trabajo (puede tener repuestos y/o items)
+  if (otSnap.exists()) {
+    for (const [docId, doc] of Object.entries(otSnap.val())) {
+      if (!doc) continue;
+      let hit = false;
+      for (const field of ['repuestos', 'items']) {
+        const res = patchItemArray(doc[field]);
+        if (res.changed) {
+          updates[`ordenes_trabajo/${docId}/${field}`] = res.next;
+          hit = true;
+        }
+      }
+      if (hit) counts.ordenes_trabajo += 1;
+    }
+  }
+
+  // 4. Kardex
+  if (kardexSnap.exists()) {
+    for (const [docId, row] of Object.entries(kardexSnap.val())) {
+      if (!row || (row.id_producto !== sourceId && row.codigo_producto !== (source.codigo_visible || sourceId))) continue;
+      if (row.id_producto === sourceId) {
+        updates[`kardex/${docId}/id_producto`] = targetId;
+        if ('nombre_producto' in row) updates[`kardex/${docId}/nombre_producto`] = targetName;
+        if ('codigo_producto' in row) updates[`kardex/${docId}/codigo_producto`] = targetCodigo;
+        if ('codigo_visible' in row) updates[`kardex/${docId}/codigo_visible`] = targetCodigo;
+        counts.kardex += 1;
+      }
+    }
+  }
+
+  // 5. Ajustes de inventario
+  if (ajustesSnap.exists()) {
+    for (const [docId, row] of Object.entries(ajustesSnap.val())) {
+      if (!row || row.id_producto !== sourceId) continue;
+      updates[`ajustes_inventario/${docId}/id_producto`] = targetId;
+      if ('nombre_producto' in row) updates[`ajustes_inventario/${docId}/nombre_producto`] = targetName;
+      counts.ajustes_inventario += 1;
+    }
+  }
+
+  // 6. Conservar imagen en destino si destino no tiene
+  if (imgSnap.exists()) {
+    const imgs = imgSnap.val();
+    if (imgs[sourceId] && !imgs[targetId]) {
+      updates[`productos_imagenes/${targetId}`] = imgs[sourceId];
+    }
+    if (deleteSource && imgs[sourceId]) {
+      updates[`productos_imagenes/${sourceId}`] = null;
+    }
+  }
+
+  // 7. Eliminar o archivar producto origen
+  if (deleteSource) {
+    updates[`productos/${sourceId}`] = null;
+  } else {
+    updates[`productos/${sourceId}/estado`] = 'Inactivo';
+    updates[`productos/${sourceId}/unificado_en`] = targetId;
+    updates[`productos/${sourceId}/fecha_unificacion`] = new Date().toISOString();
+  }
+
+  const totalMovimientos = Object.values(counts).reduce((s, n) => s + n, 0);
+
+  return {
+    source: {
+      id: sourceId,
+      codigo_visible: source.codigo_visible || source.codigo || sourceId,
+      name: source.name || source.nombre || sourceId
+    },
+    target: {
+      id: targetId,
+      codigo_visible: targetCodigo,
+      name: targetName
+    },
+    deleteSource,
+    branchMerges,
+    counts,
+    totalMovimientos,
+    updates
+  };
+};
+
+export const executeProductMerge = async (plan, usuarioNombre = 'SuperAdmin', motivo = '') => {
+  if (!plan || !plan.updates) throw new Error('Plan de unificación inválido.');
+  const nowIso = new Date().toISOString();
+  const auditKey = push(ref(rtdb, 'auditoria_fusion_productos')).key;
+
+  const sysAudit = buildAuditRecord({
+    modulo: 'Inventario',
+    accion: 'UNIFICAR_PRODUCTO',
+    entidadId: auditKey,
+    referencia: `${plan.source.codigo_visible} → ${plan.target.codigo_visible}`,
+    sucursal: 'GLOBAL',
+    usuario: usuarioNombre,
+    motivo: motivo || 'Unificación de códigos duplicados',
+    resumen: `Código duplicado "${plan.source.codigo_visible} (${plan.source.name})" unificado en "${plan.target.codigo_visible} (${plan.target.name})". ${plan.totalMovimientos} referencia(s) migrada(s).`,
+    snapshotAntes: {
+      origen: plan.source,
+      destino: plan.target,
+      origen_eliminado: plan.deleteSource,
+      sucursales_fusionadas: plan.branchMerges,
+      referencias_actualizadas: plan.counts
+    }
+  });
+
+  const finalUpdates = {
+    ...plan.updates,
+    [`auditoria_fusion_productos/${auditKey}`]: {
+      id: auditKey,
+      fecha: nowIso,
+      usuario: usuarioNombre,
+      motivo: motivo || 'Unificación de códigos duplicados',
+      origen_id: plan.source.id,
+      origen_codigo: plan.source.codigo_visible,
+      origen_nombre: plan.source.name,
+      destino_id: plan.target.id,
+      destino_codigo: plan.target.codigo_visible,
+      destino_nombre: plan.target.name,
+      origen_eliminado: plan.deleteSource,
+      sucursales_fusionadas: plan.branchMerges,
+      referencias_actualizadas: plan.counts,
+      total_movimientos: plan.totalMovimientos
+    },
+    [`auditoria_sistema/${sysAudit.key}`]: sysAudit.record
+  };
+
+  // Registrar nota de trazabilidad en Kardex por cada sucursal con stock transferido
+  for (const bm of plan.branchMerges || []) {
+    if (Math.abs(bm.stockOrigen) > 0.0001) {
+      const kKey = push(ref(rtdb, 'kardex')).key;
+      finalUpdates[`kardex/${kKey}`] = {
+        fecha: nowIso,
+        sucursal: bm.sucursal,
+        id_producto: plan.target.id,
+        codigo_visible: plan.target.codigo_visible,
+        nombre_producto: plan.target.name,
+        tipo: 'UNIFICACION_CODIGO',
+        cantidad: bm.stockOrigen,
+        stock_anterior: bm.stockDestinoAntes,
+        stock_resultante: bm.stockDestinoFinal,
+        referencia: `FUS-${plan.source.codigo_visible}→${plan.target.codigo_visible}`,
+        detalle: `Stock unificado desde código duplicado ${plan.source.codigo_visible} (${plan.source.name}). ${motivo ? `Motivo: ${motivo}` : ''}`,
+        usuario: usuarioNombre
+      };
+    }
+  }
+
+  await update(ref(rtdb), finalUpdates);
+  return { auditKey, totalMovimientos: plan.totalMovimientos };
+};

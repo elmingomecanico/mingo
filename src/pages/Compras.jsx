@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ref, onValue, push, set, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { 
   ShoppingBag, Search, Plus, Trash2, AlertCircle, TrendingDown, CheckCircle2,
   ScanBarcode, Package, PackagePlus, Maximize2, X, Minus, Truck, Building, FileText,
-  Edit2, Percent, DollarSign, Gift, Sparkles, ChevronDown, ChevronUp, Calculator
+  Edit2, Percent, DollarSign, Gift, Sparkles, ChevronDown, ChevronUp, Calculator,
+  ArrowDownLeft, ArrowRightLeft, RefreshCw, GitMerge
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Select from 'react-select';
@@ -13,6 +15,10 @@ import ConfirmModal from '../components/ConfirmModal';
 import BarcodeScannerModal from '../components/BarcodeScannerModal';
 import ImagePreviewModal from '../components/ImagePreviewModal';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
+import TraspasosManager from '../components/inventario/TraspasosManager';
+import SalidasManager from '../components/inventario/SalidasManager';
+import AjusteCruceManager from '../components/inventario/AjusteCruceManager';
+import UnificacionCodigosManager from '../components/inventario/UnificacionCodigosManager';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { subscribeProductImages, resolveProductImage } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
@@ -24,8 +30,86 @@ import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel, formatDateNI
 } from '../utils/dateUtils';
 
+const MOVEMENT_TYPES = [
+  {
+    id: 'entrada',
+    label: 'Entrada (Compras / Facturas)',
+    shortLabel: 'Entrada',
+    desc: 'Ingreso de facturas de proveedor, costo con IVA, descuentos, regalías y margen.',
+    ribbonClass: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-emerald-600/20',
+    badgeClass: 'bg-white/20 text-white',
+    selectClass: 'bg-white text-emerald-900 border-emerald-200 focus:ring-emerald-300'
+  },
+  {
+    id: 'salida',
+    label: 'Salida de Inventario',
+    shortLabel: 'Salida',
+    desc: 'Bajas por merma, producto dañado, consumo interno, garantía o extravío.',
+    ribbonClass: 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-rose-600/20',
+    badgeClass: 'bg-white/20 text-white',
+    selectClass: 'bg-white text-rose-900 border-rose-200 focus:ring-rose-300'
+  },
+  {
+    id: 'traspaso',
+    label: 'Traspaso entre Sucursales',
+    shortLabel: 'Traspaso',
+    desc: 'Traslado de repuestos entre sedes con Kardex atómico y hoja de remisión.',
+    ribbonClass: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-orange-500/20',
+    badgeClass: 'bg-white/20 text-white',
+    selectClass: 'bg-white text-orange-900 border-orange-200 focus:ring-orange-300'
+  },
+  {
+    id: 'cruce',
+    label: 'Ajuste por Cruce',
+    shortLabel: 'Ajuste por Cruce',
+    desc: 'Rebaja un código sobrante y suma el código faltante para corregir errores de despacho.',
+    ribbonClass: 'bg-gradient-to-r from-purple-600 to-violet-600 text-white shadow-purple-600/20',
+    badgeClass: 'bg-white/20 text-white',
+    selectClass: 'bg-white text-purple-900 border-purple-200 focus:ring-purple-300'
+  },
+  {
+    id: 'unificacion',
+    label: 'Unificación de Códigos',
+    shortLabel: 'Unificación',
+    desc: 'Fusiona existencias e historial de dos códigos duplicados y libera el código sobrante.',
+    ribbonClass: 'bg-gradient-to-r from-amber-400 to-yellow-400 text-amber-950 shadow-amber-400/25',
+    badgeClass: 'bg-amber-950/10 text-amber-950',
+    selectClass: 'bg-white text-amber-950 border-amber-300 focus:ring-amber-500',
+    adminOnly: true
+  }
+];
+
 export default function Compras() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState('nueva'); // 'nueva' | 'historial' | 'sugerencias'
+  const [allInventory, setAllInventory] = useState({});
+  const validTipoIds = useMemo(() => MOVEMENT_TYPES.map((m) => m.id), []);
+  const [tipoMovimiento, setTipoMovimiento] = useState(() => {
+    const t = searchParams.get('tipo');
+    return t && MOVEMENT_TYPES.some((m) => m.id === t) ? t : 'entrada';
+  });
+
+  useEffect(() => {
+    const t = searchParams.get('tipo');
+    const resolved = t && validTipoIds.includes(t) ? t : 'entrada';
+    if (resolved !== tipoMovimiento) setTipoMovimiento(resolved);
+  }, [searchParams, validTipoIds]);
+
+  const handleChangeTipoMovimiento = (nextTipo) => {
+    setTipoMovimiento(nextTipo);
+    if (nextTipo === 'entrada') {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ tipo: nextTipo }, { replace: true });
+    }
+  };
+
+  useEffect(() => {
+    const unsubAllInv = onValue(ref(rtdb, 'inventario'), (snap) => {
+      setAllInventory(snap.exists() ? snap.val() : {});
+    });
+    return () => unsubAllInv();
+  }, []);
   
   const [compras, setCompras] = useState([]);
   const [sugerencias, setSugerencias] = useState([]);
@@ -949,69 +1033,141 @@ export default function Compras() {
     }
   };
 
+  const visibleMovementTypes = useMemo(
+    () => MOVEMENT_TYPES.filter((m) => !m.adminOnly || isAdminOrSuper),
+    [isAdminOrSuper]
+  );
+  const currentMovementMeta = useMemo(
+    () => visibleMovementTypes.find((m) => m.id === tipoMovimiento) || MOVEMENT_TYPES[0],
+    [visibleMovementTypes, tipoMovimiento]
+  );
+
+  const renderMovementIcon = (id) => {
+    if (id === 'salida') return <ArrowDownLeft size={20} />;
+    if (id === 'traspaso') return <ArrowRightLeft size={20} />;
+    if (id === 'cruce') return <RefreshCw size={20} />;
+    if (id === 'unificacion') return <GitMerge size={20} />;
+    return <ShoppingBag size={20} />;
+  };
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-12">
+    <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-500 pb-12">
       
-      {/* ENCABEZADO */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <ShoppingBag className="text-blue-600" size={26} /> 
-            Compras y Facturación de Proveedores
-          </h1>
-          <p className="text-gray-500 text-sm">
-            Ingreso de facturas, cálculo exacto de costo real con IVA, descuentos, regalías y fijación de margen comercial.
+      {/* CINTA DISTINTIVA DE COLOR POR TIPO DE MOVIMIENTO */}
+      <div className={`${currentMovementMeta.ribbonClass} p-3.5 sm:p-4 rounded-2xl shadow-md transition-all duration-300 flex flex-col lg:flex-row lg:items-center justify-between gap-3`}>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 min-w-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className={`p-2 rounded-xl ${currentMovementMeta.badgeClass} shrink-0`}>
+              {renderMovementIcon(currentMovementMeta.id)}
+            </span>
+            <select
+              value={tipoMovimiento}
+              onChange={(e) => handleChangeTipoMovimiento(e.target.value)}
+              aria-label="Tipo de movimiento de inventario"
+              className={`${currentMovementMeta.selectClass} border px-3 py-2 rounded-xl font-black text-xs sm:text-sm outline-none focus:ring-2 shadow-xs cursor-pointer`}
+            >
+              {visibleMovementTypes.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className={`text-xs sm:text-sm font-medium leading-snug ${currentMovementMeta.id === 'unificacion' ? 'text-amber-950/90' : 'text-white/90'}`}>
+            {currentMovementMeta.desc}
           </p>
         </div>
         
-        <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
-          <select 
-            value={sucursal}
-            onChange={(e) => setSucursal(e.target.value)}
-            className="border-gray-200 bg-gray-50 border p-2 rounded-xl font-bold text-xs text-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {sucursalesList.length > 0 ? (
-              sucursalesList.map(s => (
-                <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
-              ))
-            ) : (
-              <>
-                <option value="SUC-01">Sucursal Principal (SUC-01)</option>
-                <option value="SUC-02">Sucursal Norte (SUC-02)</option>
-              </>
-            )}
-          </select>
-
-          <div className="flex bg-gray-100 p-1 rounded-xl">
-            <button 
-              onClick={() => setActiveTab('nueva')} 
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${activeTab === 'nueva' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+        {tipoMovimiento === 'entrada' && (
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between lg:justify-end shrink-0">
+            <select 
+              value={sucursal}
+              onChange={(e) => setSucursal(e.target.value)}
+              className="border border-white/25 bg-white/95 p-2 rounded-xl font-bold text-xs text-emerald-950 outline-none focus:ring-2 focus:ring-white/60"
             >
-              + Ingresar Factura
-            </button>
-            <button 
-              onClick={() => setActiveTab('historial')} 
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${activeTab === 'historial' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-500 hover:text-gray-700'}`}
-            >
-              Historial
-            </button>
-            <button 
-              onClick={() => setActiveTab('sugerencias')} 
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${activeTab === 'sugerencias' ? 'bg-white shadow-sm text-red-600' : 'text-gray-500 hover:text-gray-700'}`}
-            >
-              Sugerencias 
-              {sugerencias.length > 0 && (
-                <span className="bg-red-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
-                  {sugerencias.length}
-                </span>
+              {sucursalesList.length > 0 ? (
+                sucursalesList.map(s => (
+                  <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                ))
+              ) : (
+                <>
+                  <option value="SUC-01">Sucursal Principal (SUC-01)</option>
+                  <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+                </>
               )}
-            </button>
+            </select>
+
+            <div className="flex bg-black/15 p-1 rounded-xl gap-0.5">
+              <button 
+                onClick={() => setActiveTab('nueva')} 
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'nueva' ? 'bg-white text-emerald-800 shadow-sm' : 'text-white/90 hover:bg-white/15'}`}
+              >
+                + Ingresar
+              </button>
+              <button 
+                onClick={() => setActiveTab('historial')} 
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-emerald-800 shadow-sm' : 'text-white/90 hover:bg-white/15'}`}
+              >
+                Historial
+              </button>
+              <button 
+                onClick={() => setActiveTab('sugerencias')} 
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${activeTab === 'sugerencias' ? 'bg-white text-rose-600 shadow-sm' : 'text-white/90 hover:bg-white/15'}`}
+              >
+                Sugerencias 
+                {sugerencias.length > 0 && (
+                  <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
+                    {sugerencias.length}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
+      {/* ================= SUBMODULOS DE MOVIMIENTOS ================= */}
+      {tipoMovimiento === 'salida' && (
+        <SalidasManager
+          user={user}
+          sucursalesList={sucursalesList}
+          productos={productos}
+          inventarioAll={allInventory}
+          sucursalDefault={sucursal}
+        />
+      )}
+
+      {tipoMovimiento === 'traspaso' && (
+        <TraspasosManager
+          user={user}
+          sucursalesProp={sucursalesList}
+          productsProp={productos}
+          inventoryProp={allInventory}
+          compactHeader
+        />
+      )}
+
+      {tipoMovimiento === 'cruce' && (
+        <AjusteCruceManager
+          user={user}
+          sucursalesList={sucursalesList}
+          productos={productos}
+          inventarioAll={allInventory}
+          sucursalDefault={sucursal}
+        />
+      )}
+
+      {tipoMovimiento === 'unificacion' && (
+        <UnificacionCodigosManager
+          user={user}
+          sucursalesList={sucursalesList}
+          productos={productos}
+          inventarioAll={allInventory}
+        />
+      )}
+
       {/* ================= TAB: NUEVA COMPRA (FORMULARIO EXACTO Y MULTI-CRITERIO) ================= */}
-      {activeTab === 'nueva' && (
+      {tipoMovimiento === 'entrada' && activeTab === 'nueva' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
           {/* LADO IZQUIERDO (COLUMNA PRINCIPAL): CABECERA, BUSCADOR Y LISTA DE ÍTEMS */}
@@ -1826,7 +1982,7 @@ export default function Compras() {
       )}
 
       {/* ================= TAB: HISTORIAL DE COMPRAS ================= */}
-      {activeTab === 'historial' && (() => {
+      {tipoMovimiento === 'entrada' && activeTab === 'historial' && (() => {
         const histDateParams = {
           periodo: histPeriodo,
           fechaEspecifica: histFechaEspecifica,
@@ -2052,7 +2208,7 @@ export default function Compras() {
       })()}
 
       {/* ================= TAB: SUGERENCIAS DE COMPRA ================= */}
-      {activeTab === 'sugerencias' && (
+      {tipoMovimiento === 'entrada' && activeTab === 'sugerencias' && (
         <div className="space-y-4">
           <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-r-2xl flex items-start gap-3 shadow-xs">
             <AlertCircle className="text-red-500 mt-0.5 shrink-0" size={20} />

@@ -137,6 +137,7 @@ function AppRouter() {
     if (user.rol === 'SuperAdmin') return true;
     if (perm === 'VER_TALLER' && user.funcion === 'Mecánico') return true;
     if (perm === 'VER_CONTABILIDAD' && (user.permisos?.includes('VER_CONTABILIDAD') || user.permisos?.includes('VER_CXP') || user.permisos?.includes('VER_REPORTES'))) return true;
+    if (perm === 'VER_MOVIMIENTOS' && (user.permisos?.includes('VER_COMPRAS') || user.permisos?.includes('VER_INVENTARIO'))) return true;
     return user.permisos && user.permisos.includes(perm);
   };
 
@@ -177,7 +178,8 @@ function AppRouter() {
         <Route path="/proveedores" element={<ProtectedRoute perm="VER_PROVEEDORES"><Proveedores /></ProtectedRoute>} />
         <Route path="/cxp" element={<ProtectedRoute perm="VER_CXP"><Navigate to="/contabilidad?tab=cxp" replace /></ProtectedRoute>} />
         <Route path="/contabilidad" element={<ProtectedRoute perm="VER_CONTABILIDAD"><Contabilidad /></ProtectedRoute>} />
-        <Route path="/compras" element={<ProtectedRoute perm="VER_COMPRAS"><Compras /></ProtectedRoute>} />
+        <Route path="/compras" element={<ProtectedRoute perm="VER_MOVIMIENTOS"><Compras /></ProtectedRoute>} />
+        <Route path="/movimientos" element={<ProtectedRoute perm="VER_MOVIMIENTOS"><Compras /></ProtectedRoute>} />
         <Route path="/servicios" element={<ProtectedRoute perm="VER_INVENTARIO"><Servicios /></ProtectedRoute>} />
         <Route path="/reportes" element={<ProtectedRoute perm="VER_REPORTES"><Reportes /></ProtectedRoute>} />
         <Route path="/kardex" element={<ProtectedRoute perm="VER_REPORTES"><Kardex /></ProtectedRoute>} />

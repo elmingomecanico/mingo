@@ -15,7 +15,7 @@ import { DEFAULT_CONSECUTIVOS, formatConsecutive } from '../catalogos/Consecutiv
 import { notifyMovementByEmail } from '../../utils/emailNotificationService';
 import { formatDateNI, formatTimeNI, formatDateTimeNI } from '../../utils/dateUtils';
 
-export default function TraspasosManager({ user, sucursalesProp = null, productsProp = null, inventoryProp = null }) {
+export default function TraspasosManager({ user, sucursalesProp = null, productsProp = null, inventoryProp = null, compactHeader = false }) {
   // Datos principales
   const [sucursales, setSucursales] = useState([]);
   const [productos, setProductos] = useState([]);
@@ -475,25 +475,37 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
     <div className="space-y-6 animate-in fade-in duration-300">
       
       {/* HEADER PRINCIPAL */}
-      <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-            <ArrowRightLeft className="text-emerald-600" size={24} />
-            Traspasos y Traslados entre Sucursales
-          </h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            Mueve repuestos de una sucursal a otra sin afectar ventas, con registro atómico en Kardex y hoja de remisión formal.
-          </p>
+      {compactHeader ? (
+        <div className="flex justify-end">
+          <button
+            onClick={handleOpenNewModal}
+            className="bg-orange-500 hover:bg-orange-600 active:scale-95 text-white font-black text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md shadow-orange-500/20 flex items-center gap-2 transition-all cursor-pointer shrink-0"
+          >
+            <Plus size={18} />
+            Nuevo Traspaso
+          </button>
         </div>
+      ) : (
+        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div>
+            <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
+              <ArrowRightLeft className="text-orange-500" size={24} />
+              Traspasos y Traslados entre Sucursales
+            </h2>
+            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+              Mueve repuestos de una sucursal a otra sin afectar ventas, con registro atómico en Kardex y hoja de remisión formal.
+            </p>
+          </div>
 
-        <button
-          onClick={handleOpenNewModal}
-          className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md shadow-emerald-600/20 flex items-center gap-2 transition-all cursor-pointer shrink-0"
-        >
-          <Plus size={18} />
-          + Nuevo Traspaso entre Sucursales
-        </button>
-      </div>
+          <button
+            onClick={handleOpenNewModal}
+            className="bg-orange-500 hover:bg-orange-600 active:scale-95 text-white font-black text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md shadow-orange-500/20 flex items-center gap-2 transition-all cursor-pointer shrink-0"
+          >
+            <Plus size={18} />
+            + Nuevo Traspaso entre Sucursales
+          </button>
+        </div>
+      )}
 
       {/* TARJETAS RESUMEN DE ACTIVIDAD */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

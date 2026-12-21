@@ -1722,30 +1722,15 @@ export default function RRHH() {
   const isPayrollSection = ['generar', 'historial', 'deudas'].includes(activeTab);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 w-full pb-12">
+    <div className="space-y-4 animate-in fade-in duration-500 w-full pb-12">
       
-      {/* HEADER DE LA PÁGINA */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            {isPayrollSection ? (
-              <>
-                <CalendarDays className="text-blue-600" />
-                Planilla y Nómina
-              </>
-            ) : (
-              <>
-                <Users className="text-blue-600" />
-                Personal y Asistencia
-              </>
-            )}
-          </h1>
-          <p className="text-gray-500 text-sm">
-            {isPayrollSection
-              ? 'Cálculo flexible de planilla, historial de nóminas emitidas y control de deducciones/deudas.'
-              : 'Expedientes de personal, asistencia diaria, control de sedes y solicitudes de colaboradores.'}
-          </p>
-        </div>
+      {/* Barra superior compacta (el título vive en el Topbar) */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
+        <p className="text-gray-500 text-xs sm:text-sm">
+          {isPayrollSection
+            ? 'Cálculo de planilla, historial de planillas emitidas y control de deducciones/deudas.'
+            : 'Expedientes, asistencia diaria, accesos por sede y solicitudes.'}
+        </p>
 
         <div className="flex gap-2">
           {!isPayrollSection && solicitudesPendientes.length > 0 && (
@@ -1765,13 +1750,13 @@ export default function RRHH() {
         {(isPayrollSection
           ? [
               { id: 'generar', label: 'Generar Planilla', icon: <CalendarDays size={16} /> },
-              { id: 'historial', label: 'Historial de Nóminas', icon: <History size={16} /> },
+              { id: 'historial', label: 'Historial de Planillas', icon: <History size={16} /> },
               { id: 'deudas', label: 'Deducciones y Deudas', icon: <HandCoins size={16} /> }
             ]
           : [
-              { id: 'expedientes', label: 'Expedientes de Personal', icon: <Briefcase size={16} /> },
-              { id: 'asistencia', label: 'Control de Asistencia', icon: <Clock size={16} /> },
-              { id: 'accesos_sucursales', label: 'Control de Sedes / Accesos', icon: <Store size={16} /> },
+              { id: 'expedientes', label: 'Expedientes', icon: <Briefcase size={16} /> },
+              { id: 'asistencia', label: 'Asistencia', icon: <Clock size={16} /> },
+              { id: 'accesos_sucursales', label: 'Accesos por Sede', icon: <Store size={16} /> },
               { id: 'solicitudes', label: `Solicitudes (${solicitudesPendientes.length})`, icon: <Palmtree size={16} /> }
             ]
         ).map(tab => (

@@ -111,16 +111,8 @@ export default function Layout({ children }) {
     {
       title: 'Inventario & Compras',
       items: [
-        {
-          name: 'Productos',
-          path: '/inventario',
-          icon: <Package size={18} />,
-          perm: 'VER_INVENTARIO',
-          matchTabs: ['catalogo', 'ajustes', 'tablas_catalogos', null],
-          defaultTab: true
-        },
-        { name: 'Traspasos', path: '/inventario?tab=traspasos', icon: <ArrowRightLeft size={18} />, perm: 'VER_INVENTARIO' },
-        { name: 'Compras', path: '/compras', icon: <ShoppingBag size={18} />, perm: 'VER_COMPRAS' },
+        { name: 'Productos', path: '/inventario', icon: <Package size={18} />, perm: 'VER_INVENTARIO', matchTabs: ['catalogo', 'ajustes', 'tablas_catalogos', null], defaultTab: true },
+        { name: 'Movimientos', path: '/compras', icon: <ArrowRightLeft size={18} />, perm: 'VER_MOVIMIENTOS' },
         { name: 'Proveedores', path: '/proveedores', icon: <Truck size={18} />, perm: 'VER_PROVEEDORES' },
         { name: 'Kardex', path: '/kardex', icon: <Activity size={18} />, perm: 'VER_REPORTES' },
       ]
@@ -129,17 +121,17 @@ export default function Layout({ children }) {
       title: 'Finanzas & Reportes',
       items: [
         { name: 'Monitor de Cajas', path: '/reportes?tab=gerencial', icon: <Store size={18} />, perm: 'VER_REPORTES', defaultTab: true },
-        { name: 'Contabilidad y Bancos', path: '/contabilidad', icon: <Landmark size={18} />, perm: 'VER_CONTABILIDAD', excludeTabs: ['cxp'] },
+        { name: 'Contabilidad', path: '/contabilidad', icon: <Landmark size={18} />, perm: 'VER_CONTABILIDAD', excludeTabs: ['cxp'] },
         { name: 'Cuentas por Cobrar', path: '/cxc', icon: <Wallet size={18} />, perm: 'VER_CXC' },
         { name: 'Cuentas por Pagar', path: '/contabilidad?tab=cxp', icon: <CreditCard size={18} />, perm: 'VER_CXP' },
-        { name: 'Historial de Ventas', path: '/reportes?tab=ventas', icon: <Receipt size={18} />, perm: 'VER_REPORTES', matchTabs: ['ventas', 'cierres'] },
+        { name: 'Ventas', path: '/reportes?tab=ventas', icon: <Receipt size={18} />, perm: 'VER_REPORTES', matchTabs: ['ventas', 'cierres'] },
       ]
     },
     {
-      title: 'Personal & RRHH',
+      title: 'Recursos Humanos',
       items: [
         {
-          name: 'Personal y Asistencia',
+          name: 'Personal',
           path: '/rrhh?tab=expedientes',
           icon: <Users size={18} />,
           perm: 'VER_USUARIOS',
@@ -147,7 +139,7 @@ export default function Layout({ children }) {
           matchTabs: ['expedientes', 'asistencia', 'accesos_sucursales', 'solicitudes']
         },
         {
-          name: 'Planilla y Nómina',
+          name: 'Planilla',
           path: '/rrhh?tab=generar',
           icon: <CalendarDays size={18} />,
           perm: 'VER_USUARIOS',
@@ -176,11 +168,23 @@ export default function Layout({ children }) {
     if (perm === 'VER_TALLER' && user.funcion === 'Mecánico') return true;
     if (perm === 'VER_CONTABILIDAD' && (user.permisos?.includes('VER_CONTABILIDAD') || user.permisos?.includes('VER_CXP') || user.permisos?.includes('VER_REPORTES'))) return true;
     if (perm === 'VER_CXP' && (user.permisos?.includes('VER_CXP') || user.permisos?.includes('VER_CONTABILIDAD'))) return true;
+    if (perm === 'VER_MOVIMIENTOS' && (user.permisos?.includes('VER_COMPRAS') || user.permisos?.includes('VER_INVENTARIO'))) return true;
     return user.permisos && user.permisos.includes(perm);
   };
 
   // Título y sección activa para el Topbar unificado
   const activeMeta = useMemo(() => {
+    if (location.pathname === '/compras' || location.pathname === '/movimientos') {
+      const tipo = new URLSearchParams(location.search).get('tipo') || 'entrada';
+      const labels = {
+        entrada: 'Entrada',
+        salida: 'Salida',
+        traspaso: 'Traspaso',
+        cruce: 'Ajuste por Cruce',
+        unificacion: 'Unificación de Códigos'
+      };
+      return { section: 'Inventario & Compras', title: `Movimientos · ${labels[tipo] || 'Entrada'}` };
+    }
     for (const sec of menuSections) {
       for (const item of sec.items) {
         if (isMenuItemActive(item, location.pathname, currentTab)) {
@@ -189,7 +193,7 @@ export default function Layout({ children }) {
       }
     }
     return { section: 'El Mingo', title: 'ERP System' };
-  }, [menuSections, location.pathname, currentTab]);
+  }, [menuSections, location.pathname, location.search, currentTab]);
 
   const handleLogout = () => {
     logout();

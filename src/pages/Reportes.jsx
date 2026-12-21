@@ -233,35 +233,15 @@ export default function Reportes() {
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       
-      {/* Encabezado y Selector de Sucursal */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            {activeTab === 'gerencial' ? (
-              <>
-                <Store className="text-emerald-600" />
-                Monitor de Cajas
-              </>
-            ) : activeTab === 'empleados' ? (
-              <>
-                <Users className="text-indigo-600" />
-                Deudas de Empleados
-              </>
-            ) : (
-              <>
-                <BarChart2 className="text-amber-500" />
-                Historial de Ventas y Cierres
-              </>
-            )}
-          </h1>
-          <p className="text-gray-500 text-sm">
-            {activeTab === 'gerencial'
-              ? 'Supervisión en tiempo real de cajas abiertas, ingresos y cuadre por sucursal.'
-              : activeTab === 'empleados'
-              ? 'Estado de cuenta consolidadas por colaborador: créditos, adelantos y préstamos.'
-              : 'Detalle de facturas emitidas y auditoría de cierres de caja.'}
-          </p>
-        </div>
+      {/* Barra superior compacta y Selector de Sucursal */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
+        <p className="text-gray-500 text-xs sm:text-sm">
+          {activeTab === 'gerencial'
+            ? 'Supervisión en tiempo real de cajas abiertas, ingresos y cuadre por sucursal.'
+            : activeTab === 'empleados'
+            ? 'Estado de cuenta consolidado por colaborador: créditos, adelantos y préstamos.'
+            : 'Detalle de facturas emitidas y auditoría de cierres de caja.'}
+        </p>
         
         <select 
           value={filtroSucursal}
@@ -269,7 +249,7 @@ export default function Reportes() {
             setFiltroSucursal(e.target.value);
             setFiltroCajero('Todos');
           }}
-          className="border-gray-200 bg-white border p-2.5 rounded-xl font-bold text-sm text-gray-700 shadow-sm outline-none focus:ring-2 focus:ring-amber-500"
+          className="border-gray-200 bg-white border px-3 py-2 rounded-xl font-bold text-xs sm:text-sm text-gray-700 shadow-xs outline-none focus:ring-2 focus:ring-amber-500 shrink-0"
         >
           <option value="Todas">Todas las Sucursales</option>
           {sucursalesList.length > 0 ? (

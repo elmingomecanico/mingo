@@ -112,18 +112,12 @@ export default function Catalogos() {
 
   if (isAuditView) {
     return (
-      <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-500 w-full">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-gray-800 flex items-center gap-2">
-              <ShieldCheck className="text-emerald-600" size={22} />
-              Bitácora de Auditoría
-            </h1>
-            <p className="text-gray-500 text-xs sm:text-sm">
-              Registro inmutable de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold">
+      <div className="space-y-4 animate-in fade-in duration-500 w-full">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
+          <p className="text-gray-500 text-xs sm:text-sm">
+            Registro inmutable de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.
+          </p>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold shrink-0">
             <ShieldCheck size={14} className="text-emerald-600" />
             <span>Solo lectura (Admin)</span>
           </div>
@@ -136,20 +130,14 @@ export default function Catalogos() {
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-500 w-full">
-      {/* Encabezado compacto */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Settings className="text-gray-700" size={22} />
-            Configuración del Sistema
-          </h1>
-          <p className="text-gray-500 text-xs sm:text-sm">
-            Parámetros de empresa, sucursales, impresión térmica, folios y tienda en línea.
-          </p>
-        </div>
+    <div className="space-y-4 animate-in fade-in duration-500 w-full">
+      {/* Barra superior compacta */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
+        <p className="text-gray-500 text-xs sm:text-sm">
+          Parámetros de empresa, sucursales, impresión térmica, folios y tienda en línea.
+        </p>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {isAdminOrSuper && (
             <Link
               to="/inventario?tab=politicas"

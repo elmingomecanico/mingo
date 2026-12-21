@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Navigate } from 'react-router-dom';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -998,45 +998,27 @@ export default function Inventario() {
 
   const isDedicatedView = activeTab === 'traspasos' || activeTab === 'politicas';
 
+  if (activeTab === 'traspasos') {
+    return <Navigate to="/compras?tipo=traspaso" replace />;
+  }
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
+    <div className="space-y-4 animate-in fade-in duration-500">
       
-      {/* Encabezado */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            {activeTab === 'traspasos' ? (
-              <>
-                <ArrowRightLeft className="text-emerald-600" />
-                Traspasos entre Sucursales
-              </>
-            ) : activeTab === 'politicas' ? (
-              <>
-                <ShieldCheck className="text-amber-600" />
-                Reglas Comerciales y Políticas POS
-              </>
-            ) : (
-              <>
-                <Package className="text-blue-600" />
-                Productos
-              </>
-            )}
-          </h1>
-          <p className="text-gray-500 text-sm">
-            {activeTab === 'traspasos'
-              ? 'Traslados de mercancía entre sucursales con trazabilidad en Kardex y hoja de remisión.'
-              : activeTab === 'politicas'
-              ? 'Configuración de descuentos, límites por producto y autorización de venta en negativo.'
-              : 'Catálogo de productos, ajustes de existencias y clasificaciones.'}
-          </p>
-        </div>
+      {/* Barra superior compacta (el título ya vive en el Topbar) */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
+        <p className="text-gray-500 text-xs sm:text-sm">
+          {activeTab === 'politicas'
+            ? 'Configuración de descuentos, límites por producto y autorización de venta en negativo.'
+            : 'Catálogo de productos, ajustes de existencias y clasificaciones.'}
+        </p>
         
         {!isDedicatedView && (
-          <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+          <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
             <select 
               value={sucursal}
               onChange={(e) => setSucursal(e.target.value)}
-              className="border-gray-200 bg-white border p-2.5 rounded-lg font-medium text-gray-700 shadow-sm outline-none focus:ring-2 focus:ring-blue-500"
+              className="border-gray-200 bg-white border px-3 py-2 rounded-xl text-xs sm:text-sm font-bold text-gray-700 shadow-xs outline-none focus:ring-2 focus:ring-blue-500"
             >
               {sucursalesList.map(s => (
                 <option key={s.id} value={s.id}>
