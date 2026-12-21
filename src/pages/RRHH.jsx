@@ -9,9 +9,11 @@ import {
   Search, ShieldAlert, Award, Briefcase, Phone, Mail, MapPin, 
   Calendar, CreditCard, ChevronRight, Sparkles, Filter, CheckCheck,
   Trash2, CalendarPlus, XCircle, User, Store, KeyRound, ShieldCheck, UserPlus, Lock,
-  Package, Landmark, Building2
+  Package, Landmark, Building2, Printer, Save, RotateCcw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useConfirm } from '../context/ConfirmContext';
+import { reverseAndDeletePayroll, saveOrRectifyPayroll } from '../utils/integrityService';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
 import { formatSucursalLabel, getDocBranch, getLocalDateKey, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
@@ -47,6 +49,8 @@ const PERMISOS_CATEGORIAS = {
 
 export default function RRHH() {
   const { user, sucursalActiva } = useAuth();
+  const { confirm } = useConfirm();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [activeTab, setActiveTab] = useState('expedientes'); // expedientes, asistencia, solicitudes, generar, historial, deudas
   
   // Datos principales
@@ -100,6 +104,9 @@ export default function RRHH() {
   const [deducirInssGlobal, setDeducirInssGlobal] = useState(true);
   const [deducirIrGlobal, setDeducirIrGlobal] = useState(true);
   const [nominaBorrador, setNominaBorrador] = useState(null);
+  const [editingNomina, setEditingNomina] = useState(null);
+  const [viewingNomina, setViewingNomina] = useState(null);
+  const [savingNomina, setSavingNomina] = useState(false);
 
   // Estados para Modal de Expediente
   const [selectedExpediente, setSelectedExpediente] = useState(null);
@@ -1306,8 +1313,10 @@ export default function RRHH() {
       const totalDeudas = detallesDeducciones.reduce((sum, d) => sum + d.monto_deducido, 0);
 
       // 6. Total Deducciones y Salario Neto Final
-      const totalDeducciones = totalDeudas + inssLaboral + irLaboral;
-      const netoPagar = Math.max(0, totalIngresoBruto - totalDeducciones);
+      const bonosExtra = 0;
+      const otrosDescuentos = 0;
+      const totalDeducciones = totalDeudas + inssLaboral + irLaboral + otrosDescuentos;
+      const netoPagar = Math.max(0, totalIngresoBruto + bonosExtra - totalDeducciones);
 
       return {
         id_empleado: emp.id,
@@ -1317,198 +1326,285 @@ export default function RRHH() {
         salario_base_mensual: salarioBaseMensual,
         sueldo_base: sueldoBaseProrrateado,
         comisiones: totalComisiones,
+        bonos_extra: bonosExtra,
         aplica_inss: cotizaInss,
         base_calculo_inss: baseCalculoModo,
         inss_laboral: inssLaboral,
         aplica_ir: aplicaIr,
         ir: irLaboral,
         deducciones_deudas: totalDeudas,
+        otros_descuentos: otrosDescuentos,
         deducciones: totalDeducciones,
         detalles_deducciones: detallesDeducciones,
+        nota_ajuste: '',
         neto: Number(netoPagar.toFixed(2))
       };
     });
 
+    setEditingNomina(null);
     setNominaBorrador(borrador);
-    toast.success("Cálculo preliminar generado");
+    toast.success("Cálculo preliminar generado — puedes sumar bonos, descontar o ajustar antes de aprobar");
+  };
+
+  const recalcNominaLine = (line) => {
+    const sueldo = Number(line.sueldo_base || 0);
+    const com = Number(line.comisiones || 0);
+    const bonos = Number(line.bonos_extra || 0);
+    const inss = Number(line.inss_laboral || 0);
+    const ir = Number(line.ir || 0);
+    const deudasDed = Number(line.deducciones_deudas || 0);
+    const otrosDesc = Number(line.otros_descuentos || 0);
+    const totalIngreso = sueldo + com + bonos;
+    const totalDed = deudasDed + inss + ir + otrosDesc;
+    return {
+      ...line,
+      deducciones: Math.round(totalDed * 100) / 100,
+      neto: Math.max(0, Math.round((totalIngreso - totalDed) * 100) / 100)
+    };
   };
 
   const handleBorradorFieldChange = (id_empleado, field, val) => {
     setNominaBorrador(prev => prev.map(line => {
-      if (line.id_empleado === id_empleado) {
-        const numVal = Math.max(0, Number(val) || 0);
-        const updated = { ...line, [field]: numVal };
-        const totalIngreso = Number(updated.sueldo_base || 0) + Number(updated.comisiones || 0);
+      if (line.id_empleado !== id_empleado) return line;
 
-        // Si se modificó sueldo base o comisiones, recalcular INSS e IR si están activos
-        if (field === 'sueldo_base' || field === 'comisiones') {
-          if (updated.aplica_inss) {
-            const base = updated.base_calculo_inss === 'salario_base'
-              ? (updated.sueldo_base > 0 ? updated.sueldo_base : updated.comisiones)
-              : updated.base_calculo_inss === 'comisiones'
-              ? updated.comisiones
-              : (updated.sueldo_base + updated.comisiones);
-            updated.inss_laboral = Number((base * 0.07).toFixed(2));
-          }
-          if (updated.aplica_ir) {
-            updated.ir = calcularIrNicaragua(totalIngreso, updated.inss_laboral || 0, line.periodicidad);
-          }
-        }
-
-        const totalDed = Number(updated.deducciones_deudas || 0) + Number(updated.inss_laboral || 0) + Number(updated.ir || 0);
-        updated.deducciones = totalDed;
-        updated.neto = Math.max(0, Number((totalIngreso - totalDed).toFixed(2)));
-        return updated;
+      if (field === 'nota_ajuste') {
+        return { ...line, nota_ajuste: val };
       }
-      return line;
+
+      const numVal = Math.max(0, Number(val) || 0);
+      const updated = { ...line, [field]: numVal };
+
+      // Si se modificó sueldo base o comisiones, recalcular INSS e IR si están activos
+      if (field === 'sueldo_base' || field === 'comisiones') {
+        if (updated.aplica_inss) {
+          const base = updated.base_calculo_inss === 'salario_base'
+            ? (updated.sueldo_base > 0 ? updated.sueldo_base : updated.comisiones)
+            : updated.base_calculo_inss === 'comisiones'
+            ? updated.comisiones
+            : (updated.sueldo_base + updated.comisiones);
+          updated.inss_laboral = Number((base * 0.07).toFixed(2));
+        }
+        if (updated.aplica_ir) {
+          const totalIngIr = Number(updated.sueldo_base || 0) + Number(updated.comisiones || 0) + Number(updated.bonos_extra || 0);
+          updated.ir = calcularIrNicaragua(totalIngIr, updated.inss_laboral || 0, line.periodicidad);
+        }
+      }
+
+      // Si se ajustó manualmente el descuento de deudas, distribuirlo proporcionalmente en detalles_deducciones
+      if (field === 'deducciones_deudas' && Array.isArray(updated.detalles_deducciones) && updated.detalles_deducciones.length > 0) {
+        if (numVal <= 0) {
+          updated.detalles_deducciones = updated.detalles_deducciones.map(d => ({ ...d, monto_deducido: 0 }));
+        } else {
+          const prevSum = updated.detalles_deducciones.reduce((s, d) => s + Number(d.monto_deducido || 0), 0);
+          let remaining = numVal;
+          updated.detalles_deducciones = updated.detalles_deducciones.map((d, idx, arr) => {
+            if (idx === arr.length - 1) {
+              return { ...d, monto_deducido: Math.max(0, Math.round(remaining * 100) / 100) };
+            }
+            const share = prevSum > 0
+              ? Math.round((Number(d.monto_deducido || 0) / prevSum) * numVal * 100) / 100
+              : Math.round((numVal / arr.length) * 100) / 100;
+            remaining -= share;
+            return { ...d, monto_deducido: Math.max(0, share) };
+          });
+        }
+      }
+
+      return recalcNominaLine(updated);
     }));
+  };
+
+  const handleRemoveLineFromBorrador = (id_empleado) => {
+    setNominaBorrador(prev => prev.filter(l => l.id_empleado !== id_empleado));
   };
 
   const handleToggleBorradorInss = (id_empleado) => {
     setNominaBorrador(prev => prev.map(line => {
-      if (line.id_empleado === id_empleado) {
-        const newAplica = !line.aplica_inss;
-        let newInss = 0;
-        if (newAplica) {
-          const base = line.base_calculo_inss === 'salario_base' 
-            ? (line.sueldo_base > 0 ? line.sueldo_base : line.comisiones)
-            : line.base_calculo_inss === 'comisiones' 
-            ? line.comisiones
-            : (line.sueldo_base + line.comisiones);
-          newInss = Number((base * 0.07).toFixed(2));
-        }
-        const totalIngreso = line.sueldo_base + line.comisiones;
-        const newIr = line.aplica_ir ? calcularIrNicaragua(totalIngreso, newInss, line.periodicidad) : line.ir;
-        const totalDed = (line.deducciones_deudas || 0) + newInss + newIr;
-        return {
-          ...line,
-          aplica_inss: newAplica,
-          inss_laboral: newInss,
-          ir: newIr,
-          deducciones: totalDed,
-          neto: Math.max(0, Number((totalIngreso - totalDed).toFixed(2)))
-        };
+      if (line.id_empleado !== id_empleado) return line;
+      const newAplica = !line.aplica_inss;
+      let newInss = 0;
+      if (newAplica) {
+        const base = line.base_calculo_inss === 'salario_base' 
+          ? (line.sueldo_base > 0 ? line.sueldo_base : line.comisiones)
+          : line.base_calculo_inss === 'comisiones' 
+          ? line.comisiones
+          : (line.sueldo_base + line.comisiones);
+        newInss = Number((base * 0.07).toFixed(2));
       }
-      return line;
+      const totalIngreso = Number(line.sueldo_base || 0) + Number(line.comisiones || 0) + Number(line.bonos_extra || 0);
+      const newIr = line.aplica_ir ? calcularIrNicaragua(totalIngreso, newInss, line.periodicidad) : line.ir;
+      return recalcNominaLine({ ...line, aplica_inss: newAplica, inss_laboral: newInss, ir: newIr });
     }));
   };
 
   const handleCycleBorradorBaseInss = (id_empleado) => {
     setNominaBorrador(prev => prev.map(line => {
-      if (line.id_empleado === id_empleado) {
-        const nextBase = line.base_calculo_inss === 'salario_base' ? 'comisiones'
-          : line.base_calculo_inss === 'comisiones' ? 'ambos'
-          : 'salario_base';
+      if (line.id_empleado !== id_empleado) return line;
+      const nextBase = line.base_calculo_inss === 'salario_base' ? 'comisiones'
+        : line.base_calculo_inss === 'comisiones' ? 'ambos'
+        : 'salario_base';
 
-        let newInss = line.inss_laboral;
-        if (line.aplica_inss) {
-          const base = nextBase === 'salario_base'
-            ? (line.sueldo_base > 0 ? line.sueldo_base : line.comisiones)
-            : nextBase === 'comisiones'
-            ? line.comisiones
-            : (line.sueldo_base + line.comisiones);
-          newInss = Number((base * 0.07).toFixed(2));
-        }
-
-        const totalIngreso = line.sueldo_base + line.comisiones;
-        const newIr = line.aplica_ir ? calcularIrNicaragua(totalIngreso, newInss, line.periodicidad) : line.ir;
-        const totalDed = (line.deducciones_deudas || 0) + newInss + newIr;
-
-        return {
-          ...line,
-          base_calculo_inss: nextBase,
-          inss_laboral: newInss,
-          ir: newIr,
-          deducciones: totalDed,
-          neto: Math.max(0, Number((totalIngreso - totalDed).toFixed(2)))
-        };
+      let newInss = line.inss_laboral;
+      if (line.aplica_inss) {
+        const base = nextBase === 'salario_base'
+          ? (line.sueldo_base > 0 ? line.sueldo_base : line.comisiones)
+          : nextBase === 'comisiones'
+          ? line.comisiones
+          : (line.sueldo_base + line.comisiones);
+        newInss = Number((base * 0.07).toFixed(2));
       }
-      return line;
+
+      const totalIngreso = Number(line.sueldo_base || 0) + Number(line.comisiones || 0) + Number(line.bonos_extra || 0);
+      const newIr = line.aplica_ir ? calcularIrNicaragua(totalIngreso, newInss, line.periodicidad) : line.ir;
+      return recalcNominaLine({ ...line, base_calculo_inss: nextBase, inss_laboral: newInss, ir: newIr });
     }));
   };
 
   const handleToggleBorradorIr = (id_empleado) => {
     setNominaBorrador(prev => prev.map(line => {
-      if (line.id_empleado === id_empleado) {
-        const newAplica = !line.aplica_ir;
-        const totalIngreso = line.sueldo_base + line.comisiones;
-        const newIr = newAplica ? calcularIrNicaragua(totalIngreso, line.inss_laboral || 0, line.periodicidad) : 0;
-        const totalDed = (line.deducciones_deudas || 0) + (line.inss_laboral || 0) + newIr;
-        return {
-          ...line,
-          aplica_ir: newAplica,
-          ir: newIr,
-          deducciones: totalDed,
-          neto: Math.max(0, Number((totalIngreso - totalDed).toFixed(2)))
-        };
-      }
-      return line;
+      if (line.id_empleado !== id_empleado) return line;
+      const newAplica = !line.aplica_ir;
+      const totalIngreso = Number(line.sueldo_base || 0) + Number(line.comisiones || 0) + Number(line.bonos_extra || 0);
+      const newIr = newAplica ? calcularIrNicaragua(totalIngreso, line.inss_laboral || 0, line.periodicidad) : 0;
+      return recalcNominaLine({ ...line, aplica_ir: newAplica, ir: newIr });
     }));
   };
 
-  const guardarNomina = async () => {
-    if (!nominaBorrador || nominaBorrador.length === 0) return;
-    
-    try {
-      const nominaRef = push(ref(rtdb, 'nominas'));
-      const totalPlanilla = nominaBorrador.reduce((sum, l) => sum + l.neto, 0);
-      const totalInss = nominaBorrador.reduce((sum, l) => sum + (l.inss_laboral || 0), 0);
-      const totalIr = nominaBorrador.reduce((sum, l) => sum + (l.ir || 0), 0);
+  const handleOpenEditNomina = (nom) => {
+    const normalizedLines = (Array.isArray(nom.detalles) ? nom.detalles : []).map((l) => recalcNominaLine({
+      ...l,
+      sueldo_base: Number(l.sueldo_base || 0),
+      comisiones: Number(l.comisiones || 0),
+      bonos_extra: Number(l.bonos_extra || 0),
+      inss_laboral: Number(l.inss_laboral || 0),
+      ir: Number(l.ir || 0),
+      deducciones_deudas: Number(l.deducciones_deudas || 0),
+      otros_descuentos: Number(l.otros_descuentos || 0),
+      nota_ajuste: l.nota_ajuste || '',
+      detalles_deducciones: Array.isArray(l.detalles_deducciones) ? l.detalles_deducciones : []
+    }));
 
-      await set(nominaRef, {
-        fecha_generacion: new Date().toISOString(),
-        fecha_inicio: fechaInicio,
-        fecha_fin: fechaFin,
-        periodicidad: periodicidadPlanilla,
-        total_pagado: totalPlanilla,
-        total_inss: totalInss,
-        total_ir: totalIr,
-        detalles: nominaBorrador
+    setEditingNomina(nom);
+    setFechaInicio(nom.fecha_inicio || '');
+    setFechaFin(nom.fecha_fin || '');
+    setPeriodicidadPlanilla(nom.periodicidad || 'Quincenal');
+    setNominaBorrador(normalizedLines);
+    setViewingNomina(null);
+    setActiveTab('generar');
+  };
+
+  const handleCancelEditNomina = () => {
+    setEditingNomina(null);
+    setNominaBorrador(null);
+  };
+
+  const guardarNomina = async (modo = 'aprobar') => {
+    if (!nominaBorrador || nominaBorrador.length === 0 || savingNomina) return;
+
+    const totalPlanilla = nominaBorrador.reduce((sum, l) => sum + Number(l.neto || 0), 0);
+    const isRectifyingApproved = Boolean(editingNomina && (!editingNomina.estado || editingNomina.estado === 'Aprobada'));
+    const effectiveMode = modo === 'borrador' ? 'borrador' : (isRectifyingApproved ? 'rectificar_aprobada' : 'aprobar');
+
+    if (effectiveMode !== 'borrador') {
+      const ok = await confirm({
+        title: effectiveMode === 'rectificar_aprobada' ? '¿Guardar rectificación de planilla?' : '¿Aprobar y pagar esta nómina?',
+        message: effectiveMode === 'rectificar_aprobada'
+          ? `Se actualizará la planilla (${formatDateNI(fechaInicio)} al ${formatDateNI(fechaFin)}) por C$ ${totalPlanilla.toFixed(2)}, ajustando automáticamente los saldos de deudas y el asiento en Contabilidad.`
+          : `Se aprobará la planilla (${formatDateNI(fechaInicio)} al ${formatDateNI(fechaFin)}) por C$ ${totalPlanilla.toFixed(2)}, se descontarán las deudas indicadas y se registrará el egreso en Contabilidad.`,
+        confirmText: effectiveMode === 'rectificar_aprobada' ? 'Sí, Rectificar' : 'Sí, Aprobar y Pagar',
+        cancelText: 'Cancelar',
+        isDanger: false,
+        type: 'warning'
+      });
+      if (!ok) return;
+    }
+
+    setSavingNomina(true);
+    try {
+      await saveOrRectifyPayroll({
+        nominaId: editingNomina?.id || null,
+        previousNomina: editingNomina || null,
+        payload: {
+          fecha_inicio: fechaInicio,
+          fecha_fin: fechaFin,
+          periodicidad: periodicidadPlanilla,
+          detalles: nominaBorrador
+        },
+        mode: effectiveMode,
+        usuarioNombre: user?.nombre_completo || 'Gerencia RRHH'
       });
 
-      // Registrar egreso en Libro Diario contable
-      if (totalPlanilla > 0) {
-        const movRef = push(ref(rtdb, 'movimientos_contables'));
-        await set(movRef, {
-          fecha: new Date().toISOString(),
-          tipo: 'Egreso',
-          categoria: 'Nómina y Adelantos de Salario',
-          concepto: `Pago de Nómina (${periodicidadPlanilla}) del ${fechaInicio} al ${fechaFin}`,
-          monto: Number(totalPlanilla.toFixed(2)),
-          metodo_pago: 'Efectivo',
-          numero_comprobante: `NOM-${nominaRef.key.slice(-6).toUpperCase()}`,
-          beneficiario: `Planilla (${nominaBorrador.length} colaboradores)`,
-          sucursal: 'General',
-          usuario: user?.nombre_completo || 'Gerencia RRHH',
-          id_referencia: nominaRef.key
-        });
-      }
-
-      // Procesar cada deducción y actualizar saldos
-      for (const line of nominaBorrador) {
-        if (line.detalles_deducciones && line.detalles_deducciones.length > 0) {
-          for (const ded of line.detalles_deducciones) {
-            const deudaOriginal = deudas.find(d => d.id === ded.id_deuda);
-            if (deudaOriginal) {
-              const nuevoSaldo = Math.max(0, Math.round((Number(deudaOriginal.saldo_pendiente) - ded.monto_deducido) * 100) / 100);
-              const nuevoEstado = nuevoSaldo <= 0 ? 'Pagado' : 'Activo';
-              
-              await update(ref(rtdb, `deudas_empleados/${ded.id_deuda}`), { 
-                saldo_pendiente: nuevoSaldo,
-                estado: nuevoEstado 
-              });
-            }
-          }
-        }
-      }
-
-      toast.success("Nómina guardada y deducciones aplicadas");
+      toast.success(
+        effectiveMode === 'borrador'
+          ? 'Borrador de nómina guardado para revisión'
+          : (effectiveMode === 'rectificar_aprobada'
+            ? 'Planilla rectificada y sincronizada con deudas y Contabilidad'
+            : 'Nómina aprobada, pagada y deducciones aplicadas')
+      );
       setNominaBorrador(null);
+      setEditingNomina(null);
       setFechaInicio('');
       setFechaFin('');
       setActiveTab('historial');
     } catch (error) {
       toast.error("Error al guardar nómina: " + error.message);
+    } finally {
+      setSavingNomina(false);
+    }
+  };
+
+  const handleApproveDraftNomina = async (nom) => {
+    if (!isAdminOrSuper || !nom || nom.estado !== 'Borrador') return;
+    const ok = await confirm({
+      title: '¿Aprobar y pagar este borrador de nómina?',
+      message: `Período: ${formatDateNI(nom.fecha_inicio)} al ${formatDateNI(nom.fecha_fin)}\nTotal a pagar: C$ ${Number(nom.total_pagado || 0).toFixed(2)}\n\nSe registrará en Contabilidad y se descontarán las deudas indicadas.`,
+      confirmText: 'Sí, Aprobar y Pagar',
+      cancelText: 'Cancelar',
+      isDanger: false,
+      type: 'warning'
+    });
+    if (!ok) return;
+    const toastId = toast.loading('Aprobando nómina...');
+    try {
+      await saveOrRectifyPayroll({
+        nominaId: nom.id,
+        previousNomina: nom,
+        payload: {
+          fecha_inicio: nom.fecha_inicio,
+          fecha_fin: nom.fecha_fin,
+          periodicidad: nom.periodicidad || 'Quincenal',
+          detalles: nom.detalles || []
+        },
+        mode: 'aprobar',
+        usuarioNombre: user?.nombre_completo || 'Gerencia RRHH'
+      });
+      toast.success('Nómina aprobada y pagada correctamente', { id: toastId });
+    } catch (err) {
+      toast.error('Error al aprobar nómina: ' + err.message, { id: toastId });
+    }
+  };
+
+  const handleDeleteNomina = async (nom) => {
+    if (!isAdminOrSuper || !nom) return;
+    const wasApproved = !nom.estado || nom.estado === 'Aprobada';
+    const ok = await confirm({
+      title: '¿Eliminar planilla de nómina?',
+      message: wasApproved
+        ? `¿Seguro que deseas eliminar la planilla del ${formatDateNI(nom.fecha_inicio)} al ${formatDateNI(nom.fecha_fin)} (C$ ${Number(nom.total_pagado || 0).toFixed(2)})?\n\nEsta acción revertirá automáticamente:\n• Las deudas/adelantos descontados a los empleados\n• El egreso vinculado en el Libro Diario contable.`
+        : `¿Seguro que deseas eliminar el borrador de planilla del ${formatDateNI(nom.fecha_inicio)} al ${formatDateNI(nom.fecha_fin)}?`,
+      confirmText: 'Sí, Eliminar Planilla',
+      cancelText: 'Cancelar',
+      isDanger: true
+    });
+    if (!ok) return;
+    const toastId = toast.loading('Eliminando planilla y revirtiendo saldos...');
+    try {
+      await reverseAndDeletePayroll(nom, user?.nombre_completo || 'SuperAdmin');
+      toast.success('Planilla eliminada y saldos revertidos correctamente', { id: toastId });
+      if (viewingNomina?.id === nom.id) setViewingNomina(null);
+      if (editingNomina?.id === nom.id) handleCancelEditNomina();
+    } catch (err) {
+      toast.error('Error al eliminar planilla: ' + err.message, { id: toastId });
     }
   };
 
@@ -2086,74 +2182,122 @@ export default function RRHH() {
 
           {nominaBorrador && (
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden space-y-0">
+              {editingNomina && (
+                <div className="p-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                  <div className="flex items-center gap-2 font-bold">
+                    <RotateCcw size={15} className="text-amber-600" />
+                    <span>
+                      {(!editingNomina.estado || editingNomina.estado === 'Aprobada')
+                        ? `Rectificando Planilla Aprobada (${formatDateNI(editingNomina.fecha_inicio)} al ${formatDateNI(editingNomina.fecha_fin)}). Al guardar se ajustarán automáticamente deudas y Contabilidad.`
+                        : `Editando Borrador de Planilla (${formatDateNI(editingNomina.fecha_inicio)} al ${formatDateNI(editingNomina.fecha_fin)}).`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelEditNomina}
+                    className="px-3 py-1 rounded-lg bg-white border border-amber-300 text-amber-800 font-bold hover:bg-amber-100 cursor-pointer"
+                  >
+                    Cancelar edición
+                  </button>
+                </div>
+              )}
+
               <div className="p-4 bg-gray-50 border-b border-gray-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                 <div>
                   <h3 className="font-bold text-gray-800 flex items-center gap-2 text-sm">
                     <DollarSign className="text-green-600" size={18} /> 
-                    Borrador de Planilla ({periodicidadPlanilla})
+                    {editingNomina ? 'Revisión / Rectificación de Planilla' : 'Borrador de Planilla'} ({periodicidadPlanilla})
                   </h3>
                   <p className="text-xs text-gray-500">
-                    Puedes ajustar directamente los montos de sueldo base, INSS o IR en las casillas correspondientes antes de aprobar.
+                    Suma <strong>Bonos (+)</strong>, resta <strong>Otros Descuentos (-)</strong> o ajusta <strong>Sueldo, Comisiones, INSS, IR y Deudas</strong> antes o después de aprobar.
                   </p>
                 </div>
                 <span className="text-xs font-bold bg-blue-100 text-blue-800 px-3 py-1 rounded-full">
-                  Corte {periodicidadPlanilla}: {fechaInicio} al {fechaFin}
+                  Corte {periodicidadPlanilla}: {formatDateNI(fechaInicio)} al {formatDateNI(fechaFin)}
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="bg-white text-gray-500 font-bold border-b border-gray-100 text-xs">
+              <div className="overflow-x-auto custom-scrollbar">
+                <table className="w-full text-left text-xs whitespace-nowrap">
+                  <thead className="bg-white text-gray-500 font-bold border-b border-gray-100 text-[11px]">
                     <tr>
-                      <th className="p-3.5">Colaborador</th>
-                      <th className="p-3.5">Esquema / Período</th>
-                      <th className="p-3.5 w-36">Sueldo Base (C$)</th>
-                      <th className="p-3.5 text-green-600">Comisiones (+)</th>
-                      <th className="p-3.5 text-purple-700">INSS 7% (-)</th>
-                      <th className="p-3.5 text-amber-700">IR (-)</th>
-                      <th className="p-3.5 text-red-500">Deudas (-)</th>
-                      <th className="p-3.5 text-blue-700 font-black">Neto a Pagar</th>
+                      <th className="px-2.5 py-3">Colaborador</th>
+                      <th className="px-2.5 py-3">Sueldo Base</th>
+                      <th className="px-2.5 py-3 text-green-600">Comisiones (+)</th>
+                      <th className="px-2.5 py-3 text-emerald-700">Bonos / Extras (+)</th>
+                      <th className="px-2.5 py-3 text-purple-700">INSS 7% (-)</th>
+                      <th className="px-2.5 py-3 text-amber-700">IR (-)</th>
+                      <th className="px-2.5 py-3 text-red-500">Deudas (-)</th>
+                      <th className="px-2.5 py-3 text-rose-700">Otros Desc. (-)</th>
+                      <th className="px-2.5 py-3">Nota / Motivo</th>
+                      <th className="px-2.5 py-3 text-blue-700 font-black text-right sticky right-0 bg-white z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">Neto a Pagar</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50 text-xs">
                     {nominaBorrador.map(line => (
-                      <tr key={line.id_empleado} className="hover:bg-gray-50">
-                        <td className="p-3.5 font-bold text-gray-800">
-                          {line.nombre}
-                          {line.salario_base_mensual > 0 && (
-                            <span className="block text-[10px] text-gray-400 font-normal">
-                              Mensual: C$ {line.salario_base_mensual.toFixed(2)}
-                            </span>
-                          )}
+                      <tr key={line.id_empleado} className="group hover:bg-gray-50">
+                        <td className="px-2.5 py-2.5 font-bold text-gray-800">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveLineFromBorrador(line.id_empleado)}
+                              className="text-gray-300 hover:text-rose-500 p-0.5 rounded cursor-pointer"
+                              title="Excluir colaborador de esta planilla"
+                            >
+                              <X size={13} />
+                            </button>
+                            <div>
+                              <div>{line.nombre}</div>
+                              <span className="text-[10px] text-gray-400 font-normal">
+                                {line.tipo_salario} • {line.periodicidad}
+                                {line.salario_base_mensual > 0 ? ` • Base/mes: C$ ${Number(line.salario_base_mensual).toFixed(2)}` : ''}
+                              </span>
+                            </div>
+                          </div>
                         </td>
 
-                        <td className="p-3.5">
-                          <span className="font-bold text-gray-700 block">{line.tipo_salario}</span>
-                          <span className="text-[10px] text-gray-400 block">{line.periodicidad}</span>
-                        </td>
-
-                        <td className="p-3.5">
+                        <td className="px-2.5 py-2.5">
                           <input 
                             type="number" 
                             step="0.01"
-                            className="w-28 border border-gray-200 p-1.5 rounded-lg outline-none focus:border-blue-500 font-mono font-bold text-xs"
+                            min="0"
+                            className="w-24 border border-gray-200 p-1.5 rounded-lg outline-none focus:border-blue-500 font-mono font-bold text-xs"
                             value={line.sueldo_base}
                             onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'sueldo_base', e.target.value)}
-                            disabled={line.tipo_salario === 'Comisión'}
                           />
                         </td>
 
-                        <td className="p-3.5 font-bold text-green-700 font-mono">
-                          C$ {line.comisiones.toFixed(2)}
+                        <td className="px-2.5 py-2.5">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            className="w-24 border border-green-200 bg-green-50/40 p-1.5 rounded-lg outline-none focus:border-green-500 font-mono font-bold text-xs text-green-800"
+                            value={line.comisiones}
+                            onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'comisiones', e.target.value)}
+                          />
+                        </td>
+
+                        <td className="px-2.5 py-2.5">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            className="w-24 border border-emerald-300 bg-emerald-50/50 p-1.5 rounded-lg outline-none focus:border-emerald-500 font-mono font-bold text-xs text-emerald-900"
+                            value={line.bonos_extra ?? 0}
+                            onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'bonos_extra', e.target.value)}
+                            title="Sumar bono, horas extra o ajuste positivo"
+                          />
                         </td>
 
                         {/* INSS Laboral (7%) */}
-                        <td className="p-3.5">
-                          <div className="flex items-center gap-1.5">
+                        <td className="px-2.5 py-2.5">
+                          <div className="flex items-center gap-1">
                             <input
                               type="number"
                               step="0.01"
-                              className="w-24 border border-purple-200 bg-purple-50/40 p-1.5 rounded-lg outline-none focus:border-purple-500 font-mono font-bold text-xs text-purple-900"
+                              min="0"
+                              className="w-20 border border-purple-200 bg-purple-50/40 p-1.5 rounded-lg outline-none focus:border-purple-500 font-mono font-bold text-xs text-purple-900"
                               value={line.inss_laboral}
                               onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'inss_laboral', e.target.value)}
                               disabled={!line.aplica_inss}
@@ -2161,7 +2305,7 @@ export default function RRHH() {
                             <button
                               type="button"
                               onClick={() => handleToggleBorradorInss(line.id_empleado)}
-                              className={`p-1 rounded text-[10px] font-bold ${
+                              className={`p-1 rounded text-[10px] font-bold cursor-pointer ${
                                 line.aplica_inss ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-400'
                               }`}
                               title={line.aplica_inss ? 'INSS Activo (Clic para desactivar)' : 'INSS Desactivado (Clic para activar)'}
@@ -2176,18 +2320,19 @@ export default function RRHH() {
                               className="text-[9px] text-purple-700 hover:text-purple-900 underline block mt-0.5 font-medium cursor-pointer"
                               title="Clic para cambiar base de cálculo (Salario Base ↔ Comisiones ↔ Ambos)"
                             >
-                              Base: {line.base_calculo_inss === 'salario_base' ? (line.sueldo_base > 0 ? 'S. Base' : 'Comisiones (Sin base)') : line.base_calculo_inss === 'comisiones' ? 'Comisiones' : 'Total'} ↻
+                              {line.base_calculo_inss === 'salario_base' ? (line.sueldo_base > 0 ? 'S. Base' : 'Comis.') : line.base_calculo_inss === 'comisiones' ? 'Comis.' : 'Total'} ↻
                             </button>
                           )}
                         </td>
 
                         {/* IR Retención Salarial */}
-                        <td className="p-3.5">
-                          <div className="flex items-center gap-1.5">
+                        <td className="px-2.5 py-2.5">
+                          <div className="flex items-center gap-1">
                             <input
                               type="number"
                               step="0.01"
-                              className="w-24 border border-amber-200 bg-amber-50/40 p-1.5 rounded-lg outline-none focus:border-amber-500 font-mono font-bold text-xs text-amber-900"
+                              min="0"
+                              className="w-20 border border-amber-200 bg-amber-50/40 p-1.5 rounded-lg outline-none focus:border-amber-500 font-mono font-bold text-xs text-amber-900"
                               value={line.ir}
                               onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'ir', e.target.value)}
                               disabled={!line.aplica_ir}
@@ -2195,7 +2340,7 @@ export default function RRHH() {
                             <button
                               type="button"
                               onClick={() => handleToggleBorradorIr(line.id_empleado)}
-                              className={`p-1 rounded text-[10px] font-bold ${
+                              className={`p-1 rounded text-[10px] font-bold cursor-pointer ${
                                 line.aplica_ir ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-400'
                               }`}
                               title={line.aplica_ir ? 'IR Activo (Clic para desactivar)' : 'IR Desactivado (Clic para activar)'}
@@ -2203,54 +2348,105 @@ export default function RRHH() {
                               {line.aplica_ir ? '✓' : '✗'}
                             </button>
                           </div>
-                          {line.aplica_ir && (
-                            <span className="text-[9px] text-amber-700 block mt-0.5">
-                              LCT Art. 23
-                            </span>
-                          )}
                         </td>
 
-                        {/* Deudas y préstamos */}
-                        <td className="p-3.5">
-                          <div className="font-bold text-red-500 font-mono">
-                            C$ {Number(line.deducciones_deudas || 0).toFixed(2)}
-                          </div>
+                        {/* Deudas y préstamos (editable!) */}
+                        <td className="px-2.5 py-2.5">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            className="w-22 border border-red-200 bg-red-50/40 p-1.5 rounded-lg outline-none focus:border-red-500 font-mono font-bold text-xs text-red-700"
+                            value={line.deducciones_deudas ?? 0}
+                            onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'deducciones_deudas', e.target.value)}
+                            title="Ajustar cuota de deudas a descontar en este corte (0 para no descontar ahora)"
+                          />
                           {line.detalles_deducciones && line.detalles_deducciones.length > 0 && (
-                            <div className="text-[9px] text-gray-400 mt-0.5">
-                              {line.detalles_deducciones.map(d => `${d.tipo} (C$${d.monto_deducido})`).join(', ')}
+                            <div className="text-[9px] text-gray-400 mt-0.5 max-w-[140px] truncate" title={line.detalles_deducciones.map(d => `${d.tipo}: C$ ${Number(d.monto_deducido || 0).toFixed(2)}`).join(', ')}>
+                              {line.detalles_deducciones.map(d => `${d.tipo} (C$${Number(d.monto_deducido || 0).toFixed(0)})`).join(', ')}
                             </div>
                           )}
                         </td>
 
-                        <td className="p-3.5 font-black text-blue-800 text-sm font-mono">
-                          C$ {line.neto.toFixed(2)}
+                        {/* Otros descuentos manuales */}
+                        <td className="px-2.5 py-2.5">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            className="w-22 border border-rose-300 bg-rose-50/50 p-1.5 rounded-lg outline-none focus:border-rose-500 font-mono font-bold text-xs text-rose-800"
+                            value={line.otros_descuentos ?? 0}
+                            onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'otros_descuentos', e.target.value)}
+                            title="Restar faltas, tardanzas u otros descuentos manuales"
+                          />
+                        </td>
+
+                        {/* Nota / motivo del ajuste */}
+                        <td className="px-2.5 py-2.5">
+                          <input
+                            type="text"
+                            placeholder="Opcional..."
+                            className="w-32 border border-gray-200 p-1.5 rounded-lg outline-none focus:border-blue-500 text-xs"
+                            value={line.nota_ajuste || ''}
+                            onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'nota_ajuste', e.target.value)}
+                          />
+                        </td>
+
+                        <td className="px-2.5 py-2.5 font-black text-blue-800 text-sm font-mono text-right sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
+                          C$ {Number(line.neto || 0).toFixed(2)}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot className="bg-blue-50/70 font-black text-blue-950 border-t-2 border-blue-200 text-xs">
                     <tr>
-                      <td colSpan="2" className="p-3 text-right uppercase">Totales del Período:</td>
-                      <td className="p-3 font-mono">C$ {nominaBorrador.reduce((s, l) => s + (l.sueldo_base || 0), 0).toFixed(2)}</td>
-                      <td className="p-3 text-green-700 font-mono">C$ {nominaBorrador.reduce((s, l) => s + (l.comisiones || 0), 0).toFixed(2)}</td>
-                      <td className="p-3 text-purple-800 font-mono">C$ {nominaBorrador.reduce((s, l) => s + (l.inss_laboral || 0), 0).toFixed(2)}</td>
-                      <td className="p-3 text-amber-800 font-mono">C$ {nominaBorrador.reduce((s, l) => s + (l.ir || 0), 0).toFixed(2)}</td>
-                      <td className="p-3 text-red-700 font-mono">C$ {nominaBorrador.reduce((s, l) => s + (l.deducciones_deudas || 0), 0).toFixed(2)}</td>
-                      <td className="p-3 text-base text-blue-900 font-black font-mono">
-                        C$ {nominaBorrador.reduce((sum, l) => sum + l.neto, 0).toFixed(2)}
+                      <td className="px-2.5 py-3 text-right uppercase">Totales:</td>
+                      <td className="px-2.5 py-3 font-mono">C$ {nominaBorrador.reduce((s, l) => s + Number(l.sueldo_base || 0), 0).toFixed(2)}</td>
+                      <td className="px-2.5 py-3 text-green-700 font-mono">C$ {nominaBorrador.reduce((s, l) => s + Number(l.comisiones || 0), 0).toFixed(2)}</td>
+                      <td className="px-2.5 py-3 text-emerald-800 font-mono">C$ {nominaBorrador.reduce((s, l) => s + Number(l.bonos_extra || 0), 0).toFixed(2)}</td>
+                      <td className="px-2.5 py-3 text-purple-800 font-mono">C$ {nominaBorrador.reduce((s, l) => s + Number(l.inss_laboral || 0), 0).toFixed(2)}</td>
+                      <td className="px-2.5 py-3 text-amber-800 font-mono">C$ {nominaBorrador.reduce((s, l) => s + Number(l.ir || 0), 0).toFixed(2)}</td>
+                      <td className="px-2.5 py-3 text-red-700 font-mono">C$ {nominaBorrador.reduce((s, l) => s + Number(l.deducciones_deudas || 0), 0).toFixed(2)}</td>
+                      <td className="px-2.5 py-3 text-rose-800 font-mono">C$ {nominaBorrador.reduce((s, l) => s + Number(l.otros_descuentos || 0), 0).toFixed(2)}</td>
+                      <td></td>
+                      <td className="px-2.5 py-3 text-base text-blue-900 font-black font-mono text-right sticky right-0 bg-blue-50 z-10">
+                        C$ {nominaBorrador.reduce((sum, l) => sum + Number(l.neto || 0), 0).toFixed(2)}
                       </td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
 
-              <div className="p-4 bg-gray-50 flex justify-end">
-                <button 
-                  onClick={guardarNomina} 
-                  className="bg-green-600 hover:bg-green-700 text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-md shadow-green-200 transition-all cursor-pointer"
-                >
-                  <CheckCircle2 size={18} /> Aprobar y Guardar Nómina ({periodicidadPlanilla})
-                </button>
+              <div className="p-4 bg-gray-50 flex flex-wrap justify-end gap-2.5 border-t border-gray-100">
+                {editingNomina && (!editingNomina.estado || editingNomina.estado === 'Aprobada') ? (
+                  <button
+                    type="button"
+                    disabled={savingNomina}
+                    onClick={() => guardarNomina('rectificar_aprobada')}
+                    className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-md shadow-indigo-200 transition-all cursor-pointer text-xs sm:text-sm"
+                  >
+                    <RotateCcw size={17} /> {savingNomina ? 'Guardando...' : 'Guardar Rectificación y Sincronizar'}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={savingNomina}
+                      onClick={() => guardarNomina('borrador')}
+                      className="bg-amber-100 hover:bg-amber-200 disabled:opacity-50 text-amber-900 border border-amber-300 px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all cursor-pointer text-xs sm:text-sm"
+                    >
+                      <Save size={16} /> Guardar Borrador (En Revisión)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingNomina}
+                      onClick={() => guardarNomina('aprobar')}
+                      className="bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-md shadow-green-200 transition-all cursor-pointer text-xs sm:text-sm"
+                    >
+                      <CheckCircle2 size={18} /> {savingNomina ? 'Aprobando...' : `Aprobar y Pagar Nómina (${periodicidadPlanilla})`}
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -2265,36 +2461,101 @@ export default function RRHH() {
           {nominas.length === 0 ? (
             <div className="p-10 text-center text-gray-500">No hay nóminas registradas.</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm whitespace-nowrap">
-                <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100 text-xs">
+            <div className="overflow-x-auto custom-scrollbar">
+              <table className="w-full text-left text-xs sm:text-sm whitespace-nowrap">
+                <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-100 text-[11px] uppercase">
                   <tr>
-                    <th className="p-4">Fecha de Generación</th>
-                    <th className="p-4">Período y Frecuencia</th>
-                    <th className="p-4 text-purple-700">Total INSS (7%)</th>
-                    <th className="p-4 text-amber-700">Total IR</th>
-                    <th className="p-4 text-blue-900 font-black">Total Pagado</th>
-                    <th className="p-4">Detalles</th>
+                    <th className="px-3.5 py-3">Fecha Generación</th>
+                    <th className="px-3.5 py-3">Período y Frecuencia</th>
+                    <th className="px-3.5 py-3 text-center">Estado</th>
+                    <th className="px-3.5 py-3 text-purple-700 text-right">INSS (7%)</th>
+                    <th className="px-3.5 py-3 text-amber-700 text-right">IR</th>
+                    <th className="px-3.5 py-3 text-blue-900 font-black text-right">Total Pagado</th>
+                    <th className="px-3.5 py-3">Detalle</th>
+                    <th className="px-3.5 py-3 text-center sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-xs">
-                  {nominas.map(nom => (
-                    <tr key={nom.id} className="hover:bg-gray-50">
-                      <td className="p-4 font-bold text-gray-800">{nom.fecha_generacion ? formatDateNI(nom.fecha_generacion) : '-'}</td>
-                      <td className="p-4 text-gray-700">
-                        <span className="font-semibold">{nom.fecha_inicio} al {nom.fecha_fin}</span>
-                        <span className="block text-[10px] text-gray-400 font-bold uppercase">{nom.periodicidad || 'Quincenal'}</span>
-                      </td>
-                      <td className="p-4 font-mono font-bold text-purple-800">
-                        C$ {Number(nom.total_inss || nom.detalles?.reduce((s, l) => s + (l.inss_laboral || 0), 0) || 0).toFixed(2)}
-                      </td>
-                      <td className="p-4 font-mono font-bold text-amber-800">
-                        C$ {Number(nom.total_ir || nom.detalles?.reduce((s, l) => s + (l.ir || 0), 0) || 0).toFixed(2)}
-                      </td>
-                      <td className="p-4 font-black text-green-700 font-mono text-sm">C$ {nom.total_pagado?.toFixed(2)}</td>
-                      <td className="p-4 text-xs text-gray-500">{nom.detalles?.length || 0} colaboradores</td>
-                    </tr>
-                  ))}
+                  {nominas.map(nom => {
+                    const isDraft = nom.estado === 'Borrador';
+                    return (
+                      <tr key={nom.id} className="group hover:bg-blue-50/30 transition-colors">
+                        <td className="px-3.5 py-3 font-bold text-gray-800">
+                          {nom.fecha_generacion ? formatDateNI(nom.fecha_generacion) : '-'}
+                        </td>
+                        <td className="px-3.5 py-3 text-gray-700">
+                          <span className="font-semibold">{formatDateNI(nom.fecha_inicio)} al {formatDateNI(nom.fecha_fin)}</span>
+                          <span className="block text-[10px] text-gray-400 font-bold uppercase">{nom.periodicidad || 'Quincenal'}</span>
+                        </td>
+                        <td className="px-3.5 py-3 text-center">
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                            isDraft
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          }`}>
+                            {isDraft ? 'Borrador / Revisión' : 'Aprobada y Pagada'}
+                          </span>
+                          {nom.rectificada && (
+                            <span className="block text-[9px] text-indigo-600 font-bold mt-0.5">Rectificada</span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-3 font-mono font-bold text-purple-800 text-right">
+                          C$ {Number(nom.total_inss ?? nom.detalles?.reduce((s, l) => s + Number(l.inss_laboral || 0), 0) ?? 0).toFixed(2)}
+                        </td>
+                        <td className="px-3.5 py-3 font-mono font-bold text-amber-800 text-right">
+                          C$ {Number(nom.total_ir ?? nom.detalles?.reduce((s, l) => s + Number(l.ir || 0), 0) ?? 0).toFixed(2)}
+                        </td>
+                        <td className="px-3.5 py-3 font-black text-green-700 font-mono text-sm text-right">
+                          C$ {Number(nom.total_pagado || 0).toFixed(2)}
+                        </td>
+                        <td className="px-3.5 py-3 text-xs text-gray-500">
+                          {nom.detalles?.length || 0} colaboradores
+                        </td>
+                        <td className="px-3.5 py-3 text-center sticky right-0 bg-white group-hover:bg-blue-50/30 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingNomina(nom)}
+                              className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-100 transition-colors cursor-pointer"
+                              title="Ver detalle completo e imprimir planilla"
+                            >
+                              <Eye size={15} />
+                            </button>
+                            {isDraft && isAdminOrSuper && (
+                              <button
+                                type="button"
+                                onClick={() => handleApproveDraftNomina(nom)}
+                                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100 transition-colors cursor-pointer"
+                                title="Aprobar y pagar borrador"
+                              >
+                                <CheckCircle2 size={15} />
+                              </button>
+                            )}
+                            {(isAdminOrSuper || isDraft) && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditNomina(nom)}
+                                className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-100 transition-colors cursor-pointer"
+                                title={isDraft ? 'Editar borrador antes de aprobar' : 'Rectificar planilla (sumar/descontar)'}
+                              >
+                                <Edit3 size={15} />
+                              </button>
+                            )}
+                            {isAdminOrSuper && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteNomina(nom)}
+                                className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-100 transition-colors cursor-pointer"
+                                title="Eliminar planilla y revertir deudas/contabilidad"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -4287,6 +4548,136 @@ export default function RRHH() {
           </div>
         </div>
       )}
+
+      {/* MODAL DETALLE COMPLETO DE PLANILLA */}
+      {viewingNomina && (() => {
+        const lines = Array.isArray(viewingNomina.detalles) ? viewingNomina.detalles : [];
+        const isDraft = viewingNomina.estado === 'Borrador';
+        const sumField = (k) => lines.reduce((s, l) => s + Number(l[k] || 0), 0);
+        return (
+          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in print:static print:bg-white print:p-0">
+            <div className="bg-white rounded-2xl w-full max-w-6xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] print:max-h-none print:shadow-none">
+              <div className="p-4 sm:p-5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 shrink-0 print:bg-white print:text-black print:border-b">
+                <div>
+                  <h3 className="font-black text-base sm:text-lg flex items-center gap-2">
+                    <FileText size={20} className="text-sky-400 print:hidden" />
+                    Detalle de Planilla ({viewingNomina.periodicidad || 'Quincenal'})
+                  </h3>
+                  <p className="text-xs text-slate-300 print:text-gray-600 mt-0.5">
+                    Período: <strong>{formatDateNI(viewingNomina.fecha_inicio)} al {formatDateNI(viewingNomina.fecha_fin)}</strong> • Generada: {formatDateTimeNI(viewingNomina.fecha_generacion)} • Estado: <strong>{isDraft ? 'Borrador / En Revisión' : 'Aprobada y Pagada'}</strong>
+                    {viewingNomina.rectificada && ` • Rectificada por ${viewingNomina.modificado_por || 'Admin'}`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer size={15} /> Imprimir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewingNomina(null)}
+                    className="p-1.5 rounded-xl hover:bg-white/15 cursor-pointer"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto overflow-y-auto flex-1 custom-scrollbar">
+                <table className="w-full text-left text-xs whitespace-nowrap">
+                  <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-200 uppercase text-[10px]">
+                    <tr>
+                      <th className="px-3 py-3">Colaborador</th>
+                      <th className="px-3 py-3 text-right">Sueldo Base</th>
+                      <th className="px-3 py-3 text-right text-green-700">Comisiones</th>
+                      <th className="px-3 py-3 text-right text-emerald-700">Bonos (+)</th>
+                      <th className="px-3 py-3 text-right text-purple-700">INSS (-)</th>
+                      <th className="px-3 py-3 text-right text-amber-700">IR (-)</th>
+                      <th className="px-3 py-3 text-right text-red-600">Deudas (-)</th>
+                      <th className="px-3 py-3 text-right text-rose-700">Otros Desc. (-)</th>
+                      <th className="px-3 py-3">Nota</th>
+                      <th className="px-3 py-3 text-right text-blue-900 font-black">Neto a Pagar</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {lines.map((l, idx) => (
+                      <tr key={l.id_empleado || idx} className="hover:bg-gray-50">
+                        <td className="px-3 py-2.5">
+                          <div className="font-bold text-gray-800">{l.nombre}</div>
+                          <div className="text-[10px] text-gray-400">{l.tipo_salario || '-'}</div>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono">C$ {Number(l.sueldo_base || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono text-green-700">C$ {Number(l.comisiones || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono text-emerald-700">C$ {Number(l.bonos_extra || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono text-purple-800">C$ {Number(l.inss_laboral || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono text-amber-800">C$ {Number(l.ir || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono text-red-600">
+                          <div>C$ {Number(l.deducciones_deudas || 0).toFixed(2)}</div>
+                          {Array.isArray(l.detalles_deducciones) && l.detalles_deducciones.length > 0 && (
+                            <div className="text-[9px] text-gray-400">
+                              {l.detalles_deducciones.map(d => `${d.tipo}: C$${Number(d.monto_deducido || 0).toFixed(0)}`).join(', ')}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-rose-700">C$ {Number(l.otros_descuentos || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2.5 text-gray-500 whitespace-normal max-w-[180px]">{l.nota_ajuste || '-'}</td>
+                        <td className="px-3 py-2.5 text-right font-mono font-black text-blue-800 text-sm">C$ {Number(l.neto || 0).toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-blue-50/70 font-black text-blue-950 border-t-2 border-blue-200 text-xs">
+                    <tr>
+                      <td className="px-3 py-3 uppercase">Totales ({lines.length}):</td>
+                      <td className="px-3 py-3 text-right font-mono">C$ {sumField('sueldo_base').toFixed(2)}</td>
+                      <td className="px-3 py-3 text-right font-mono text-green-700">C$ {sumField('comisiones').toFixed(2)}</td>
+                      <td className="px-3 py-3 text-right font-mono text-emerald-800">C$ {sumField('bonos_extra').toFixed(2)}</td>
+                      <td className="px-3 py-3 text-right font-mono text-purple-800">C$ {sumField('inss_laboral').toFixed(2)}</td>
+                      <td className="px-3 py-3 text-right font-mono text-amber-800">C$ {sumField('ir').toFixed(2)}</td>
+                      <td className="px-3 py-3 text-right font-mono text-red-700">C$ {sumField('deducciones_deudas').toFixed(2)}</td>
+                      <td className="px-3 py-3 text-right font-mono text-rose-800">C$ {sumField('otros_descuentos').toFixed(2)}</td>
+                      <td></td>
+                      <td className="px-3 py-3 text-right font-mono text-base text-blue-900">C$ {Number(viewingNomina.total_pagado || sumField('neto')).toFixed(2)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex flex-wrap justify-between items-center gap-2 shrink-0 print:hidden">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {(isAdminOrSuper || isDraft) && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditNomina(viewingNomina)}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Edit3 size={14} /> {isDraft ? 'Editar Borrador' : 'Rectificar Planilla'}
+                    </button>
+                  )}
+                  {isAdminOrSuper && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteNomina(viewingNomina)}
+                      className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 size={14} /> Eliminar y Revertir
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingNomina(null)}
+                  className="px-4 py-2 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 text-xs font-bold cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );

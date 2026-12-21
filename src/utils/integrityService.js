@@ -1,5 +1,6 @@
 import { ref, get, push, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
+import { formatDateNI } from './dateUtils';
 
 /**
  * Anula y elimina una Factura de Venta revirtiendo de forma íntegra y atómica todos sus efectos:
@@ -1380,4 +1381,223 @@ export const executeClienteMerge = async (plan, usuarioNombre = 'SuperAdmin') =>
     }
   });
   return { totalMovimientos: plan.totalMovimientos };
+};
+
+const round2Payroll = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * Elimina una nómina de forma ATÓMICA:
+ * - Si estaba aprobada (o era una planilla histórica sin campo `estado`), revierte los saldos descontados
+ *   en `deudas_empleados` y elimina el asiento contable vinculado en `movimientos_contables`.
+ * - Guarda un acta en `auditoria_eliminaciones_nominas`.
+ */
+export const reverseAndDeletePayroll = async (nomina, usuarioNombre = 'SuperAdmin') => {
+  if (!nomina || !nomina.id) throw new Error('Nómina inválida');
+
+  const multiUpdates = {
+    [`nominas/${nomina.id}`]: null
+  };
+  const wasApproved = !nomina.estado || nomina.estado === 'Aprobada';
+  let restoredDebtsCount = 0;
+  let removedMovsCount = 0;
+
+  if (wasApproved) {
+    const [deudasSnap, movsSnap] = await Promise.all([
+      get(ref(rtdb, 'deudas_empleados')),
+      get(ref(rtdb, 'movimientos_contables'))
+    ]);
+
+    if (deudasSnap.exists() && Array.isArray(nomina.detalles)) {
+      const deudasData = deudasSnap.val();
+      const debtRefundMap = {};
+      for (const line of nomina.detalles) {
+        if (!Array.isArray(line?.detalles_deducciones)) continue;
+        for (const ded of line.detalles_deducciones) {
+          if (ded?.id_deuda && Number(ded.monto_deducido) > 0) {
+            debtRefundMap[ded.id_deuda] = round2Payroll((debtRefundMap[ded.id_deuda] || 0) + Number(ded.monto_deducido));
+          }
+        }
+      }
+
+      for (const [deudaId, refundMonto] of Object.entries(debtRefundMap)) {
+        const d = deudasData[deudaId];
+        if (!d) continue;
+        const maxTotal = Number(d.monto_total || 0);
+        const rawRestored = round2Payroll(Number(d.saldo_pendiente || 0) + refundMonto);
+        const nuevoSaldo = maxTotal > 0 ? Math.min(maxTotal, rawRestored) : rawRestored;
+        multiUpdates[`deudas_empleados/${deudaId}/saldo_pendiente`] = nuevoSaldo;
+        if (nuevoSaldo > 0) {
+          multiUpdates[`deudas_empleados/${deudaId}/estado`] = 'Activo';
+        }
+        restoredDebtsCount += 1;
+      }
+    }
+
+    if (movsSnap.exists()) {
+      const movsData = movsSnap.val();
+      for (const [mcId, mc] of Object.entries(movsData)) {
+        if (mc && mc.id_referencia === nomina.id) {
+          multiUpdates[`movimientos_contables/${mcId}`] = null;
+          removedMovsCount += 1;
+        }
+      }
+    }
+  }
+
+  const auditKey = push(ref(rtdb, 'auditoria_eliminaciones_nominas')).key;
+  multiUpdates[`auditoria_eliminaciones_nominas/${auditKey}`] = {
+    id: auditKey,
+    fecha: new Date().toISOString(),
+    usuario: usuarioNombre,
+    nomina_id: nomina.id,
+    periodo: `${nomina.fecha_inicio || ''} al ${nomina.fecha_fin || ''}`,
+    periodicidad: nomina.periodicidad || 'Quincenal',
+    estado_previo: nomina.estado || 'Aprobada',
+    total_pagado: round2Payroll(nomina.total_pagado || 0),
+    colaboradores: Array.isArray(nomina.detalles) ? nomina.detalles.length : 0,
+    deudas_revertidas: restoredDebtsCount,
+    asientos_eliminados: removedMovsCount
+  };
+
+  await update(ref(rtdb), multiUpdates);
+  return { restoredDebtsCount, removedMovsCount };
+};
+
+/**
+ * Guarda un borrador, aprueba una nómina o rectifica una nómina ya aprobada en una única operación atómica:
+ * - mode === 'borrador': no toca `deudas_empleados` ni `movimientos_contables`.
+ * - mode === 'aprobar' | 'rectificar_aprobada': revierte deducciones previas si ya estaba aprobada,
+ *   aplica las nuevas deducciones exactas y crea/actualiza/elimina el asiento en `movimientos_contables`.
+ */
+export const saveOrRectifyPayroll = async ({
+  nominaId = null,
+  previousNomina = null,
+  payload,
+  mode = 'aprobar',
+  usuarioNombre = 'Gerencia RRHH'
+}) => {
+  const finalNominaId = nominaId || push(ref(rtdb, 'nominas')).key;
+  const nowIso = new Date().toISOString();
+  const isDraftSave = mode === 'borrador';
+  const wasPrevApproved = Boolean(previousNomina && (!previousNomina.estado || previousNomina.estado === 'Aprobada'));
+
+  const detalles = Array.isArray(payload?.detalles) ? payload.detalles : [];
+  const totalPagado = round2Payroll(detalles.reduce((sum, l) => sum + Number(l.neto || 0), 0));
+  const totalInss = round2Payroll(detalles.reduce((sum, l) => sum + Number(l.inss_laboral || 0), 0));
+  const totalIr = round2Payroll(detalles.reduce((sum, l) => sum + Number(l.ir || 0), 0));
+  const totalBonos = round2Payroll(detalles.reduce((sum, l) => sum + Number(l.bonos_extra || 0), 0));
+  const totalOtrosDesc = round2Payroll(detalles.reduce((sum, l) => sum + Number(l.otros_descuentos || 0), 0));
+
+  const nominaDoc = {
+    ...(previousNomina || {}),
+    id: finalNominaId,
+    fecha_generacion: previousNomina?.fecha_generacion || nowIso,
+    fecha_inicio: payload.fecha_inicio,
+    fecha_fin: payload.fecha_fin,
+    periodicidad: payload.periodicidad || 'Quincenal',
+    estado: isDraftSave ? 'Borrador' : 'Aprobada',
+    total_pagado: totalPagado,
+    total_inss: totalInss,
+    total_ir: totalIr,
+    total_bonos: totalBonos,
+    total_otros_descuentos: totalOtrosDesc,
+    detalles,
+    ...(previousNomina ? {
+      rectificada: true,
+      ultima_modificacion: nowIso,
+      modificado_por: usuarioNombre
+    } : {
+      creado_por: usuarioNombre
+    }),
+    ...(!isDraftSave && (!previousNomina || previousNomina.estado === 'Borrador') ? {
+      fecha_aprobacion: nowIso,
+      aprobado_por: usuarioNombre
+    } : {})
+  };
+
+  const multiUpdates = {
+    [`nominas/${finalNominaId}`]: nominaDoc
+  };
+
+  if (!isDraftSave) {
+    const [deudasSnap, movsSnap] = await Promise.all([
+      get(ref(rtdb, 'deudas_empleados')),
+      get(ref(rtdb, 'movimientos_contables'))
+    ]);
+
+    // Calcular delta neto por deuda (reversión previa - nueva deducción)
+    if (deudasSnap.exists()) {
+      const deudasData = deudasSnap.val();
+      const debtDelta = {}; // positivo = devolver saldo, negativo = descontar saldo
+
+      if (wasPrevApproved && Array.isArray(previousNomina?.detalles)) {
+        for (const line of previousNomina.detalles) {
+          if (!Array.isArray(line?.detalles_deducciones)) continue;
+          for (const ded of line.detalles_deducciones) {
+            if (ded?.id_deuda && Number(ded.monto_deducido) > 0) {
+              debtDelta[ded.id_deuda] = round2Payroll((debtDelta[ded.id_deuda] || 0) + Number(ded.monto_deducido));
+            }
+          }
+        }
+      }
+
+      for (const line of detalles) {
+        if (!Array.isArray(line?.detalles_deducciones)) continue;
+        for (const ded of line.detalles_deducciones) {
+          if (ded?.id_deuda && Number(ded.monto_deducido) > 0) {
+            debtDelta[ded.id_deuda] = round2Payroll((debtDelta[ded.id_deuda] || 0) - Number(ded.monto_deducido));
+          }
+        }
+      }
+
+      for (const [deudaId, delta] of Object.entries(debtDelta)) {
+        if (Math.abs(delta) < 0.001) continue;
+        const d = deudasData[deudaId];
+        if (!d) continue;
+        const maxTotal = Number(d.monto_total || 0);
+        const rawNext = round2Payroll(Number(d.saldo_pendiente || 0) + delta);
+        const clampedNext = maxTotal > 0 ? Math.min(maxTotal, Math.max(0, rawNext)) : Math.max(0, rawNext);
+        multiUpdates[`deudas_empleados/${deudaId}/saldo_pendiente`] = clampedNext;
+        multiUpdates[`deudas_empleados/${deudaId}/estado`] = clampedNext <= 0 ? 'Pagado' : 'Activo';
+      }
+    }
+
+    // Sincronizar asiento contable en movimientos_contables
+    let existingMovKey = null;
+    if (movsSnap.exists()) {
+      const movsData = movsSnap.val();
+      existingMovKey = Object.keys(movsData).find((k) => movsData[k]?.id_referencia === finalNominaId) || null;
+    }
+
+    const conceptoMov = `Pago de Nómina (${nominaDoc.periodicidad}) del ${formatDateNI(nominaDoc.fecha_inicio)} al ${formatDateNI(nominaDoc.fecha_fin)}`;
+    if (totalPagado > 0) {
+      if (existingMovKey) {
+        multiUpdates[`movimientos_contables/${existingMovKey}/monto`] = totalPagado;
+        multiUpdates[`movimientos_contables/${existingMovKey}/concepto`] = conceptoMov;
+        multiUpdates[`movimientos_contables/${existingMovKey}/beneficiario`] = `Planilla (${detalles.length} colaboradores)`;
+        multiUpdates[`movimientos_contables/${existingMovKey}/editado_por`] = usuarioNombre;
+        multiUpdates[`movimientos_contables/${existingMovKey}/fecha_edicion`] = nowIso;
+      } else {
+        const movKey = push(ref(rtdb, 'movimientos_contables')).key;
+        multiUpdates[`movimientos_contables/${movKey}`] = {
+          fecha: nominaDoc.fecha_generacion || nowIso,
+          tipo: 'Egreso',
+          categoria: 'Nómina y Adelantos de Salario',
+          concepto: conceptoMov,
+          monto: totalPagado,
+          metodo_pago: 'Efectivo',
+          numero_comprobante: `NOM-${finalNominaId.slice(-6).toUpperCase()}`,
+          beneficiario: `Planilla (${detalles.length} colaboradores)`,
+          sucursal: 'General',
+          usuario: usuarioNombre,
+          id_referencia: finalNominaId
+        };
+      }
+    } else if (existingMovKey) {
+      multiUpdates[`movimientos_contables/${existingMovKey}`] = null;
+    }
+  }
+
+  await update(ref(rtdb), multiUpdates);
+  return { nominaId: finalNominaId, estado: nominaDoc.estado, totalPagado };
 };
