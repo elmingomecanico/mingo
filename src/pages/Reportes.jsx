@@ -366,8 +366,8 @@ export default function Reportes() {
                 className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
               >
                 <option value="todas">Todas las Fechas</option>
-                <option value="hoy">Hoy ({hoy})</option>
-                <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+                <option value="hoy">Hoy ({formatDateNI(hoy)})</option>
+                <option value="ayer">Ayer ({formatDateNI(getOffsetDateKey(-1))})</option>
                 <option value="fecha">Fecha Específica</option>
                 <option value="rango">Rango Desde - Hasta</option>
                 <option value="semana">Últimos 7 días</option>
@@ -491,8 +491,25 @@ export default function Reportes() {
                             </div>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 whitespace-normal min-w-[180px] max-w-[270px] break-words leading-snug text-gray-600 text-xs" title={itemsSummary}>
-                          {itemsSummary}
+                        <td className="px-3 py-2.5 whitespace-normal min-w-[200px] max-w-[290px] break-words leading-snug text-gray-600 text-xs" title={itemsSummary}>
+                          {Array.isArray(venta.items) && venta.items.length > 0 ? (
+                            <div className="space-y-1">
+                              {venta.items.map((it, idx) => (
+                                <div key={idx} className="leading-snug">
+                                  <span className="font-medium text-gray-700">
+                                    {it.cantidad ?? it.qty ?? 1}x {it.name || it.nombre || 'Prod'}
+                                  </span>
+                                  {it.detalle_servicio && (
+                                    <span className="block text-[11px] text-indigo-700 italic leading-snug">
+                                      ↳ {it.detalle_servicio}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            'Sin detalles'
+                          )}
                         </td>
                         <td className="px-3 py-2.5 text-[11px] font-mono whitespace-nowrap">
                           {b.productos > 0 && <span className="block text-amber-800">Rep: C$ {b.productos.toFixed(2)}</span>}
@@ -553,8 +570,8 @@ export default function Reportes() {
                 className="border border-gray-200 bg-white p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
               >
                 <option value="todas">Todas las Fechas</option>
-                <option value="hoy">Hoy ({hoy})</option>
-                <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+                <option value="hoy">Hoy ({formatDateNI(hoy)})</option>
+                <option value="ayer">Ayer ({formatDateNI(getOffsetDateKey(-1))})</option>
                 <option value="fecha">Fecha Específica</option>
                 <option value="rango">Rango Desde - Hasta</option>
                 <option value="semana">Últimos 7 días</option>

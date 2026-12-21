@@ -136,6 +136,9 @@ export default function ReporteEmpleadosDeudas({
         const q = search.toLowerCase();
         const empName = d.nombre_empleado || empObj?.nombre_completo || '';
         const ventaRel = d.id_factura ? ventasMap[d.id_factura] : null;
+        const ventaItemsSearch = Array.isArray(ventaRel?.items)
+          ? ventaRel.items.map(i => `${i.name || i.nombre || ''} ${i.detalle_servicio || ''}`).join(' ')
+          : '';
         const txt = [
           empName,
           d.tipo,
@@ -143,6 +146,7 @@ export default function ReporteEmpleadosDeudas({
           d.numero_factura,
           ventaRel?.numero_factura,
           d.items_resumen,
+          ventaItemsSearch,
           d.desembolso_etiqueta
         ].filter(Boolean).join(' ').toLowerCase();
         if (!txt.includes(q)) return false;
@@ -607,7 +611,11 @@ export default function ReporteEmpleadosDeudas({
                   const branchId = d.sucursal || empObj?.id_sucursal || 'SUC-01';
                   const ventaRel = d.id_factura ? ventasMap[d.id_factura] : null;
                   const facturaNum = d.numero_factura || ventaRel?.numero_factura || null;
-                  const itemsTxt = d.items_resumen || (ventaRel?.items ? ventaRel.items.map(i => `${i.cantidad}x ${i.name}`).join(', ') : '');
+                  const itemsTxt = (Array.isArray(ventaRel?.items) && ventaRel.items.length > 0)
+                    ? ventaRel.items
+                        .map(i => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`)
+                        .join(', ')
+                    : (d.items_resumen || '');
 
                   return (
                     <tr key={d.id} className="group hover:bg-gray-50 transition-colors">

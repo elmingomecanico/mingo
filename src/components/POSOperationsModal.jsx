@@ -127,7 +127,7 @@ export default function POSOperationsModal({
 
       if (!q) return true;
       const itemsText = Array.isArray(v.items)
-        ? v.items.map((i) => i.name || i.nombre || '').join(' ').toLowerCase()
+        ? v.items.map((i) => `${i.name || i.nombre || ''} ${i.detalle_servicio || ''}`).join(' ').toLowerCase()
         : '';
       return (
         (v.numero_factura || '').toLowerCase().includes(q) ||
@@ -567,6 +567,11 @@ export default function POSOperationsModal({
                               {it.name || it.nombre || 'Artículo'}
                               {it.type === 'servicio' && <span className="ml-1.5 text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-bold">Servicio</span>}
                             </div>
+                            {it.detalle_servicio && (
+                              <div className="text-[11px] text-indigo-700 italic mt-0.5 leading-snug">
+                                Detalle: {it.detalle_servicio}
+                              </div>
+                            )}
                             <div className="text-xs text-gray-500">
                               Vendido: <strong>{origQty}</strong> • Ya devuelto: <strong>{alreadyDev}</strong> • Disponible: <strong className="text-blue-700">{avail}</strong> • Unitario neto: C$ {unitNet.toFixed(2)}
                             </div>
@@ -732,7 +737,7 @@ export default function POSOperationsModal({
                     <div className="space-y-2">
                       {filteredVentas.map((v) => {
                         const itemsTxt = Array.isArray(v.items)
-                          ? v.items.map((i) => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}`).join(', ')
+                          ? v.items.map((i) => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
                           : '';
                         return (
                           <div key={v.id} className="bg-white rounded-xl border border-gray-200 p-3 hover:border-blue-300 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-3">

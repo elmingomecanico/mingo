@@ -1721,6 +1721,7 @@ export default function POS() {
             nombre_cliente: nombreFinalCliente,
             id_factura: saleId,
             numero_factura: humanId,
+            concepto: branchItems.map(i => `${i.qty}x ${i.name}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', '),
             fecha_emision: fechaVentaIso,
             fecha_vencimiento: fechaVence.toISOString(),
             monto_total: branchTotal,
@@ -1741,7 +1742,7 @@ export default function POS() {
             nombre_empleado: empleadoDeudorFinal.nombre_completo,
             tipo: 'Crédito',
             motivo: `Compra interna - Factura ${humanId} (${getBranchName(branchId)})`,
-            items_resumen: branchItems.map(i => `${i.qty}x ${i.name}`).join(', '),
+            items_resumen: branchItems.map(i => `${i.qty}x ${i.name}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', '),
             monto_total: branchTotal,
             saldo_pendiente: branchTotal,
             cuota_por_pago: branchTotal,
@@ -1867,7 +1868,7 @@ export default function POS() {
           monto: branchTotal,
           resumen: `Factura ${humanId} emitida desde ${getBranchName(sucursal, sucursalesList)} (${activeTurno?.codigo_caja || 'Caja'}). Método: ${metodoPago}.`,
           items: branchItems.map((it) => ({
-            nombre: it.name,
+            nombre: `${it.name}${it.detalle_servicio ? ` (${it.detalle_servicio})` : ''}`,
             cantidad: it.qty,
             subtotal: getItemGrossSubtotal(it) - getItemDiscount(it)
           }))

@@ -412,6 +412,11 @@ export default function Contabilidad() {
         ? (v.nombre_empleado_deudor || usuariosMap[v.empleado_deudor] || v.nombre_cliente || 'Empleado')
         : (v.nombre_cliente || v.cliente?.nombre || 'Cliente de Mostrador');
       const breakdown = getSaleBreakdown(v);
+      const detallesServicio = Array.isArray(v.items)
+        ? v.items
+            .filter((it) => it?.detalle_servicio && String(it.detalle_servicio).trim() !== '')
+            .map((it) => `${it.name || it.nombre || 'Servicio'}: ${String(it.detalle_servicio).trim()}`)
+        : [];
 
       if (isClientCredit || isEmpCredit) {
         list.push({
@@ -423,6 +428,7 @@ export default function Contabilidad() {
           esCredito: true,
           categoria: isEmpCredit ? 'Crédito a Empleado (Deducción RRHH)' : 'Venta a Crédito Cliente (CxC)',
           concepto: `Factura ${v.numero_factura || v.id} - ${cliNombre} (${isEmpCredit ? 'Cargo a Nómina' : 'CxC'})`,
+          detallesServicio,
           monto: Number(v.total || 0),
           metodo_pago: v.metodo_pago,
           comprobante: v.numero_factura || v.id,
@@ -443,6 +449,7 @@ export default function Contabilidad() {
           tipo: 'Ingreso',
           categoria: 'Ventas Mostrador y Taller (POS)',
           concepto: `Factura ${v.numero_factura || v.id} - ${cliNombre}`,
+          detallesServicio,
           monto: Number(v.total || 0),
           metodo_pago: v.metodo_pago || 'Efectivo',
           comprobante: v.numero_factura || v.id,
@@ -562,7 +569,8 @@ export default function Contabilidad() {
                     (item.categoria || '').toLowerCase().includes(t) ||
                     (item.comprobante || '').toLowerCase().includes(t) ||
                     (item.beneficiario || '').toLowerCase().includes(t) ||
-                    (item.usuario || '').toLowerCase().includes(t);
+                    (item.usuario || '').toLowerCase().includes(t) ||
+                    (item.detallesServicio || []).join(' ').toLowerCase().includes(t);
       if (!match) return false;
     }
 
@@ -823,6 +831,9 @@ export default function Contabilidad() {
             nombre_empleado: empNombre,
             tipo: 'Crédito',
             motivo: `Compra interna - Factura ${v.numero_factura || ventaId} (${formatSucursalLabel(editVentaForm.sucursal, sucursalesList)})`,
+            items_resumen: Array.isArray(v.items)
+              ? v.items.map(i => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
+              : '',
             monto_total: montoV,
             saldo_pendiente: montoV,
             cuota_por_pago: montoV,
@@ -1680,6 +1691,11 @@ export default function Contabilidad() {
                           </td>
                           <td className="px-3 py-2.5 whitespace-normal min-w-[200px] max-w-[330px] break-words leading-snug" title={t.concepto}>
                             <div className="font-medium text-gray-800 text-xs sm:text-sm">{t.concepto}</div>
+                            {Array.isArray(t.detallesServicio) && t.detallesServicio.length > 0 && (
+                              <div className="text-[11px] text-indigo-700 italic mt-0.5 leading-snug">
+                                🔧 {t.detallesServicio.join(' • ')}
+                              </div>
+                            )}
                             {t.comprobante && t.comprobante !== '-' && t.comprobante !== 'N/A' && (
                               <span className="inline-block mt-1 font-mono text-[10px] text-blue-700 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded font-bold">
                                 {t.comprobante}

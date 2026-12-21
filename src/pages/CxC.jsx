@@ -27,6 +27,7 @@ export default function CxC() {
   const { user, sucursalActiva } = useAuth();
   const { confirm } = useConfirm();
   const [cxcList, setCxcList] = useState([]);
+  const [ventasMap, setVentasMap] = useState({});
   const [clientesMap, setClientesMap] = useState({});
   const [clientesList, setClientesList] = useState([]);
   const [sucursalesList, setSucursalesList] = useState([]);
@@ -112,7 +113,16 @@ export default function CxC() {
       setLoading(false);
     });
 
-    return () => { unsubSuc(); unsubClientes(); unsubCxc(); };
+    const ventasRef = ref(rtdb, 'ventas');
+    const unsubVentas = onValue(ventasRef, (snapshot) => {
+      if (snapshot.exists()) {
+        setVentasMap(snapshot.val() || {});
+      } else {
+        setVentasMap({});
+      }
+    });
+
+    return () => { unsubSuc(); unsubClientes(); unsubCxc(); unsubVentas(); };
   }, []);
 
   const openCreateManualModal = () => {
@@ -341,9 +351,14 @@ export default function CxC() {
     if (!search.trim()) return true;
     const s = search.toLowerCase();
     const nombreCliente = clientesMap[c.id_cliente] || c.nombre_cliente || '';
+    const ventaRel = c.id_factura ? ventasMap[c.id_factura] : null;
+    const itemsConcepto = Array.isArray(ventaRel?.items)
+      ? ventaRel.items.map(i => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
+      : '';
     return nombreCliente.toLowerCase().includes(s) ||
            (c.numero_factura && c.numero_factura.toLowerCase().includes(s)) ||
-           (c.concepto && c.concepto.toLowerCase().includes(s));
+           (c.concepto && c.concepto.toLowerCase().includes(s)) ||
+           itemsConcepto.toLowerCase().includes(s);
   });
 
   const pendientesFiltrados = filtered.filter(c => c.estado === 'Pendiente');
@@ -509,6 +524,13 @@ export default function CxC() {
                   const branchId = getDocBranch(cxc);
                   const isManual = Boolean(cxc.es_manual || cxc.es_saldo_inicial || cxc.origen === 'saldo_inicial_cuaderno' || cxc.origen === 'manual');
                   const isCuaderno = Boolean(cxc.es_saldo_inicial || cxc.origen === 'saldo_inicial_cuaderno');
+                  const ventaRel = cxc.id_factura ? ventasMap[cxc.id_factura] : null;
+                  const itemsConcepto = Array.isArray(ventaRel?.items)
+                    ? ventaRel.items
+                        .map(i => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`)
+                        .join(', ')
+                    : '';
+                  const conceptoVisible = cxc.concepto || itemsConcepto;
 
                   return (
                     <tr key={cxc.id} className="hover:bg-gray-50 transition-colors">
@@ -526,8 +548,8 @@ export default function CxC() {
                       </td>
                       <td className="p-4 whitespace-normal min-w-[200px] max-w-[280px]">
                         <div className="font-bold text-gray-800">{clientesMap[cxc.id_cliente] || cxc.nombre_cliente || 'Cliente Desconocido'}</div>
-                        {cxc.concepto && (
-                          <div className="text-[11px] text-gray-500 mt-0.5 leading-snug">{cxc.concepto}</div>
+                        {conceptoVisible && (
+                          <div className="text-[11px] text-gray-500 mt-0.5 leading-snug">{conceptoVisible}</div>
                         )}
                       </td>
                       <td className="p-4">

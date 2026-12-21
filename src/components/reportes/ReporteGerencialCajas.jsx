@@ -6,7 +6,7 @@ import {
   Package, Clock, User, RefreshCw, X, ExternalLink,
   Building2, Users, Eye, FileText, ArrowDownRight
 } from 'lucide-react';
-import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel, formatTimeNI } from '../../utils/dateUtils';
+import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel, formatDateNI, formatTimeNI } from '../../utils/dateUtils';
 
 export default function ReporteGerencialCajas({
   user,
@@ -500,7 +500,7 @@ export default function ReporteGerencialCajas({
               <span className="text-xs text-gray-400 font-bold">abiertas / {turnosReportData.length}</span>
             </div>
             <span className="text-[10px] text-gray-500 font-medium block mt-0.5">
-              {turnosReportData.length - totalCajasActivas} cerradas en {fechaSeleccionada}
+              {turnosReportData.length - totalCajasActivas} cerradas en {formatDateNI(fechaSeleccionada)}
             </span>
           </div>
         </div>
@@ -579,7 +579,7 @@ export default function ReporteGerencialCajas({
           <div>
             <h3 className="text-lg font-black text-gray-800 flex items-center gap-2">
               <Building2 className="text-blue-600" size={20} />
-              Resumen Comparativo por Sucursal ({fechaSeleccionada})
+              Resumen Comparativo por Sucursal ({formatDateNI(fechaSeleccionada)})
             </h3>
             <p className="text-xs text-gray-500">
               Cuentas separadas por sede: caja inicial, repuestos, servicios de taller, otros servicios y movimientos contables.
@@ -782,7 +782,7 @@ export default function ReporteGerencialCajas({
           <div>
             <h3 className="text-lg font-black text-gray-800 flex items-center gap-2">
               <Store className="text-blue-600" size={20} />
-              Turnos de Caja Registradora ({fechaSeleccionada})
+              Turnos de Caja Registradora ({formatDateNI(fechaSeleccionada)})
             </h3>
             <p className="text-xs text-gray-500">
               Cada tarjeta muestra un turno independiente sin mezclar ventas de otras cajas o sucursales.
@@ -1097,7 +1097,7 @@ export default function ReporteGerencialCajas({
                   <User size={18} /> {selectedWorkerDetalle.cajero}
                 </h3>
                 <p className="text-xs text-blue-200">
-                  {selectedWorkerDetalle.sucursalLabel} • Fecha: {fechaSeleccionada}
+                  {selectedWorkerDetalle.sucursalLabel} • Fecha: {formatDateNI(fechaSeleccionada)}
                 </p>
               </div>
               <button onClick={() => setSelectedWorkerDetalle(null)} className="p-1.5 rounded-full hover:bg-white/20 text-white cursor-pointer">
@@ -1164,10 +1164,17 @@ export default function ReporteGerencialCajas({
                             <div className="bg-white border border-gray-200/70 rounded-lg p-2 space-y-1 text-[11px]">
                               {v.items.map((it, idx) => (
                                 <div key={idx} className="flex justify-between gap-2 text-gray-700">
-                                  <span>
-                                    {it.type === 'servicio' ? (it.requiere_mecanico === false ? '⚡ ' : '🔧 ') : '📦 '}
-                                    {it.cantidad} {it.unidad_medida || ''} × {it.name || it.nombre}
-                                  </span>
+                                  <div className="min-w-0">
+                                    <span>
+                                      {it.type === 'servicio' ? (it.requiere_mecanico === false ? '⚡ ' : '🔧 ') : '📦 '}
+                                      {it.cantidad} {it.unidad_medida || ''} × {it.name || it.nombre}
+                                    </span>
+                                    {it.detalle_servicio && (
+                                      <span className="block text-[10px] text-indigo-700 italic pl-5 leading-snug break-words">
+                                        Detalle: {it.detalle_servicio}
+                                      </span>
+                                    )}
+                                  </div>
                                   <span className="font-mono font-bold shrink-0">C$ {Number(it.subtotal || 0).toFixed(2)}</span>
                                 </div>
                               ))}
@@ -1330,9 +1337,16 @@ export default function ReporteGerencialCajas({
 
                       <div className="bg-white p-2 rounded-lg border border-gray-200/60 text-[11px] space-y-1">
                         {ot.servicios?.map((s, idx) => (
-                          <div key={idx} className="flex justify-between text-gray-600">
-                            <span>{s.cantidad}x {s.nombre}</span>
-                            <span className="font-bold text-gray-800">C$ {Number(s.subtotal || 0).toFixed(2)}</span>
+                          <div key={idx} className="flex justify-between gap-2 text-gray-600">
+                            <div className="min-w-0">
+                              <span>{s.cantidad}x {s.nombre}</span>
+                              {s.detalle_servicio && (
+                                <span className="block text-[10px] text-indigo-700 italic leading-snug break-words">
+                                  Detalle: {s.detalle_servicio}
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-bold text-gray-800 shrink-0">C$ {Number(s.subtotal || 0).toFixed(2)}</span>
                           </div>
                         ))}
                       </div>
