@@ -82,6 +82,7 @@ const MOVEMENT_TYPES = [
 export default function Compras() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState('nueva'); // 'nueva' | 'historial' | 'sugerencias'
+  const [isMovMenuOpen, setIsMovMenuOpen] = useState(false);
   const [allInventory, setAllInventory] = useState({});
   const validTipoIds = useMemo(() => MOVEMENT_TYPES.map((m) => m.id), []);
   const [tipoMovimiento, setTipoMovimiento] = useState(() => {
@@ -1042,87 +1043,197 @@ export default function Compras() {
     [visibleMovementTypes, tipoMovimiento]
   );
 
-  const renderMovementIcon = (id) => {
-    if (id === 'salida') return <ArrowDownLeft size={20} />;
-    if (id === 'traspaso') return <ArrowRightLeft size={20} />;
-    if (id === 'cruce') return <RefreshCw size={20} />;
-    if (id === 'unificacion') return <GitMerge size={20} />;
-    return <ShoppingBag size={20} />;
+  const renderMovementIcon = (id, size = 15) => {
+    if (id === 'salida') return <ArrowDownLeft size={size} />;
+    if (id === 'traspaso') return <ArrowRightLeft size={size} />;
+    if (id === 'cruce') return <RefreshCw size={size} />;
+    if (id === 'unificacion') return <GitMerge size={size} />;
+    return <ShoppingBag size={size} />;
   };
 
+  const activePillTextClass = {
+    entrada: 'text-emerald-800',
+    salida: 'text-rose-700',
+    traspaso: 'text-orange-700',
+    cruce: 'text-purple-700',
+    unificacion: 'text-amber-950'
+  }[currentMovementMeta.id] || 'text-emerald-800';
+
+  const isLightRibbon = currentMovementMeta.id === 'unificacion';
+
   return (
-    <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-500 pb-12">
+    <div className="space-y-4 animate-in fade-in duration-500 pb-12">
       
-      {/* CINTA DISTINTIVA DE COLOR POR TIPO DE MOVIMIENTO */}
-      <div className={`${currentMovementMeta.ribbonClass} p-3.5 sm:p-4 rounded-2xl shadow-md transition-all duration-300 flex flex-col lg:flex-row lg:items-center justify-between gap-3`}>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 min-w-0">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span className={`p-2 rounded-xl ${currentMovementMeta.badgeClass} shrink-0`}>
-              {renderMovementIcon(currentMovementMeta.id)}
-            </span>
-            <select
-              value={tipoMovimiento}
-              onChange={(e) => handleChangeTipoMovimiento(e.target.value)}
-              aria-label="Tipo de movimiento de inventario"
-              className={`${currentMovementMeta.selectClass} border px-3 py-2 rounded-xl font-black text-xs sm:text-sm outline-none focus:ring-2 shadow-xs cursor-pointer`}
-            >
-              {visibleMovementTypes.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <p className={`text-xs sm:text-sm font-medium leading-snug ${currentMovementMeta.id === 'unificacion' ? 'text-amber-950/90' : 'text-white/90'}`}>
-            {currentMovementMeta.desc}
-          </p>
+      {/* BARRA HORIZONTAL COMPACTA DE MOVIMIENTOS (CINTA DE COLOR + DESPLEGABLE EN MÓVIL/TABLET) */}
+      <div className={`${currentMovementMeta.ribbonClass} px-2.5 sm:px-3 py-2 rounded-xl shadow-sm transition-all duration-300 flex items-center justify-between gap-2 relative z-30`}>
+        {/* Izquierda Escritorio (lg+): Menú horizontal de tipos en una sola fila */}
+        <div className="hidden lg:flex items-center gap-1 min-w-0">
+          {visibleMovementTypes.map((m) => {
+            const isSelected = tipoMovimiento === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => handleChangeTipoMovimiento(m.id)}
+                title={m.desc}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  isSelected
+                    ? `bg-white ${activePillTextClass} shadow-xs`
+                    : isLightRibbon
+                    ? 'text-amber-950/80 hover:bg-amber-950/10'
+                    : 'text-white/90 hover:bg-white/15'
+                }`}
+              >
+                {renderMovementIcon(m.id, 14)}
+                <span>{m.shortLabel}</span>
+              </button>
+            );
+          })}
         </div>
-        
+
+        {/* Izquierda Móvil/Tablet (< lg): Select desplegable compacto */}
+        <div className="lg:hidden flex items-center gap-2 min-w-0 flex-1">
+          <span className={`p-1.5 rounded-lg ${currentMovementMeta.badgeClass} shrink-0`}>
+            {renderMovementIcon(currentMovementMeta.id, 15)}
+          </span>
+          <select
+            value={tipoMovimiento}
+            onChange={(e) => {
+              handleChangeTipoMovimiento(e.target.value);
+              setIsMovMenuOpen(false);
+            }}
+            aria-label="Tipo de movimiento"
+            className={`${currentMovementMeta.selectClass} border px-2.5 py-1.5 rounded-lg font-black text-xs outline-none focus:ring-2 cursor-pointer max-w-[220px] truncate flex-1`}
+          >
+            {visibleMovementTypes.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Derecha (solo cuando tipo === 'entrada') */}
         {tipoMovimiento === 'entrada' && (
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between lg:justify-end shrink-0">
-            <select 
-              value={sucursal}
-              onChange={(e) => setSucursal(e.target.value)}
-              className="border border-white/25 bg-white/95 p-2 rounded-xl font-bold text-xs text-emerald-950 outline-none focus:ring-2 focus:ring-white/60"
-            >
-              {sucursalesList.length > 0 ? (
-                sucursalesList.map(s => (
-                  <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
-                ))
-              ) : (
+          <>
+            {/* Escritorio lg+: sucursal + pestañas en línea */}
+            <div className="hidden lg:flex items-center gap-2 shrink-0">
+              <select
+                value={sucursal}
+                onChange={(e) => setSucursal(e.target.value)}
+                className="border border-white/30 bg-white/95 px-2.5 py-1.5 rounded-lg font-bold text-xs text-emerald-950 outline-none focus:ring-2 focus:ring-white/60 max-w-[210px] truncate cursor-pointer"
+                title="Sucursal que recibe la entrada"
+              >
+                {sucursalesList.length > 0 ? (
+                  sucursalesList.map(s => (
+                    <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                  ))
+                ) : (
+                  <>
+                    <option value="SUC-01">Sucursal Principal (SUC-01)</option>
+                    <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+                  </>
+                )}
+              </select>
+
+              <div className="flex bg-black/15 p-0.5 rounded-lg gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('nueva')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'nueva' ? 'bg-white text-emerald-800 shadow-xs' : 'text-white/90 hover:bg-white/15'}`}
+                >
+                  + Ingresar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('historial')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-emerald-800 shadow-xs' : 'text-white/90 hover:bg-white/15'}`}
+                >
+                  Historial
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('sugerencias')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${activeTab === 'sugerencias' ? 'bg-white text-rose-600 shadow-xs' : 'text-white/90 hover:bg-white/15'}`}
+                >
+                  Sugerencias
+                  {sugerencias.length > 0 && (
+                    <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold leading-tight">
+                      {sugerencias.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Móvil/Tablet < lg: botón desplegable Opciones */}
+            <div className="lg:hidden relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsMovMenuOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/95 hover:bg-white text-emerald-900 text-xs font-black shadow-xs cursor-pointer"
+                aria-expanded={isMovMenuOpen}
+              >
+                <span>Opciones</span>
+                <ChevronDown size={13} className={`transition-transform ${isMovMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {isMovMenuOpen && (
                 <>
-                  <option value="SUC-01">Sucursal Principal (SUC-01)</option>
-                  <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+                  <div className="fixed inset-0 z-30" onClick={() => setIsMovMenuOpen(false)} />
+                  <div className="absolute right-0 top-full mt-2 w-64 bg-white border border-gray-200 rounded-2xl shadow-2xl p-3 z-40 space-y-2.5 text-gray-800">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-gray-400 mb-1">Sucursal destino</label>
+                      <select
+                        value={sucursal}
+                        onChange={(e) => setSucursal(e.target.value)}
+                        className="w-full border border-gray-200 bg-gray-50 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
+                      >
+                        {sucursalesList.length > 0 ? (
+                          sucursalesList.map(s => (
+                            <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                          ))
+                        ) : (
+                          <>
+                            <option value="SUC-01">Sucursal Principal (SUC-01)</option>
+                            <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => { setActiveTab('nueva'); setIsMovMenuOpen(false); }}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left cursor-pointer ${activeTab === 'nueva' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                      >
+                        + Ingresar Factura
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setActiveTab('historial'); setIsMovMenuOpen(false); }}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left cursor-pointer ${activeTab === 'historial' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                      >
+                        Historial de Entradas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setActiveTab('sugerencias'); setIsMovMenuOpen(false); }}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center justify-between cursor-pointer ${activeTab === 'sugerencias' ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                      >
+                        <span>Sugerencias de Compra</span>
+                        {sugerencias.length > 0 && (
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${activeTab === 'sugerencias' ? 'bg-white text-rose-600' : 'bg-rose-500 text-white'}`}>
+                            {sugerencias.length}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  </div>
                 </>
               )}
-            </select>
-
-            <div className="flex bg-black/15 p-1 rounded-xl gap-0.5">
-              <button 
-                onClick={() => setActiveTab('nueva')} 
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'nueva' ? 'bg-white text-emerald-800 shadow-sm' : 'text-white/90 hover:bg-white/15'}`}
-              >
-                + Ingresar
-              </button>
-              <button 
-                onClick={() => setActiveTab('historial')} 
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-emerald-800 shadow-sm' : 'text-white/90 hover:bg-white/15'}`}
-              >
-                Historial
-              </button>
-              <button 
-                onClick={() => setActiveTab('sugerencias')} 
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${activeTab === 'sugerencias' ? 'bg-white text-rose-600 shadow-sm' : 'text-white/90 hover:bg-white/15'}`}
-              >
-                Sugerencias 
-                {sugerencias.length > 0 && (
-                  <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
-                    {sugerencias.length}
-                  </span>
-                )}
-              </button>
             </div>
-          </div>
+          </>
         )}
       </div>
 
@@ -1171,26 +1282,26 @@ export default function Compras() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
           {/* LADO IZQUIERDO (COLUMNA PRINCIPAL): CABECERA, BUSCADOR Y LISTA DE ÍTEMS */}
-          <div className="lg:col-span-2 space-y-4">
+          <div className="lg:col-span-2 space-y-4 min-w-0">
             
             {/* CABECERA DE LA FACTURA FÍSICA DEL PROVEEDOR */}
-            <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4">
-              <div className="border-b pb-3 flex justify-between items-center">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4 min-w-0">
+              <div className="border-b pb-3 flex justify-between items-center gap-2">
                 <span className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <FileText size={16} className="text-blue-600" />
+                  <FileText size={16} className="text-blue-600 shrink-0" />
                   Datos de la Factura Física del Proveedor
                 </span>
-                <span className="text-xs font-mono font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
+                <span className="text-xs font-mono font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded shrink-0">
                   {sucursal}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {/* Proveedor */}
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-2 min-w-0">
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Proveedor *</label>
-                  <div className="flex gap-2 items-center">
-                    <div className="flex-1">
+                  <div className="flex gap-2 items-center min-w-0">
+                    <div className="flex-1 min-w-0">
                       <TokenizedSearchSelect
                         options={proveedores.map(p => ({
                           id: p.id,
@@ -1201,14 +1312,14 @@ export default function Compras() {
                         }))}
                         value={selectedProveedor?.value || selectedProveedor?.id}
                         onChange={(sel) => setSelectedProveedor(sel ? { value: sel.id, label: sel.label } : null)}
-                        placeholder="Buscar proveedor por nombre, RUC, teléfono o contacto..."
+                        placeholder="Buscar proveedor..."
                         icon={Building}
                       />
                     </div>
                     <button 
                       type="button"
                       onClick={() => setIsNewProvModalOpen(true)}
-                      className="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-xl flex items-center justify-center shadow-sm h-[42px] w-[42px] transition-colors shrink-0"
+                      className="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-xl flex items-center justify-center shadow-sm h-[42px] w-[42px] transition-colors shrink-0 cursor-pointer"
                       title="Registrar Nuevo Proveedor Rápido"
                     >
                       <Plus size={20} />
@@ -1217,14 +1328,14 @@ export default function Compras() {
                 </div>
 
                 {/* No. Factura Físico */}
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">No. Factura Físico *</label>
                   <input 
                     type="text" 
                     value={numeroFactura} 
                     onChange={e => setNumeroFactura(e.target.value)} 
                     placeholder="Ej: F-10294" 
-                    className="w-full border border-gray-200 p-2 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm h-[38px] uppercase font-mono font-bold" 
+                    className="w-full border border-gray-200 p-2 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm h-[42px] uppercase font-mono font-bold" 
                   />
                 </div>
               </div>

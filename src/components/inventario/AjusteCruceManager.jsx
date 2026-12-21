@@ -51,9 +51,11 @@ export default function AjusteCruceManager({
         const stock = Number(branchInv[p.id]?.stock_actual || 0);
         const cod = p.codigo_visible || p.codigo || p.id;
         return {
+          id: p.id,
           value: p.id,
+          codigo: cod,
           label: `${cod} · ${p.name || p.nombre || ''} (Stock: ${stock})`,
-          searchText: `${cod} ${p.name || p.nombre || ''} ${p.barcode || ''}`,
+          searchFields: [cod, p.name || p.nombre || '', p.barcode || ''],
           stock
         };
       });
@@ -224,14 +226,14 @@ export default function AjusteCruceManager({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
-          <div className="md:col-span-5">
+          <div className="md:col-span-5 min-w-0">
             <label className="block text-xs font-bold text-rose-700 uppercase mb-1">
               Producto que SALE / se rebaja (−) *
             </label>
             <TokenizedSearchSelect
               options={productOptions}
               value={origenId}
-              onChange={(val) => setOrigenId(val || '')}
+              onChange={(sel) => setOrigenId(sel?.id || sel?.value || '')}
               placeholder="Sobrante en sistema..."
             />
           </div>
@@ -249,14 +251,14 @@ export default function AjusteCruceManager({
             />
           </div>
 
-          <div className="md:col-span-5">
+          <div className="md:col-span-5 min-w-0">
             <label className="block text-xs font-bold text-emerald-700 uppercase mb-1">
               Producto que ENTRA / se suma (+) *
             </label>
             <TokenizedSearchSelect
               options={productOptions}
               value={destinoId}
-              onChange={(val) => setDestinoId(val || '')}
+              onChange={(sel) => setDestinoId(sel?.id || sel?.value || '')}
               placeholder="Faltante en sistema..."
             />
           </div>

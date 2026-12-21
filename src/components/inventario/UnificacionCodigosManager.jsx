@@ -47,9 +47,11 @@ export default function UnificacionCodigosManager({
       const cod = p.codigo_visible || p.codigo || p.id;
       const statusTag = p.estado === 'Inactivo' ? ' [Inactivo]' : '';
       return {
+        id: p.id,
         value: p.id,
+        codigo: cod,
         label: `${cod} · ${p.name || p.nombre || ''}${statusTag} (Total: ${Math.round(totalStock * 1000) / 1000})`,
-        searchText: `${cod} ${p.name || p.nombre || ''} ${p.barcode || ''}`
+        searchFields: [cod, p.name || p.nombre || '', p.barcode || '']
       };
     });
   }, [productos, inventarioAll]);
@@ -125,14 +127,14 @@ export default function UnificacionCodigosManager({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-3 items-end">
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-bold text-rose-700 uppercase mb-1">
               Código Duplicado (Origen — se vaciará) *
             </label>
             <TokenizedSearchSelect
               options={productOptions}
               value={sourceId}
-              onChange={(val) => { setSourceId(val || ''); setPlan(null); }}
+              onChange={(sel) => { setSourceId(sel?.id || sel?.value || ''); setPlan(null); }}
               placeholder="Selecciona el código erróneo/duplicado..."
             />
           </div>
@@ -141,14 +143,14 @@ export default function UnificacionCodigosManager({
             <ArrowRight size={22} />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-bold text-emerald-700 uppercase mb-1">
               Código Principal (Destino — conservará todo) *
             </label>
             <TokenizedSearchSelect
               options={productOptions}
               value={targetId}
-              onChange={(val) => { setTargetId(val || ''); setPlan(null); }}
+              onChange={(sel) => { setTargetId(sel?.id || sel?.value || ''); setPlan(null); }}
               placeholder="Selecciona el código correcto..."
             />
           </div>

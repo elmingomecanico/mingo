@@ -62,9 +62,11 @@ export default function SalidasManager({
         const stock = Number(branchInv[p.id]?.stock_actual || 0);
         const cod = p.codigo_visible || p.codigo || p.id;
         return {
+          id: p.id,
           value: p.id,
+          codigo: cod,
           label: `${cod} · ${p.name || p.nombre || ''} (Stock: ${stock})`,
-          searchText: `${cod} ${p.name || p.nombre || ''} ${p.barcode || ''} ${p.category || ''}`,
+          searchFields: [cod, p.name || p.nombre || '', p.barcode || '', p.category || ''],
           product: p,
           stock
         };
@@ -202,12 +204,12 @@ export default function SalidasManager({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
-          <div className="md:col-span-6">
+          <div className="md:col-span-6 min-w-0">
             <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Producto *</label>
             <TokenizedSearchSelect
               options={productOptions}
               value={selectedProductId}
-              onChange={(val) => setSelectedProductId(val || '')}
+              onChange={(sel) => setSelectedProductId(sel?.id || sel?.value || '')}
               placeholder="Buscar por código, nombre o código de barras..."
             />
           </div>
