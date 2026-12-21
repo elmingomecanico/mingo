@@ -17,6 +17,7 @@ import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { subscribeProductImages, resolveProductImage } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
 import { reverseAndDeletePurchase } from '../utils/integrityService';
+import { useConfirm } from '../context/ConfirmContext';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 import {
@@ -46,7 +47,10 @@ export default function Compras() {
   const [categorias, setCategorias] = useState([]);
   const [ubicaciones, setUbicaciones] = useState([]);
   const [unidadesMedidaDb, setUnidadesMedidaDb] = useState([]);
-  const { sucursalActiva } = useAuth();
+  const { user, sucursalActiva } = useAuth();
+  const { confirmWithReason } = useConfirm();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const [showAnuladas, setShowAnuladas] = useState(false);
   const [sucursal, setSucursal] = useState(sucursalActiva || 'SUC-01');
 
   useEffect(() => {
@@ -806,25 +810,31 @@ export default function Compras() {
     }
   };
 
-  const handleDeleteCompra = (compra) => {
+  const handleDeleteCompra = async (compra) => {
+    if (!isAdminOrSuper) {
+      return toast.error('Solo un Administrador o SuperAdmin puede anular compras.');
+    }
+    if (compra.estado === 'Anulada') {
+      return toast.error('Esta compra ya está anulada.');
+    }
     const num = compra.numero_factura || compra.id;
-    setConfirmModal({
-      isOpen: true,
-      title: '¿Anular y Eliminar Factura de Compra?',
-      message: `¿Estás seguro de anular/eliminar la compra "${num}" de ${compra.nombre_proveedor}?\n\nEsta acción ejecutará una reversión completa:\n• Revertirá del inventario las unidades ingresadas\n• Registrará la salida por anulación en el Kardex\n• Eliminará la Cuenta por Pagar (CxP) o egreso contable asociado.`,
-      isDanger: true,
+    const motivo = await confirmWithReason({
+      title: `¿Anular Compra ${num}?`,
+      message: `La factura de compra de ${compra.nombre_proveedor || 'Proveedor'} quedará marcada como ANULADA (conservando su historial) y se revertirán sus efectos:\n• Restará del inventario las unidades ingresadas\n• Registrará la salida por anulación en Kardex\n• Eliminará la CxP (solo si no tiene abonos) o egreso contable/bancario asociado.`,
       confirmText: 'Sí, Anular Compra',
-      onConfirm: async () => {
-        setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        const toastId = toast.loading(`Anulando compra ${num} y revirtiendo stock...`);
-        try {
-          await reverseAndDeletePurchase(compra, 'Compras');
-          toast.success(`Compra "${num}" anulada y stock revertido correctamente`, { id: toastId });
-        } catch (err) {
-          toast.error('Error al anular compra: ' + err.message, { id: toastId });
-        }
-      }
+      cancelText: 'Cancelar',
+      isDanger: true,
+      reasonLabel: 'Motivo de anulación obligatorio',
+      reasonPlaceholder: 'Ej: Factura duplicada, error de proveedor o montos...'
     });
+    if (!motivo) return;
+    const toastId = toast.loading(`Anulando compra ${num} y revirtiendo stock...`);
+    try {
+      await reverseAndDeletePurchase(compra, user?.nombre_completo || user?.usuario || 'Administrador', motivo);
+      toast.success(`Compra "${num}" anulada y stock revertido correctamente`, { id: toastId });
+    } catch (err) {
+      toast.error('No se pudo anular la compra: ' + err.message, { id: toastId, duration: 6000 });
+    }
   };
 
   return (
@@ -1653,22 +1663,26 @@ export default function Compras() {
           fechaHasta: histFechaHasta
         };
 
-        const filteredCompras = compras.filter(comp => {
+        const filteredComprasBase = compras.filter(comp => {
           if (histSucursal !== 'Todas' && getDocBranch(comp) !== histSucursal) return false;
           if (histMetodo !== 'Todos' && comp.metodo_pago !== histMetodo) return false;
           if (!matchesDateFilter(comp.fecha, histDateParams)) return false;
 
           if (histSearch.trim()) {
             const q = histSearch.toLowerCase();
-            const txt = `${comp.nombre_proveedor || ''} ${comp.numero_factura || ''} ${comp.metodo_pago || ''}`.toLowerCase();
+            const txt = `${comp.nombre_proveedor || ''} ${comp.numero_factura || ''} ${comp.metodo_pago || ''} ${comp.motivo_anulacion || ''}`.toLowerCase();
             if (!txt.includes(q)) return false;
           }
           return true;
         });
 
-        const totalFacturasHist = filteredCompras.length;
-        const totalUnidadesHist = filteredCompras.reduce((s, c) => s + Number(c.total_unidades || (c.items || []).reduce((a, i) => a + (i.total_unidades || i.cantidad || 0), 0)), 0);
-        const totalMontoHist = filteredCompras.reduce((s, c) => s + Number(c.total || 0), 0);
+        const comprasActivasHist = filteredComprasBase.filter(c => c.estado !== 'Anulada');
+        const anuladasHistCount = filteredComprasBase.filter(c => c.estado === 'Anulada').length;
+        const filteredCompras = showAnuladas ? filteredComprasBase : comprasActivasHist;
+
+        const totalFacturasHist = comprasActivasHist.length;
+        const totalUnidadesHist = comprasActivasHist.reduce((s, c) => s + Number(c.total_unidades || (c.items || []).reduce((a, i) => a + (i.total_unidades || i.cantidad || 0), 0)), 0);
+        const totalMontoHist = comprasActivasHist.reduce((s, c) => s + Number(c.total || 0), 0);
 
         const getHistBranchBadge = (branchId) => {
           const found = sucursalesList.find(s => s.id === branchId);
@@ -1754,6 +1768,18 @@ export default function Compras() {
                     />
                   </div>
                 )}
+
+                {anuladasHistCount > 0 && (
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-2 rounded-xl cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={showAnuladas}
+                      onChange={(e) => setShowAnuladas(e.target.checked)}
+                      className="accent-rose-600 cursor-pointer"
+                    />
+                    Ver anuladas ({anuladasHistCount})
+                  </label>
+                )}
               </div>
             </div>
 
@@ -1821,16 +1847,27 @@ export default function Compras() {
                             {comp.total_unidades || (comp.items || []).reduce((s, i) => s + (i.total_unidades || i.cantidad || 0), 0)} unid.
                           </td>
                           <td className="p-4 text-right font-black text-gray-900 text-sm">
-                            C$ {Number(comp.total || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
+                            <div className={comp.estado === 'Anulada' ? 'text-rose-500 line-through' : ''}>
+                              C$ {Number(comp.total || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
+                            </div>
+                            {comp.estado === 'Anulada' && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-200 mt-0.5" title={`Por: ${comp.anulada_por || 'Admin'} — ${comp.motivo_anulacion || ''}`}>
+                                ANULADA
+                              </span>
+                            )}
                           </td>
                           <td className="p-4 text-center">
-                            <button
-                              onClick={() => handleDeleteCompra(comp)}
-                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              title="Anular / Eliminar compra de prueba"
-                            >
-                              <Trash2 size={16} />
-                            </button>
+                            {isAdminOrSuper && comp.estado !== 'Anulada' ? (
+                              <button
+                                onClick={() => handleDeleteCompra(comp)}
+                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                title="Anular Compra (requiere motivo)"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-gray-300 font-mono">{comp.estado === 'Anulada' ? 'Anul.' : '—'}</span>
+                            )}
                           </td>
                         </tr>
                       ))

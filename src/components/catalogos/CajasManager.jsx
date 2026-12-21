@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
+import { validateCajaDeletion, logSystemAudit } from '../../utils/integrityService';
 
 export const DEFAULT_CAJAS = [
   {
@@ -42,6 +43,8 @@ export const DEFAULT_CAJAS = [
 ];
 
 export default function CajasManager({ user }) {
+  const { confirm, confirmWithReason } = useConfirm();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [cajas, setCajas] = useState([]);
   const [usuarios, setUsuarios] = useState([]);
   const [sucursales, setSucursales] = useState([]);
@@ -272,17 +275,50 @@ export default function CajasManager({ user }) {
   };
 
   const handleDeleteCaja = async (caja) => {
-    if (turnosAbiertos[caja.id]) {
-      return toast.error(`No puedes eliminar "${caja.nombre}" porque tiene un turno de caja abierto en este momento.`);
+    if (!isAdminOrSuper) {
+      return toast.error('Solo un Administrador o SuperAdmin puede eliminar o desactivar cajas.');
     }
-    const ok = await confirm({
+    const val = await validateCajaDeletion(caja.id);
+    if (val.hasOpenShift) {
+      return toast.error(val.message, { duration: 5000 });
+    }
+    if (!val.canDelete) {
+      const deactivate = await confirm({
+        title: `No se puede eliminar "${caja.nombre}"`,
+        message: val.message,
+        confirmText: 'Desactivar Caja',
+        cancelText: 'Cancelar',
+        isDanger: false,
+        type: 'warning'
+      });
+      if (!deactivate) return;
+      try {
+        await update(ref(rtdb, `configuracion/cajas/${caja.id}`), { estado: 'Inactiva' });
+        await logSystemAudit({
+          modulo: 'Configuración',
+          accion: 'DESACTIVAR_CAJA',
+          entidadId: caja.id,
+          referencia: caja.codigo || caja.id,
+          sucursal: caja.sucursal || 'SUC-01',
+          usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+          motivo: 'Desactivada por tener historial de turnos',
+          resumen: `Caja "${caja.nombre}" desactivada.`
+        });
+        toast.success(`Caja "${caja.nombre}" desactivada`);
+      } catch (err) {
+        toast.error('Error al desactivar caja: ' + err.message);
+      }
+      return;
+    }
+
+    const motivo = await confirmWithReason({
       title: '¿Eliminar caja registradora?',
-      message: `¿Estás seguro de eliminar la caja registradora "${caja.nombre}" (${caja.codigo})? Esta acción no se puede deshacer.`,
+      message: `La caja "${caja.nombre}" (${caja.codigo}) no tiene turnos registrados. Se guardará evidencia en Auditoría.`,
       confirmText: 'Sí, Eliminar Caja',
       cancelText: 'Cancelar',
       isDanger: true
     });
-    if (!ok) return;
+    if (!motivo) return;
 
     try {
       if (caja.usuario_asignado_id) {
@@ -293,7 +329,17 @@ export default function CajasManager({ user }) {
         });
       }
       await remove(ref(rtdb, `configuracion/cajas/${caja.id}`));
-      toast.success(`Caja "${caja.nombre}" eliminada correctamente`);
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'ELIMINAR_CAJA',
+        entidadId: caja.id,
+        referencia: caja.codigo || caja.id,
+        sucursal: caja.sucursal || 'SUC-01',
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        motivo,
+        resumen: `Caja "${caja.nombre}" eliminada.`
+      });
+      toast.success(`Caja "${caja.nombre}" eliminada y auditada`);
     } catch (err) {
       toast.error('Error al eliminar caja: ' + err.message);
     }
@@ -434,14 +480,16 @@ export default function CajasManager({ user }) {
                     >
                       <Edit2 size={14} /> Editar
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCaja(c)}
-                      className="text-red-500 hover:text-red-700 p-1 hover:bg-red-50 rounded-lg transition-colors"
-                      title="Eliminar Caja"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    {isAdminOrSuper && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCaja(c)}
+                        className="text-red-500 hover:text-red-700 p-1 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        title="Desactivar / Eliminar Caja"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

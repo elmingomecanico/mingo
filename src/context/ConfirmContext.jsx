@@ -11,8 +11,13 @@ export function ConfirmProvider({ children }) {
     confirmText: 'Confirmar',
     cancelText: 'Cancelar',
     isDanger: true,
-    type: 'danger' // 'danger' | 'warning' | 'info'
+    type: 'danger', // 'danger' | 'warning' | 'info'
+    requireReason: false,
+    reasonLabel: 'Motivo / Justificación obligatoria',
+    reasonPlaceholder: 'Describe brevemente por qué realizas esta acción (mín. 6 caracteres)...',
+    minReasonLength: 6
   });
+  const [reason, setReason] = useState('');
 
   const resolverRef = useRef(null);
 
@@ -26,6 +31,7 @@ export function ConfirmProvider({ children }) {
   } = {}) => {
     return new Promise((resolve) => {
       resolverRef.current = resolve;
+      setReason('');
       setModalState({
         isOpen: true,
         title,
@@ -33,29 +39,71 @@ export function ConfirmProvider({ children }) {
         confirmText,
         cancelText,
         isDanger,
-        type
+        type,
+        requireReason: false,
+        reasonLabel: '',
+        reasonPlaceholder: '',
+        minReasonLength: 0
       });
     });
   }, []);
 
+  const confirmWithReason = useCallback(({
+    title = '¿Confirmar acción?',
+    message = '',
+    confirmText = 'Confirmar',
+    cancelText = 'Cancelar',
+    isDanger = true,
+    type = isDanger ? 'danger' : 'warning',
+    reasonLabel = 'Motivo / Justificación obligatoria',
+    reasonPlaceholder = 'Describe brevemente por qué realizas esta acción (mín. 6 caracteres)...',
+    minReasonLength = 6
+  } = {}) => {
+    return new Promise((resolve) => {
+      resolverRef.current = resolve;
+      setReason('');
+      setModalState({
+        isOpen: true,
+        title,
+        message,
+        confirmText,
+        cancelText,
+        isDanger,
+        type,
+        requireReason: true,
+        reasonLabel,
+        reasonPlaceholder,
+        minReasonLength
+      });
+    });
+  }, []);
+
+  const trimmedReason = reason.trim();
+  const reasonInvalid = modalState.requireReason && trimmedReason.length < (modalState.minReasonLength || 1);
+
   const handleConfirm = () => {
+    if (reasonInvalid) return;
+    const resultValue = modalState.requireReason ? trimmedReason : true;
     setModalState(prev => ({ ...prev, isOpen: false }));
+    setReason('');
     if (resolverRef.current) {
-      resolverRef.current(true);
+      resolverRef.current(resultValue);
       resolverRef.current = null;
     }
   };
 
   const handleCancel = () => {
+    const cancelValue = modalState.requireReason ? null : false;
     setModalState(prev => ({ ...prev, isOpen: false }));
+    setReason('');
     if (resolverRef.current) {
-      resolverRef.current(false);
+      resolverRef.current(cancelValue);
       resolverRef.current = null;
     }
   };
 
   return (
-    <ConfirmContext.Provider value={{ confirm }}>
+    <ConfirmContext.Provider value={{ confirm, confirmWithReason }}>
       {children}
       {modalState.isOpen && (
         <div 
@@ -91,6 +139,26 @@ export function ConfirmProvider({ children }) {
                   <div className="mt-2 text-xs sm:text-sm text-gray-600 leading-relaxed whitespace-pre-line">
                     {modalState.message}
                   </div>
+                  {modalState.requireReason && (
+                    <div className="mt-3 space-y-1.5">
+                      <label className="block text-[11px] font-black uppercase tracking-wider text-gray-700">
+                        {modalState.reasonLabel} *
+                      </label>
+                      <textarea
+                        rows={3}
+                        autoFocus
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        placeholder={modalState.reasonPlaceholder}
+                        className="w-full p-2.5 text-xs sm:text-sm text-gray-800 bg-gray-50 border border-gray-300 rounded-xl outline-none focus:bg-white focus:border-rose-500 focus:ring-2 focus:ring-rose-100 resize-none"
+                      />
+                      {reasonInvalid && (
+                        <p className="text-[11px] font-semibold text-amber-700">
+                          Ingresa al menos {modalState.minReasonLength} caracteres ({trimmedReason.length}/{modalState.minReasonLength}).
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -116,8 +184,9 @@ export function ConfirmProvider({ children }) {
               <button 
                 type="button"
                 onClick={handleConfirm} 
-                autoFocus
-                className={`px-5 py-2 rounded-xl font-bold text-white text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer ${
+                disabled={reasonInvalid}
+                autoFocus={!modalState.requireReason}
+                className={`px-5 py-2 rounded-xl font-bold text-white text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 ${
                   modalState.isDanger 
                     ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-200' 
                     : 'bg-blue-600 hover:bg-blue-700 shadow-blue-200'

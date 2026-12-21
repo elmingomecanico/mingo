@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Settings, Building2, Printer, Hash, ShieldAlert, Store, Wrench, DollarSign, Mail, Globe } from 'lucide-react';
+import { Settings, Building2, Printer, Hash, ShieldAlert, ShieldCheck, Store, Wrench, DollarSign, Mail, Globe } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { APP_FEATURE_FLAGS } from '../config/appConfig';
 import BranchManager from '../components/catalogos/BranchManager';
@@ -10,9 +10,11 @@ import MaintenanceManager from '../components/catalogos/MaintenanceManager';
 import ExchangeRateManager from '../components/catalogos/ExchangeRateManager';
 import NotificacionesEmailManager from '../components/catalogos/NotificacionesEmailManager';
 import TiendaOnlineManager from '../components/catalogos/TiendaOnlineManager';
+import AuditoriaViewer from '../components/catalogos/AuditoriaViewer';
 
 export default function Catalogos() {
   const { user } = useAuth();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [activeTab, setActiveTab] = useState('sucursales');
 
   const tabs = [
@@ -58,6 +60,14 @@ export default function Catalogos() {
       icon: <Globe size={18} className="text-indigo-500" />,
       desc: 'Controla qué información ve el público en la tienda en línea (precios, existencias, servicios, WhatsApp).'
     },
+    ...(isAdminOrSuper
+      ? [{
+          id: 'auditoria',
+          name: 'Bitácora de Auditoría',
+          icon: <ShieldCheck size={18} className="text-emerald-500" />,
+          desc: 'Registro inmutable de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.'
+        }]
+      : []),
     ...(APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS
       ? [{
           id: 'mantenimiento', 
@@ -120,6 +130,7 @@ export default function Catalogos() {
           {activeTab === 'consecutivos' && <ConsecutivosManager user={user} />}
           {activeTab === 'notificaciones' && <NotificacionesEmailManager user={user} />}
           {activeTab === 'tienda_online' && <TiendaOnlineManager user={user} />}
+          {activeTab === 'auditoria' && isAdminOrSuper && <AuditoriaViewer />}
           {activeTab === 'mantenimiento' && APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS && <MaintenanceManager user={user} />}
         </div>
       </div>

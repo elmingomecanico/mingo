@@ -111,7 +111,7 @@ export default function EcommerceStore() {
     const unsubProds = onValue(prodsRef, (snap) => {
       if (snap.exists()) {
         const val = snap.val();
-        setRawProducts(Object.keys(val).map(k => ({ id: k, ...val[k], itemType: 'producto' })));
+        setRawProducts(Object.keys(val).map(k => ({ id: k, ...val[k], itemType: 'producto' })).filter(p => p.estado !== 'Inactivo'));
       } else {
         setRawProducts([]);
       }
@@ -131,7 +131,7 @@ export default function EcommerceStore() {
           nombre: val[k].nombre || 'Servicio de Taller',
           precio: Number(val[k].precio || 0),
           itemType: 'servicio'
-        })));
+        })).filter(s => s.estado !== 'Inactivo'));
       } else {
         setServicios([]);
       }

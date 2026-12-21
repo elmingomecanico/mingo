@@ -27,7 +27,7 @@ import {
   deleteProductImage
 } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
-import { deleteProductCleanly } from '../utils/integrityService';
+import { deleteProductCleanly, validateProductDeletion, logSystemAudit } from '../utils/integrityService';
 import { formatDateTimeNI } from '../utils/dateUtils';
 import { useConfirm } from '../context/ConfirmContext';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
@@ -63,7 +63,9 @@ export default function Inventario() {
   const [ajustes, setAjustes] = useState([]);
   const [pendientesEntrega, setPendientesEntrega] = useState([]);
   const [search, setSearch] = useState('');
-  const { sucursalActiva } = useAuth();
+  const { user, sucursalActiva } = useAuth();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const [showInactivos, setShowInactivos] = useState(false);
   const [sucursal, setSucursal] = useState(sucursalActiva || 'SUC-01');
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export default function Inventario() {
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [consecutivosConfig, setConsecutivosConfig] = useState(DEFAULT_CONSECUTIVOS);
-  const { confirm } = useConfirm();
+  const { confirm, confirmWithReason } = useConfirm();
 
   // Hidratar productos con su imagen desde el nodo independiente WebP o R2
   const products = React.useMemo(() => {
@@ -390,7 +392,15 @@ export default function Inventario() {
     }
   };
 
-  const filtered = products.filter(p => matchesProductSearch(p, search));
+  const inactivosCount = React.useMemo(
+    () => products.filter(p => p.estado === 'Inactivo').length,
+    [products]
+  );
+
+  const filtered = products.filter(p => {
+    if (!showInactivos && p.estado === 'Inactivo') return false;
+    return matchesProductSearch(p, search);
+  });
 
   // Mapeo reactivo de custodia por producto y métricas globales para la sucursal seleccionada
   const { custodiaPorProducto, totalUnidadesCustodia, totalOrdenesCustodia } = React.useMemo(() => {
@@ -546,21 +556,70 @@ export default function Inventario() {
     setIsModalOpen(true);
   };
 
-  const handleDeleteProduct = async (id, name) => {
-    const ok = await confirm({
-      title: '¿Eliminar producto del catálogo?',
-      message: `¿Estás seguro de eliminar el producto "${name}"?\n\nEsta acción eliminará el repuesto del catálogo general, sus imágenes y sus existencias en todas las sucursales.`,
+  const handleDeleteProduct = async (prod) => {
+    if (!isAdminOrSuper) {
+      return toast.error('Solo un Administrador o SuperAdmin puede eliminar o desactivar productos.');
+    }
+    const { id, name } = prod;
+    const val = await validateProductDeletion(id);
+    if (!val.canDelete) {
+      const deactivate = await confirm({
+        title: `No se puede eliminar "${name}"`,
+        message: val.message,
+        confirmText: 'Desactivar / Archivar',
+        cancelText: 'Cancelar',
+        isDanger: false,
+        type: 'warning'
+      });
+      if (!deactivate) return;
+      try {
+        await update(ref(rtdb, `productos/${id}`), {
+          estado: 'Inactivo',
+          desactivado_por: user?.nombre_completo || user?.usuario || 'Administrador',
+          fecha_desactivacion: new Date().toISOString()
+        });
+        await logSystemAudit({
+          modulo: 'Inventario',
+          accion: 'DESACTIVAR_PRODUCTO',
+          entidadId: id,
+          referencia: prod.codigo_visible || id,
+          sucursal: 'GLOBAL',
+          usuario: user?.nombre_completo || 'Administrador',
+          motivo: 'Archivado por tener stock o historial vinculado',
+          monto: Number(prod.price || 0),
+          resumen: `Producto "${name}" desactivado / archivado.`
+        });
+        toast.success(`Producto "${name}" desactivado (oculto en POS y Tienda Online)`);
+      } catch (err) {
+        toast.error('Error al desactivar producto: ' + err.message);
+      }
+      return;
+    }
+
+    const motivo = await confirmWithReason({
+      title: `¿Eliminar producto "${name}"?`,
+      message: `Este producto no tiene existencias, ventas, compras ni kardex vinculados. Se eliminará del catálogo y quedará constancia en la Bitácora de Auditoría.`,
       confirmText: 'Sí, Eliminar Producto',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de eliminación'
     });
-    if (!ok) return;
+    if (!motivo) return;
 
     try {
-      await deleteProductCleanly(id);
-      toast.success(`Producto "${name}" eliminado limpiamente de todas las sucursales`);
+      await deleteProductCleanly(id, user?.nombre_completo || user?.usuario || 'Administrador', motivo, prod);
+      toast.success(`Producto "${name}" eliminado y auditado`);
     } catch (error) {
       toast.error('Error al eliminar producto: ' + error.message);
+    }
+  };
+
+  const handleReactivarProduct = async (prod) => {
+    try {
+      await update(ref(rtdb, `productos/${prod.id}`), { estado: 'Activo' });
+      toast.success(`Producto "${prod.name}" reactivado`);
+    } catch (err) {
+      toast.error('Error al reactivar: ' + err.message);
     }
   };
 
@@ -1060,6 +1119,17 @@ export default function Inventario() {
                 <ScanBarcode size={16} />
                 <span className="hidden sm:inline">Cámara</span>
               </button>
+              {inactivosCount > 0 && (
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-2 rounded-lg cursor-pointer select-none whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={showInactivos}
+                    onChange={(e) => setShowInactivos(e.target.checked)}
+                    className="accent-rose-600 cursor-pointer"
+                  />
+                  Ver archivados ({inactivosCount})
+                </label>
+              )}
             </div>
             <button 
               onClick={() => handleOpenModal()}
@@ -1127,8 +1197,15 @@ export default function Inventario() {
                           </div>
                         </td>
                         <td className="px-2.5 py-2.5 sm:px-3 min-w-[200px] max-w-[340px] whitespace-normal break-words">
-                          <p className="font-bold text-gray-800 leading-snug">{prod.name}</p>
+                          <p className={`font-bold leading-snug ${prod.estado === 'Inactivo' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>
+                            {prod.name}
+                          </p>
                           <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {prod.estado === 'Inactivo' && (
+                              <span className="bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-black px-1.5 py-0.5 rounded">
+                                ARCHIVADO / INACTIVO
+                              </span>
+                            )}
                             {prod.unidad_medida && (
                               <span className="bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Unidad de medida / presentación">
                                 📏 {prod.unidad_medida}
@@ -1224,13 +1301,25 @@ export default function Inventario() {
                             >
                               <Edit2 size={17} />
                             </button>
-                            <button 
-                              onClick={() => handleDeleteProduct(prod.id, prod.name)}
-                              className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1.5 rounded transition-colors cursor-pointer"
-                              title="Eliminar Producto"
-                            >
-                              <Trash2 size={17} />
-                            </button>
+                            {isAdminOrSuper && (
+                              prod.estado === 'Inactivo' ? (
+                                <button
+                                  onClick={() => handleReactivarProduct(prod)}
+                                  className="text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 p-1.5 rounded transition-colors cursor-pointer"
+                                  title="Reactivar Producto"
+                                >
+                                  <RotateCcw size={17} />
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => handleDeleteProduct(prod)}
+                                  className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1.5 rounded transition-colors cursor-pointer"
+                                  title="Desactivar / Eliminar Producto (Admin/SuperAdmin)"
+                                >
+                                  <Trash2 size={17} />
+                                </button>
+                              )
+                            )}
                           </div>
                         </td>
                       </tr>

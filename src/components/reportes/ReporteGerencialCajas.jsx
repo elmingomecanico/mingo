@@ -52,7 +52,13 @@ export default function ReporteGerencialCajas({
       setTurnos(snap.exists() ? Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })) : []);
     });
     const unsubVentas = onValue(ventasRef, (snap) => {
-      setVentas(snap.exists() ? Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })) : []);
+      setVentas(
+        snap.exists()
+          ? Object.entries(snap.val())
+              .map(([id, v]) => ({ id, ...v }))
+              .filter((v) => v && v.estado !== 'Anulada')
+          : []
+      );
       setLoading(false);
     });
     const unsubMov = onValue(movRef, (snap) => {
@@ -62,7 +68,13 @@ export default function ReporteGerencialCajas({
       setMovimientosContables(snap.exists() ? Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })) : []);
     });
     const unsubOT = onValue(otRef, (snap) => {
-      setOrdenesTrabajo(snap.exists() ? Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })) : []);
+      setOrdenesTrabajo(
+        snap.exists()
+          ? Object.entries(snap.val())
+              .map(([id, v]) => ({ id, ...v }))
+              .filter((ot) => ot && ot.estado !== 'Cancelada')
+          : []
+      );
     });
     const unsubUsr = onValue(usrRef, (snap) => {
       if (snap.exists()) {

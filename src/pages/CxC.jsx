@@ -7,6 +7,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { logSystemAudit } from '../utils/integrityService';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatDateNI
@@ -25,7 +26,8 @@ const toDateInputValue = (isoStr) => {
 
 export default function CxC() {
   const { user, sucursalActiva } = useAuth();
-  const { confirm } = useConfirm();
+  const { confirmWithReason } = useConfirm();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [cxcList, setCxcList] = useState([]);
   const [ventasMap, setVentasMap] = useState({});
   const [clientesMap, setClientesMap] = useState({});
@@ -256,17 +258,38 @@ export default function CxC() {
   };
 
   const handleDeleteManualCxc = async (cxc) => {
-    const ok = await confirm({
+    if (!isAdminOrSuper) {
+      return toast.error('Solo un Administrador o SuperAdmin puede eliminar cuentas por cobrar manuales.');
+    }
+    const hasAbonos =
+      (Array.isArray(cxc.historial_abonos) && cxc.historial_abonos.length > 0) ||
+      Number(cxc.saldo_pendiente) < Number(cxc.monto_total) - 0.01;
+    if (hasAbonos) {
+      return toast.error('No se puede eliminar esta CxC porque ya tiene abonos registrados.', { duration: 5000 });
+    }
+    const motivo = await confirmWithReason({
       title: '¿Eliminar Cuenta por Cobrar?',
-      message: `¿Seguro que deseas eliminar el registro "${cxc.numero_factura}" (${clientesMap[cxc.id_cliente] || cxc.nombre_cliente || 'Cliente'}) por C$ ${Number(cxc.saldo_pendiente || 0).toFixed(2)}?`,
+      message: `¿Seguro que deseas eliminar el registro "${cxc.numero_factura}" (${clientesMap[cxc.id_cliente] || cxc.nombre_cliente || 'Cliente'}) por C$ ${Number(cxc.saldo_pendiente || 0).toFixed(2)}? Quedará registrado en Auditoría.`,
       confirmText: 'Sí, Eliminar',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de eliminación'
     });
-    if (!ok) return;
+    if (!motivo) return;
     try {
       await remove(ref(rtdb, `cxc/${cxc.id}`));
-      toast.success('Registro eliminado correctamente');
+      await logSystemAudit({
+        modulo: 'CxC',
+        accion: 'ELIMINAR_CXC_MANUAL',
+        entidadId: cxc.id,
+        referencia: cxc.numero_factura || cxc.id,
+        sucursal: getDocBranch(cxc),
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        motivo,
+        monto: Number(cxc.saldo_pendiente || 0),
+        resumen: `CxC manual eliminada (${clientesMap[cxc.id_cliente] || cxc.nombre_cliente || 'Cliente'}).`
+      });
+      toast.success('Registro eliminado y auditado');
     } catch (err) {
       toast.error('Error al eliminar: ' + err.message);
     }
@@ -605,14 +628,16 @@ export default function CxC() {
                               >
                                 <Edit2 size={15} />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteManualCxc(cxc)}
-                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                                title="Eliminar registro manual"
-                              >
-                                <Trash2 size={15} />
-                              </button>
+                              {isAdminOrSuper && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteManualCxc(cxc)}
+                                  className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Eliminar registro manual (Admin/SuperAdmin)"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              )}
                             </>
                           )}
                         </div>

@@ -1,14 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, set, push, remove, runTransaction } from 'firebase/database';
+import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Wrench, Plus, Edit2, Trash2, Search, DollarSign, Hash, Lock, Sparkles } from 'lucide-react';
+import { Wrench, Plus, Edit2, Trash2, Search, DollarSign, Hash, Lock, Sparkles, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { DEFAULT_CONSECUTIVOS, formatConsecutive } from '../components/catalogos/ConsecutivosManager';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
 import { useConfirm } from '../context/ConfirmContext';
+import { useAuth } from '../context/AuthContext';
+import { validateServiceDeletion, logSystemAudit } from '../utils/integrityService';
 
 export default function Servicios() {
-  const { confirm } = useConfirm();
+  const { confirm, confirmWithReason } = useConfirm();
+  const { user } = useAuth();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [servicios, setServicios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -136,20 +140,77 @@ export default function Servicios() {
     }
   };
 
-  const handleDelete = async (id, nombre) => {
-    const ok = await confirm({
-      title: '¿Eliminar servicio?',
-      message: `¿Estás seguro de eliminar el servicio "${nombre}" del catálogo?`,
+  const handleDelete = async (serv) => {
+    if (!isAdminOrSuper) {
+      return toast.error('Solo un Administrador o SuperAdmin puede eliminar o desactivar servicios.');
+    }
+    const { id, nombre } = serv;
+    const val = await validateServiceDeletion(id);
+    if (!val.canDelete) {
+      const deactivate = await confirm({
+        title: `No se puede eliminar "${nombre}"`,
+        message: val.message,
+        confirmText: 'Desactivar Servicio',
+        cancelText: 'Cancelar',
+        isDanger: false,
+        type: 'warning'
+      });
+      if (!deactivate) return;
+      try {
+        await update(ref(rtdb, `servicios/${id}`), {
+          estado: 'Inactivo',
+          desactivado_por: user?.nombre_completo || user?.usuario || 'Administrador',
+          fecha_desactivacion: new Date().toISOString()
+        });
+        await logSystemAudit({
+          modulo: 'Servicios',
+          accion: 'DESACTIVAR_SERVICIO',
+          entidadId: id,
+          referencia: serv.codigo_visible || id,
+          sucursal: 'GLOBAL',
+          usuario: user?.nombre_completo || 'Administrador',
+          motivo: 'Desactivado por tener historial vinculado',
+          resumen: `Servicio "${nombre}" desactivado.`
+        });
+        toast.success(`Servicio "${nombre}" desactivado`);
+      } catch (err) {
+        toast.error('Error al desactivar: ' + err.message);
+      }
+      return;
+    }
+
+    const motivo = await confirmWithReason({
+      title: `¿Eliminar servicio "${nombre}"?`,
+      message: 'Este servicio no tiene facturas ni órdenes de trabajo vinculadas. Se registrará en la Bitácora de Auditoría.',
       confirmText: 'Sí, Eliminar Servicio',
       cancelText: 'Cancelar',
       isDanger: true
     });
-    if (!ok) return;
+    if (!motivo) return;
     try {
       await remove(ref(rtdb, `servicios/${id}`));
-      toast.success("Servicio eliminado");
+      await logSystemAudit({
+        modulo: 'Servicios',
+        accion: 'ELIMINAR_SERVICIO',
+        entidadId: id,
+        referencia: serv.codigo_visible || id,
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || 'Administrador',
+        motivo,
+        resumen: `Servicio "${nombre}" eliminado.`
+      });
+      toast.success('Servicio eliminado y auditado');
     } catch (error) {
-      toast.error("Error al eliminar: " + error.message);
+      toast.error('Error al eliminar: ' + error.message);
+    }
+  };
+
+  const handleReactivar = async (serv) => {
+    try {
+      await update(ref(rtdb, `servicios/${serv.id}`), { estado: 'Activo' });
+      toast.success(`Servicio "${serv.nombre}" reactivado`);
+    } catch (err) {
+      toast.error('Error al reactivar: ' + err.message);
     }
   };
 
@@ -223,8 +284,15 @@ export default function Servicios() {
                       </div>
                     </td>
                     <td className="p-4">
-                      <p className="font-bold text-gray-800">{serv.nombre}</p>
-                      <div className="mt-1">
+                      <p className={`font-bold ${serv.estado === 'Inactivo' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>
+                        {serv.nombre}
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {serv.estado === 'Inactivo' && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-700 border border-rose-200">
+                            INACTIVO
+                          </span>
+                        )}
                         {serv.requiere_mecanico !== false ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full">
                             🔧 Requiere Mecánico (Comisión / OT)
@@ -248,12 +316,20 @@ export default function Servicios() {
                       )}
                     </td>
                     <td className="p-4 text-center flex justify-center gap-2">
-                      <button onClick={() => handleOpenModal(serv)} className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors">
+                      <button onClick={() => handleOpenModal(serv)} className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors cursor-pointer" title="Editar servicio">
                         <Edit2 size={18} />
                       </button>
-                      <button onClick={() => handleDelete(serv.id, serv.nombre)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors">
-                        <Trash2 size={18} />
-                      </button>
+                      {isAdminOrSuper && (
+                        serv.estado === 'Inactivo' ? (
+                          <button onClick={() => handleReactivar(serv)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg transition-colors cursor-pointer" title="Reactivar servicio">
+                            <RotateCcw size={18} />
+                          </button>
+                        ) : (
+                          <button onClick={() => handleDelete(serv)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors cursor-pointer" title="Desactivar / Eliminar servicio">
+                            <Trash2 size={18} />
+                          </button>
+                        )
+                      )}
                     </td>
                   </tr>
                 ))

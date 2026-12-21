@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ref, onValue, update, remove } from 'firebase/database';
+import { ref, onValue, update } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import {
   Users, HandCoins, DollarSign, CreditCard, Wallet, Printer, Search,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
+import { reverseAndDeleteEmployeeDebt } from '../../utils/integrityService';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatSucursalShort, formatDateNI
 } from '../../utils/dateUtils';
@@ -16,7 +17,7 @@ export default function ReporteEmpleadosDeudas({
   filtroSucursalProp = null,
   onChangeSucursal = null
 }) {
-  const { confirm } = useConfirm();
+  const { confirmWithReason } = useConfirm();
   const isSuperAdmin = user?.rol === 'SuperAdmin';
 
   const [deudas, setDeudas] = useState([]);
@@ -292,20 +293,28 @@ export default function ReporteEmpleadosDeudas({
   };
 
   const handleDeleteDeuda = async (d) => {
+    if (!isSuperAdmin) {
+      return toast.error('Solo el SuperAdministrador puede eliminar deudas o adelantos de empleados.');
+    }
     const empName = d.nombre_empleado || usuariosMap[d.id_empleado]?.nombre_completo || 'Empleado';
-    const ok = await confirm({
+    const motivo = await confirmWithReason({
       title: '¿Eliminar Deuda / Adelanto de Empleado?',
-      message: `¿Seguro que deseas eliminar el registro de ${d.tipo} por C$ ${Number(d.monto_total || 0).toFixed(2)} para "${empName}"?\n\nNota: si este adelanto ya descontó efectivo en caja o banco, recuerda anular o ajustar también el movimiento contable correspondiente.`,
-      confirmText: 'Sí, Eliminar',
+      message: `Se eliminará el registro de ${d.tipo} por C$ ${Number(d.monto_total || 0).toFixed(2)} para "${empName}".\n\nSi este adelanto ya salió de Caja POS, Banco o Contabilidad, también se revertirá automáticamente y quedará registrado en la Bitácora de Auditoría.`,
+      confirmText: 'Sí, Eliminar y Revertir',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de eliminación'
     });
-    if (!ok) return;
+    if (!motivo) return;
+    const toastId = toast.loading('Eliminando deuda y revirtiendo movimientos vinculados...');
     try {
-      await remove(ref(rtdb, `deudas_empleados/${d.id}`));
-      toast.success('Registro eliminado de RRHH');
+      const res = await reverseAndDeleteEmployeeDebt(d, user?.nombre_completo || 'SuperAdmin', motivo);
+      const revTxt = (res.reversedCash > 0 || res.reversedBank > 0)
+        ? ` (Caja revertida: C$ ${res.reversedCash.toFixed(2)}, Banco: C$ ${res.reversedBank.toFixed(2)})`
+        : '';
+      toast.success(`Registro eliminado y auditado${revTxt}`, { id: toastId });
     } catch (err) {
-      toast.error('Error al eliminar: ' + err.message);
+      toast.error('No se pudo eliminar: ' + err.message, { id: toastId, duration: 6000 });
     }
   };
 

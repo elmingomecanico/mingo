@@ -3,65 +3,128 @@ import { rtdb } from '../firebase';
 import { formatDateNI } from './dateUtils';
 
 /**
- * Anula y elimina una Factura de Venta revirtiendo de forma íntegra y atómica todos sus efectos:
- * 1. Reintegra el stock físico al inventario de la sucursal correspondiente (`runTransaction`).
- * 2. Registra la entrada por reversión en el `kardex` con saldos exactos.
- * 3. Descuenta el monto del turno de caja (`turnos_caja`) si fue en efectivo.
- * 4. Revierte el saldo en `cuentas_bancarias` y elimina el registro en `movimientos_bancarios` si fue Tarjeta/Transferencia.
- * 5. Elimina las cuentas por cobrar (`cxc`), deudas de empleado (`deudas_empleados`), órdenes de trabajo (`ordenes_trabajo`) y movimientos contables asociados.
- * 6. Elimina el documento de `ventas/{id}`.
+ * Construye un registro normalizado para la bitácora inmutable `auditoria_sistema`.
  */
-export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin') => {
+const buildAuditRecord = ({
+  modulo = 'Sistema',
+  accion = 'ACCION',
+  entidadId = null,
+  referencia = '',
+  sucursal = 'SUC-01',
+  usuario = 'Sistema',
+  autorizadoPor = null,
+  motivo = '',
+  monto = 0,
+  resumen = '',
+  snapshotAntes = null
+} = {}) => {
+  const auditKey = push(ref(rtdb, 'auditoria_sistema')).key;
+  return {
+    key: auditKey,
+    record: {
+      id: auditKey,
+      fecha: new Date().toISOString(),
+      modulo,
+      accion,
+      entidad_id: entidadId || null,
+      referencia: String(referencia || ''),
+      sucursal: sucursal || 'SUC-01',
+      usuario: usuario || 'Sistema',
+      autorizado_por: autorizadoPor?.nombre_completo || autorizadoPor?.usuario || (typeof autorizadoPor === 'string' ? autorizadoPor : null),
+      autorizado_por_rol: autorizadoPor?.rol || null,
+      motivo: String(motivo || '').trim(),
+      monto: Number(monto || 0),
+      resumen: String(resumen || '').trim(),
+      snapshot_antes: snapshotAntes || null
+    }
+  };
+};
+
+/**
+ * Escribe un registro append-only en `auditoria_sistema` sin bloquear flujos si ocurre un error menor.
+ */
+export const logSystemAudit = async (params = {}) => {
+  try {
+    const { key, record } = buildAuditRecord(params);
+    await update(ref(rtdb), {
+      [`auditoria_sistema/${key}`]: record
+    });
+    return key;
+  } catch (err) {
+    console.warn('No se pudo registrar auditoría del sistema:', err);
+    return null;
+  }
+};
+
+/**
+ * Anula lógicamente una Factura de Venta (soft delete) revirtiendo de forma íntegra sus efectos:
+ * 1. Reintegra únicamente el stock NO devuelto previamente (`cantidad - cantidad_devuelta`).
+ * 2. Registra la entrada por reversión en el `kardex` con saldos exactos.
+ * 3. Descuenta el monto neto no devuelto del turno de caja (`turnos_caja`) si fue en efectivo.
+ * 4. Revierte el saldo en `cuentas_bancarias` y elimina el registro en `movimientos_bancarios` si fue Tarjeta/Transferencia.
+ * 5. Elimina cuentas por cobrar (`cxc`), deudas de empleado (`deudas_empleados`), movimientos contables y custodia asociados;
+ *    marca las órdenes de trabajo (`ordenes_trabajo`) como `Cancelada`.
+ * 6. Marca `ventas/{id}` como `estado: 'Anulada'` conservando el folio y datos de auditoría.
+ */
+export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', motivo = '') => {
   if (!venta || !venta.id) throw new Error('Datos de venta inválidos');
+  if (venta.estado === 'Anulada') {
+    throw new Error('Esta factura ya fue anulada previamente.');
+  }
 
   const saleId = venta.id;
   const numFactura = venta.numero_factura || saleId;
   const branchId = venta.sucursal || 'SUC-01';
+  const nowIso = new Date().toISOString();
+  const cleanMotivo = String(motivo || '').trim() || 'Anulación administrativa';
   const multiUpdates = {};
 
-  // 1. Revertir Stock de productos y preparar líneas de Kardex con valores transaccionales reales
+  // 1. Revertir Stock de productos NO devueltos y preparar líneas de Kardex con valores transaccionales reales
   if (Array.isArray(venta.items)) {
     for (const item of venta.items) {
       const prodId = item.id_producto || item.id;
-      const qty = Number(item.cantidad || item.qty || 0);
-      if (item.type !== 'servicio' && prodId && qty > 0) {
+      const qtyOrig = Number(item.cantidad || item.qty || 0);
+      const qtyDev = Number(item.cantidad_devuelta || 0);
+      const qtyToRestore = Math.max(0, Math.round((qtyOrig - qtyDev) * 1000) / 1000);
+      if (item.type !== 'servicio' && prodId && qtyToRestore > 0) {
         const stockRef = ref(rtdb, `inventario/${branchId}/${prodId}/stock_actual`);
         const txRes = await runTransaction(stockRef, (current) => {
-          return Math.round(((Number(current) || 0) + qty) * 1000) / 1000;
+          return Math.round(((Number(current) || 0) + qtyToRestore) * 1000) / 1000;
         });
 
         const stockNuevo = Math.round((Number(txRes.snapshot.val()) || 0) * 1000) / 1000;
-        const stockAnterior = Math.round((stockNuevo - qty) * 1000) / 1000;
+        const stockAnterior = Math.round((stockNuevo - qtyToRestore) * 1000) / 1000;
 
         const kardexKey = push(ref(rtdb, 'kardex')).key;
         multiUpdates[`kardex/${kardexKey}`] = {
-          fecha: new Date().toISOString(),
+          fecha: nowIso,
           id_sucursal: branchId,
           id_producto: prodId,
           nombre_producto: item.name || item.nombre || 'Producto',
           tipo_movimiento: 'Entrada por Anulación de Venta',
-          cantidad: qty,
+          cantidad: qtyToRestore,
           id_referencia: numFactura,
           stock_anterior: stockAnterior,
           stock_nuevo: stockNuevo,
+          motivo: cleanMotivo,
           usuario: usuarioNombre
         };
       }
     }
   }
 
-  // 2. Si la venta estuvo asociada a un turno de caja, ajustar los acumuladores del turno
+  // 2. Si la venta estuvo asociada a un turno de caja, ajustar los acumuladores del turno (descontando lo ya devuelto)
   if (venta.id_turno) {
     const turnoRef = ref(rtdb, `turnos_caja/${venta.id_turno}`);
     const turnoSnap = await get(turnoRef);
     if (turnoSnap.exists()) {
       await runTransaction(turnoRef, (t) => {
         if (!t) return t;
-        const montoTotal = Number(venta.total || 0);
+        const montoTotalNeto = Math.max(0, Number(venta.total || 0) - Number(venta.total_devuelto || 0));
         const montoProd = Number(venta.total_productos || 0);
         const montoServ = Number(venta.total_servicios || 0);
         if (venta.metodo_pago === 'Efectivo') {
-          t.total_ventas_efectivo = Math.max(0, (Number(t.total_ventas_efectivo) || 0) - montoTotal);
+          t.total_ventas_efectivo = Math.max(0, (Number(t.total_ventas_efectivo) || 0) - montoTotalNeto);
         }
         t.total_ventas_productos = Math.max(0, (Number(t.total_ventas_productos) || 0) - montoProd);
         t.total_ventas_servicios = Math.max(0, (Number(t.total_ventas_servicios) || 0) - montoServ);
@@ -119,13 +182,16 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin') 
     }
   }
 
-  // 6. Eliminar Órdenes de Trabajo vinculadas a esta factura
+  // 6. Marcar Órdenes de Trabajo vinculadas como Cancelada (soft delete para trazabilidad)
   const otSnap = await get(ref(rtdb, 'ordenes_trabajo'));
   if (otSnap.exists()) {
     const otData = otSnap.val();
     for (const [otId, ot] of Object.entries(otData)) {
       if (ot.id_factura === saleId || (numFactura && ot.numero_factura === numFactura)) {
-        multiUpdates[`ordenes_trabajo/${otId}`] = null;
+        multiUpdates[`ordenes_trabajo/${otId}/estado`] = 'Cancelada';
+        multiUpdates[`ordenes_trabajo/${otId}/fecha_cancelacion`] = nowIso;
+        multiUpdates[`ordenes_trabajo/${otId}/cancelada_por`] = usuarioNombre;
+        multiUpdates[`ordenes_trabajo/${otId}/motivo_cancelacion`] = `Factura ${numFactura} anulada: ${cleanMotivo}`;
       }
     }
   }
@@ -156,28 +222,79 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin') 
     }
   }
 
-  // 9. Eliminar el registro de la venta
-  multiUpdates[`ventas/${saleId}`] = null;
+  // 9. Anulación lógica de la venta (conserva folio correlativo y evidencia de auditoría)
+  multiUpdates[`ventas/${saleId}/estado`] = 'Anulada';
+  multiUpdates[`ventas/${saleId}/fecha_anulacion`] = nowIso;
+  multiUpdates[`ventas/${saleId}/anulada_por`] = usuarioNombre;
+  multiUpdates[`ventas/${saleId}/motivo_anulacion`] = cleanMotivo;
 
-  // Ejecutar borrado en cascada en un único paquete atómico
+  // 10. Registrar en bitácora inmutable de auditoría
+  const audit = buildAuditRecord({
+    modulo: 'Ventas',
+    accion: 'ANULAR_FACTURA',
+    entidadId: saleId,
+    referencia: numFactura,
+    sucursal: branchId,
+    usuario: usuarioNombre,
+    motivo: cleanMotivo,
+    monto: Number(venta.total || 0),
+    resumen: `Factura ${numFactura} anulada (${venta.metodo_pago || 'Efectivo'}). Cliente: ${venta.nombre_empleado_deudor || venta.nombre_cliente || 'Mostrador'}.`,
+    snapshotAntes: {
+      numero_factura: numFactura,
+      fecha: venta.fecha || null,
+      cliente: venta.nombre_empleado_deudor || venta.nombre_cliente || 'Mostrador',
+      metodo_pago: venta.metodo_pago || 'Efectivo',
+      total: Number(venta.total || 0),
+      total_devuelto: Number(venta.total_devuelto || 0),
+      cajero: venta.cajero || 'POS',
+      items_count: Array.isArray(venta.items) ? venta.items.length : 0
+    }
+  });
+  multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
+
+  // Ejecutar reversión y anulación en un único paquete atómico
   await update(ref(rtdb), multiUpdates);
 };
 
 /**
- * Anula y elimina una Factura de Compra revirtiendo de forma íntegra y atómica todos sus efectos:
+ * Anula lógicamente una Factura de Compra (soft delete) revirtiendo sus efectos:
+ * 0. Bloquea si la CxP vinculada ya tiene abonos registrados.
  * 1. Resta del inventario de la sucursal las unidades físicas que habían ingresado por esa compra (`runTransaction`).
  * 2. Registra la salida por anulación en el `kardex`.
- * 3. Elimina la Cuenta por Pagar (`cxp`) vinculada.
+ * 3. Elimina la Cuenta por Pagar (`cxp`) vinculada (sin abonos).
  * 4. Elimina el movimiento contable de egreso (`movimientos_contables`) y revierte banco si aplica.
- * 5. Elimina el documento `compras/{id}`.
+ * 5. Marca `compras/{id}` como `estado: 'Anulada'` conservando historial y auditoría.
  */
-export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdmin') => {
+export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdmin', motivo = '') => {
   if (!compra || !compra.id) throw new Error('Datos de compra inválidos');
+  if (compra.estado === 'Anulada') {
+    throw new Error('Esta compra ya fue anulada previamente.');
+  }
 
   const compraId = compra.id;
   const numFactura = compra.numero_factura || compraId;
   const branchId = compra.sucursal || 'SUC-01';
+  const nowIso = new Date().toISOString();
+  const cleanMotivo = String(motivo || '').trim() || 'Anulación administrativa de compra';
   const multiUpdates = {};
+
+  // 0. Validar primero CxP vinculada ANTES de tocar inventario
+  const cxpSnap = await get(ref(rtdb, 'cxp'));
+  const cxpIdsToDelete = [];
+  if (cxpSnap.exists()) {
+    const cxpData = cxpSnap.val();
+    for (const [cxpId, cxp] of Object.entries(cxpData)) {
+      if (cxp.id_compra === compraId || (numFactura && cxp.numero_factura === numFactura && cxp.id_proveedor === compra.id_proveedor)) {
+        const hasAbonos =
+          (Array.isArray(cxp.historial_abonos) && cxp.historial_abonos.length > 0) ||
+          Number(cxp.saldo_pendiente) < Number(cxp.monto_total) - 0.01;
+        if (hasAbonos) {
+          throw new Error(`No se puede anular esta compra porque la Cuenta por Pagar "${cxp.numero_factura || numFactura}" ya tiene abonos registrados.`);
+        }
+        cxpIdsToDelete.push(cxpId);
+      }
+    }
+  }
 
   // 1. Descontar del inventario las unidades que ingresaron en esta compra
   if (Array.isArray(compra.items)) {
@@ -195,7 +312,7 @@ export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdm
 
         const kardexKey = push(ref(rtdb, 'kardex')).key;
         multiUpdates[`kardex/${kardexKey}`] = {
-          fecha: new Date().toISOString(),
+          fecha: nowIso,
           id_sucursal: branchId,
           id_producto: prodId,
           nombre_producto: item.nombre || item.name || 'Producto',
@@ -204,21 +321,16 @@ export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdm
           id_referencia: numFactura,
           stock_anterior: stockAnterior,
           stock_nuevo: stockNuevo,
+          motivo: cleanMotivo,
           usuario: usuarioNombre
         };
       }
     }
   }
 
-  // 2. Eliminar Cuentas por Pagar (CxP) asociadas a esta compra
-  const cxpSnap = await get(ref(rtdb, 'cxp'));
-  if (cxpSnap.exists()) {
-    const cxpData = cxpSnap.val();
-    for (const [cxpId, cxp] of Object.entries(cxpData)) {
-      if (cxp.id_compra === compraId || (numFactura && cxp.numero_factura === numFactura && cxp.id_proveedor === compra.id_proveedor)) {
-        multiUpdates[`cxp/${cxpId}`] = null;
-      }
-    }
+  // 2. Eliminar Cuentas por Pagar (CxP) sin abonos asociadas a esta compra
+  for (const cxpId of cxpIdsToDelete) {
+    multiUpdates[`cxp/${cxpId}`] = null;
   }
 
   // 3. Eliminar Movimientos Contables asociados a esta compra
@@ -249,8 +361,33 @@ export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdm
     }
   }
 
-  // 5. Eliminar el registro de compra
-  multiUpdates[`compras/${compraId}`] = null;
+  // 5. Anulación lógica del registro de compra
+  multiUpdates[`compras/${compraId}/estado`] = 'Anulada';
+  multiUpdates[`compras/${compraId}/fecha_anulacion`] = nowIso;
+  multiUpdates[`compras/${compraId}/anulada_por`] = usuarioNombre;
+  multiUpdates[`compras/${compraId}/motivo_anulacion`] = cleanMotivo;
+
+  // 6. Registrar en bitácora inmutable de auditoría
+  const audit = buildAuditRecord({
+    modulo: 'Compras',
+    accion: 'ANULAR_COMPRA',
+    entidadId: compraId,
+    referencia: numFactura,
+    sucursal: branchId,
+    usuario: usuarioNombre,
+    motivo: cleanMotivo,
+    monto: Number(compra.total || 0),
+    resumen: `Compra ${numFactura} anulada. Proveedor: ${compra.nombre_proveedor || 'Proveedor'} (${compra.metodo_pago || 'Contado'}).`,
+    snapshotAntes: {
+      numero_factura: numFactura,
+      fecha: compra.fecha || null,
+      proveedor: compra.nombre_proveedor || 'Proveedor',
+      metodo_pago: compra.metodo_pago || 'Contado',
+      total: Number(compra.total || 0),
+      total_unidades: Number(compra.total_unidades || 0)
+    }
+  });
+  multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
 
   await update(ref(rtdb), multiUpdates);
 };
@@ -297,7 +434,7 @@ export const validateClienteDeletion = async (clienteId) => {
   // 3. Historial de facturas de venta asociadas
   if (ventasSnap.exists()) {
     const ventasCliente = Object.values(ventasSnap.val()).filter(
-      (v) => v && v.id_cliente === clienteId && v.estado !== 'Anulado'
+      (v) => v && v.id_cliente === clienteId && v.estado !== 'Anulada' && v.estado !== 'Anulado'
     );
     if (ventasCliente.length > 0) {
       const folios = ventasCliente.map((v) => v.numero_factura || v.id).slice(0, 5).join(', ');
@@ -352,7 +489,7 @@ export const validateProveedorDeletion = async (proveedorId) => {
 
   if (comprasSnap.exists()) {
     const comprasProv = Object.values(comprasSnap.val()).filter(
-      (c) => c && c.id_proveedor === proveedorId
+      (c) => c && c.id_proveedor === proveedorId && c.estado !== 'Anulada'
     );
     if (comprasProv.length > 0) {
       razones.push(`• ${comprasProv.length} compra(s) registrada(s) en el historial de entradas.`);
@@ -379,10 +516,91 @@ export const validateProveedorDeletion = async (proveedorId) => {
 };
 
 /**
- * Elimina un producto de forma limpia en el catálogo maestro, en el nodo de imágenes WebP
- * y en todas las sucursales de inventario registradas.
+ * Verifica si un producto puede borrarse físicamente o si debe archivarse (`Inactivo`).
  */
-export const deleteProductCleanly = async (prodId) => {
+export const validateProductDeletion = async (prodId) => {
+  if (!prodId) return { canDelete: false, reasons: ['ID de producto inválido.'], message: 'ID de producto inválido.' };
+
+  const [invSnap, entregasSnap, ventasSnap, comprasSnap, kardexSnap] = await Promise.all([
+    get(ref(rtdb, 'inventario')),
+    get(ref(rtdb, 'pendientes_entrega')),
+    get(ref(rtdb, 'ventas')),
+    get(ref(rtdb, 'compras')),
+    get(ref(rtdb, 'kardex'))
+  ]);
+
+  const reasons = [];
+
+  if (invSnap.exists()) {
+    const branches = invSnap.val();
+    const conStock = [];
+    for (const [bKey, bMap] of Object.entries(branches)) {
+      if (bMap && typeof bMap === 'object' && bMap[prodId]) {
+        const st = Number(bMap[prodId].stock_actual || 0);
+        if (Math.abs(st) > 0.0001) {
+          conStock.push(`${bKey}: ${st}`);
+        }
+      }
+    }
+    if (conStock.length > 0) {
+      reasons.push(`• Tiene existencias registradas (${conStock.join(', ')}).`);
+    }
+  }
+
+  if (entregasSnap.exists()) {
+    const enCustodia = Object.values(entregasSnap.val()).filter((e) => {
+      if (!e || e.estado === 'Entregado' || e.estado === 'Cancelado') return false;
+      return Array.isArray(e.items) && e.items.some((it) => (it.id_producto || it.id) === prodId && Number(it.cantidad_pendiente || 0) > 0);
+    });
+    if (enCustodia.length > 0) {
+      reasons.push(`• Tiene ${enCustodia.length} orden(es) pendiente(s) de entrega en custodia.`);
+    }
+  }
+
+  if (ventasSnap.exists()) {
+    const enVentas = Object.values(ventasSnap.val()).filter(
+      (v) => v && v.estado !== 'Anulada' && Array.isArray(v.items) && v.items.some((it) => (it.id_producto || it.id) === prodId)
+    );
+    if (enVentas.length > 0) {
+      reasons.push(`• Aparece en ${enVentas.length} factura(s) de venta.`);
+    }
+  }
+
+  if (comprasSnap.exists()) {
+    const enCompras = Object.values(comprasSnap.val()).filter(
+      (c) => c && c.estado !== 'Anulada' && Array.isArray(c.items) && c.items.some((it) => (it.id_producto || it.id) === prodId)
+    );
+    if (enCompras.length > 0) {
+      reasons.push(`• Aparece en ${enCompras.length} factura(s) de compra.`);
+    }
+  }
+
+  if (kardexSnap.exists()) {
+    const enKardex = Object.values(kardexSnap.val()).filter((k) => k && k.id_producto === prodId);
+    if (enKardex.length > 0) {
+      reasons.push(`• Tiene ${enKardex.length} movimiento(s) en el historial de Kardex.`);
+    }
+  }
+
+  if (reasons.length > 0) {
+    return {
+      canDelete: false,
+      reasons,
+      message:
+        `No se recomienda eliminar físicamente este producto porque tiene información vinculada:\n\n` +
+        `${reasons.join('\n')}\n\n` +
+        `Para proteger la integridad histórica y contable, puedes "Desactivar / Archivar" este producto. Así dejará de aparecer en Caja POS y en la Tienda Online, pero conservará su historial intacto.`
+    };
+  }
+
+  return { canDelete: true, reasons: [], message: '' };
+};
+
+/**
+ * Elimina un producto de forma limpia en el catálogo maestro, en el nodo de imágenes WebP
+ * y en todas las sucursales de inventario registradas, dejando registro en auditoría.
+ */
+export const deleteProductCleanly = async (prodId, usuarioNombre = 'SuperAdmin', motivo = '', productSnapshot = null) => {
   if (!prodId) return;
   const multiUpdates = {
     [`productos/${prodId}`]: null,
@@ -400,7 +618,231 @@ export const deleteProductCleanly = async (prodId) => {
     }
   }
 
+  const audit = buildAuditRecord({
+    modulo: 'Inventario',
+    accion: 'ELIMINAR_PRODUCTO',
+    entidadId: prodId,
+    referencia: productSnapshot?.codigo_visible || prodId,
+    sucursal: 'GLOBAL',
+    usuario: usuarioNombre,
+    motivo: motivo || 'Eliminación de producto sin historial',
+    monto: Number(productSnapshot?.price || 0),
+    resumen: `Producto eliminado: ${productSnapshot?.name || prodId}.`,
+    snapshotAntes: productSnapshot
+      ? {
+          codigo_visible: productSnapshot.codigo_visible || prodId,
+          name: productSnapshot.name || '',
+          price: Number(productSnapshot.price || 0),
+          cost: Number(productSnapshot.cost || 0)
+        }
+      : null
+  });
+  multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
+
   await update(ref(rtdb), multiUpdates);
+};
+
+/**
+ * Verifica si un servicio del catálogo puede eliminarse o si debe desactivarse.
+ */
+export const validateServiceDeletion = async (serviceId) => {
+  if (!serviceId) return { canDelete: false, message: 'ID de servicio inválido.' };
+  const [otSnap, ventasSnap] = await Promise.all([
+    get(ref(rtdb, 'ordenes_trabajo')),
+    get(ref(rtdb, 'ventas'))
+  ]);
+
+  const reasons = [];
+  if (otSnap.exists()) {
+    const enOT = Object.values(otSnap.val()).filter(
+      (ot) => ot && Array.isArray(ot.servicios) && ot.servicios.some((s) => (s.id_servicio || s.id) === serviceId)
+    );
+    if (enOT.length > 0) reasons.push(`• Está vinculado a ${enOT.length} orden(es) de taller.`);
+  }
+  if (ventasSnap.exists()) {
+    const enVentas = Object.values(ventasSnap.val()).filter(
+      (v) => v && v.estado !== 'Anulada' && Array.isArray(v.items) && v.items.some((it) => it.type === 'servicio' && (it.id_producto || it.id) === serviceId)
+    );
+    if (enVentas.length > 0) reasons.push(`• Aparece en ${enVentas.length} factura(s) de venta.`);
+  }
+
+  if (reasons.length > 0) {
+    return {
+      canDelete: false,
+      message:
+        `Este servicio tiene historial vinculado:\n\n${reasons.join('\n')}\n\n` +
+        `Para no alterar reportes ni comisiones pasadas, puedes "Desactivar" el servicio (dejará de aparecer en POS y Tienda Online).`
+    };
+  }
+  return { canDelete: true, message: '' };
+};
+
+/**
+ * Verifica si una caja registradora tiene turnos abiertos o cerrados antes de eliminarla.
+ */
+export const validateCajaDeletion = async (cajaId) => {
+  if (!cajaId) return { canDelete: false, hasOpenShift: false, shiftsCount: 0, message: 'ID de caja inválido.' };
+  const turnosSnap = await get(ref(rtdb, 'turnos_caja'));
+  if (!turnosSnap.exists()) {
+    return { canDelete: true, hasOpenShift: false, shiftsCount: 0, message: '' };
+  }
+  const turnos = Object.values(turnosSnap.val()).filter((t) => t && t.id_caja === cajaId);
+  const hasOpenShift = turnos.some((t) => t.estado === 'Abierta');
+  if (hasOpenShift) {
+    return {
+      canDelete: false,
+      hasOpenShift: true,
+      shiftsCount: turnos.length,
+      message: 'No puedes eliminar ni desactivar esta caja porque tiene un turno abierto en este momento.'
+    };
+  }
+  if (turnos.length > 0) {
+    return {
+      canDelete: false,
+      hasOpenShift: false,
+      shiftsCount: turnos.length,
+      message: `Esta caja tiene ${turnos.length} turno(s) histórico(s) registrado(s). Para preservar la auditoría de cierres, puedes "Desactivar" la caja en lugar de eliminarla.`
+    };
+  }
+  return { canDelete: true, hasOpenShift: false, shiftsCount: 0, message: '' };
+};
+
+/**
+ * Verifica si un turno de caja puede eliminarse (bloquea turnos cerrados o con facturas/movimientos).
+ */
+export const validateTurnoDeletion = async (turno) => {
+  if (!turno || !turno.id) return { canDelete: false, message: 'Turno inválido.' };
+  if (turno.estado === 'Cerrada') {
+    return {
+      canDelete: false,
+      message: `El turno "${turno.numero_turno || turno.id}" está CERRADO. Por integridad y auditoría de arqueos, los turnos cerrados no pueden eliminarse.`
+    };
+  }
+  const [ventasSnap, movSnap] = await Promise.all([
+    get(ref(rtdb, 'ventas')),
+    get(ref(rtdb, 'movimientos_caja'))
+  ]);
+  if (ventasSnap.exists()) {
+    const vCount = Object.values(ventasSnap.val()).filter((v) => v && v.id_turno === turno.id).length;
+    if (vCount > 0) {
+      return {
+        canDelete: false,
+        message: `El turno "${turno.numero_turno || turno.id}" tiene ${vCount} factura(s) vinculada(s). Anula primero esas facturas o realiza el cierre normal del turno.`
+      };
+    }
+  }
+  if (movSnap.exists()) {
+    const mCount = Object.values(movSnap.val()).filter((m) => m && m.id_turno === turno.id).length;
+    if (mCount > 0) {
+      return {
+        canDelete: false,
+        message: `El turno "${turno.numero_turno || turno.id}" tiene ${mCount} salida(s) de efectivo registrada(s). No puede eliminarse con movimientos activos.`
+      };
+    }
+  }
+  return { canDelete: true, message: '' };
+};
+
+/**
+ * Elimina una deuda/adelanto de empleado revirtiendo cualquier salida de caja POS,
+ * asiento contable o movimiento bancario vinculado, y registra auditoría inmutable.
+ */
+export const reverseAndDeleteEmployeeDebt = async (deuda, usuarioNombre = 'SuperAdmin', motivo = '') => {
+  if (!deuda || !deuda.id) throw new Error('Deuda de empleado inválida');
+
+  const montoOrig = Number(deuda.monto_total || 0);
+  const saldoPend = Number(deuda.saldo_pendiente ?? montoOrig);
+  if (deuda.estado === 'Pagado' || saldoPend < montoOrig - 0.01) {
+    throw new Error('No se puede eliminar esta deuda porque ya tiene deducciones aplicadas en nómina o pagos registrados.');
+  }
+
+  const cleanMotivo = String(motivo || '').trim() || 'Eliminación administrativa de deuda/adelanto';
+  const multiUpdates = {
+    [`deudas_empleados/${deuda.id}`]: null
+  };
+
+  const [movCajaSnap, movContSnap, movBancSnap] = await Promise.all([
+    get(ref(rtdb, 'movimientos_caja')),
+    get(ref(rtdb, 'movimientos_contables')),
+    get(ref(rtdb, 'movimientos_bancarios'))
+  ]);
+
+  let reversedCash = 0;
+  let reversedBank = 0;
+  let removedMovCont = 0;
+
+  if (movCajaSnap.exists()) {
+    for (const [mcId, mc] of Object.entries(movCajaSnap.val())) {
+      if (mc && mc.id_deuda_empleado === deuda.id) {
+        const montoMc = Number(mc.monto_cordobas ?? mc.monto ?? 0);
+        multiUpdates[`movimientos_caja/${mcId}`] = null;
+        if (mc.id_turno) {
+          multiUpdates[`turnos_caja/${mc.id_turno}/movimientos/${mcId}`] = null;
+          if (montoMc > 0) {
+            await runTransaction(ref(rtdb, `turnos_caja/${mc.id_turno}/total_salidas_efectivo`), (cur) => {
+              return Math.max(0, Number(((Number(cur) || 0) - montoMc).toFixed(2)));
+            });
+          }
+        }
+        reversedCash += montoMc;
+      }
+    }
+  }
+
+  if (movContSnap.exists()) {
+    for (const [mId, m] of Object.entries(movContSnap.val())) {
+      if (m && m.id_referencia === deuda.id) {
+        multiUpdates[`movimientos_contables/${mId}`] = null;
+        removedMovCont += 1;
+        if (m.id_cuenta_bancaria && Number(m.monto || 0) > 0) {
+          const delta = m.tipo === 'Ingreso' ? -Number(m.monto) : Number(m.monto);
+          await runTransaction(ref(rtdb, `cuentas_bancarias/${m.id_cuenta_bancaria}/saldo_actual`), (cur) => {
+            return Number(((Number(cur) || 0) + delta).toFixed(2));
+          });
+          reversedBank += Math.abs(delta);
+        }
+      }
+    }
+  }
+
+  if (movBancSnap.exists()) {
+    for (const [mbId, mb] of Object.entries(movBancSnap.val())) {
+      if (mb && (mb.id_deuda_empleado === deuda.id || mb.id_referencia === deuda.id)) {
+        if (reversedBank === 0 && mb.id_cuenta && Number(mb.monto || 0) > 0) {
+          const delta = mb.tipo === 'Ingreso' ? -Number(mb.monto) : Number(mb.monto);
+          await runTransaction(ref(rtdb, `cuentas_bancarias/${mb.id_cuenta}/saldo_actual`), (cur) => {
+            return Number(((Number(cur) || 0) + delta).toFixed(2));
+          });
+          reversedBank += Math.abs(delta);
+        }
+        multiUpdates[`movimientos_bancarios/${mbId}`] = null;
+      }
+    }
+  }
+
+  const audit = buildAuditRecord({
+    modulo: 'RRHH',
+    accion: 'ELIMINAR_DEUDA_EMPLEADO',
+    entidadId: deuda.id,
+    referencia: deuda.numero_factura || deuda.tipo || 'Deuda',
+    sucursal: deuda.sucursal || 'SUC-01',
+    usuario: usuarioNombre,
+    motivo: cleanMotivo,
+    monto: montoOrig,
+    resumen: `Deuda/adelanto eliminado (${deuda.tipo || 'Deuda'}) de ${deuda.nombre_empleado || deuda.id_empleado || 'Empleado'}. Reversión caja: C$ ${reversedCash.toFixed(2)}, banco: C$ ${reversedBank.toFixed(2)}, asientos contables eliminados: ${removedMovCont}.`,
+    snapshotAntes: {
+      tipo: deuda.tipo || '',
+      empleado: deuda.nombre_empleado || '',
+      motivo_original: deuda.motivo || '',
+      monto_total: montoOrig,
+      saldo_pendiente: saldoPend,
+      desembolso_etiqueta: deuda.desembolso_etiqueta || ''
+    }
+  });
+  multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
+
+  await update(ref(rtdb), multiUpdates);
+  return { reversedCash, reversedBank, removedMovCont };
 };
 
 /**
@@ -408,8 +850,9 @@ export const deleteProductCleanly = async (prodId) => {
  * 1. Salida vinculada en `movimientos_caja` y `turnos_caja/{id_turno}/movimientos` + `total_salidas_efectivo`.
  * 2. Saldo bancario y registro en `movimientos_bancarios` si afectó una cuenta bancaria.
  * 3. Marca de desembolso en `deudas_empleados` si el asiento nació de un adelanto/préstamo RRHH.
+ * 4. Registro en bitácora inmutable `auditoria_sistema`.
  */
-export const reverseAndDeleteContableMov = async (rawMov = {}, movId, movCajaList = []) => {
+export const reverseAndDeleteContableMov = async (rawMov = {}, movId, movCajaList = [], usuarioNombre = 'SuperAdmin', motivo = '') => {
   if (!movId) throw new Error('ID de movimiento contable inválido');
 
   const multiUpdates = {
@@ -479,14 +922,35 @@ export const reverseAndDeleteContableMov = async (rawMov = {}, movId, movCajaLis
     }
   }
 
+  const audit = buildAuditRecord({
+    modulo: 'Contabilidad',
+    accion: 'ELIMINAR_ASIENTO_CONTABLE',
+    entidadId: movId,
+    referencia: rawMov.numero_comprobante || movId,
+    sucursal: rawMov.sucursal || 'SUC-01',
+    usuario: usuarioNombre,
+    motivo: String(motivo || '').trim() || 'Anulación de asiento contable',
+    monto: Number(rawMov.monto || 0),
+    resumen: `${rawMov.tipo || 'Movimiento'} eliminado: ${rawMov.concepto || rawMov.descripcion || rawMov.categoria || ''}.`,
+    snapshotAntes: {
+      tipo: rawMov.tipo || '',
+      categoria: rawMov.categoria || '',
+      concepto: rawMov.concepto || rawMov.descripcion || '',
+      metodo_pago: rawMov.metodo_pago || '',
+      beneficiario: rawMov.beneficiario || '',
+      usuario_original: rawMov.usuario || ''
+    }
+  });
+  multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
+
   await update(ref(rtdb), multiUpdates);
 };
 
 /**
  * Elimina un movimiento huérfano de `movimientos_caja` (y del turno correspondiente)
- * descontando su monto de `total_salidas_efectivo`.
+ * descontando su monto de `total_salidas_efectivo` y registrando auditoría.
  */
-export const reverseAndDeleteCashMov = async (mc) => {
+export const reverseAndDeleteCashMov = async (mc, usuarioNombre = 'SuperAdmin', motivo = '') => {
   if (!mc || !mc.id) throw new Error('Movimiento de caja inválido');
 
   const multiUpdates = {
@@ -512,6 +976,25 @@ export const reverseAndDeleteCashMov = async (mc) => {
     }
   }
 
+  const audit = buildAuditRecord({
+    modulo: 'Caja POS',
+    accion: 'ELIMINAR_SALIDA_CAJA',
+    entidadId: mc.id,
+    referencia: mc.numero_turno || mc.id,
+    sucursal: mc.sucursal || 'SUC-01',
+    usuario: usuarioNombre,
+    motivo: String(motivo || '').trim() || 'Eliminación de salida de caja',
+    monto: Number(mc.monto_cordobas ?? mc.monto ?? 0),
+    resumen: `Salida de caja eliminada: ${mc.tipo || 'Salida'} - ${mc.motivo || ''}.`,
+    snapshotAntes: {
+      tipo: mc.tipo || '',
+      motivo_original: mc.motivo || '',
+      recibido_por: mc.recibido_por || '',
+      cajero: mc.cajero || ''
+    }
+  });
+  multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
+
   await update(ref(rtdb), multiUpdates);
 };
 
@@ -529,6 +1012,17 @@ export const logPosSupervisorAudit = async ({
 } = {}) => {
   try {
     const auditKey = push(ref(rtdb, 'auditoria_pos_autorizaciones')).key;
+    const sysAudit = buildAuditRecord({
+      modulo: 'Caja POS',
+      accion,
+      referencia,
+      sucursal,
+      usuario: cajero,
+      autorizadoPor,
+      motivo: detalle,
+      monto,
+      resumen: detalle
+    });
     await update(ref(rtdb), {
       [`auditoria_pos_autorizaciones/${auditKey}`]: {
         id: auditKey,
@@ -542,7 +1036,8 @@ export const logPosSupervisorAudit = async ({
         autorizado_por_rol: autorizadoPor?.rol || 'N/A',
         referencia,
         monto: Number(monto || 0)
-      }
+      },
+      [`auditoria_sistema/${sysAudit.key}`]: sysAudit.record
     });
   } catch (err) {
     console.warn('No se pudo registrar auditoría POS:', err);
@@ -1391,9 +1886,10 @@ const round2Payroll = (n) => Math.round((Number(n) || 0) * 100) / 100;
  *   en `deudas_empleados` y elimina el asiento contable vinculado en `movimientos_contables`.
  * - Guarda un acta en `auditoria_eliminaciones_nominas`.
  */
-export const reverseAndDeletePayroll = async (nomina, usuarioNombre = 'SuperAdmin') => {
+export const reverseAndDeletePayroll = async (nomina, usuarioNombre = 'SuperAdmin', motivo = '') => {
   if (!nomina || !nomina.id) throw new Error('Nómina inválida');
 
+  const cleanMotivo = String(motivo || '').trim() || 'Eliminación administrativa de planilla';
   const multiUpdates = {
     [`nominas/${nomina.id}`]: null
   };
@@ -1456,8 +1952,29 @@ export const reverseAndDeletePayroll = async (nomina, usuarioNombre = 'SuperAdmi
     total_pagado: round2Payroll(nomina.total_pagado || 0),
     colaboradores: Array.isArray(nomina.detalles) ? nomina.detalles.length : 0,
     deudas_revertidas: restoredDebtsCount,
-    asientos_eliminados: removedMovsCount
+    asientos_eliminados: removedMovsCount,
+    motivo: cleanMotivo
   };
+
+  const sysAudit = buildAuditRecord({
+    modulo: 'RRHH / Nómina',
+    accion: 'ELIMINAR_PLANILLA',
+    entidadId: nomina.id,
+    referencia: `${nomina.fecha_inicio || ''} al ${nomina.fecha_fin || ''}`,
+    sucursal: nomina.sucursal || 'GLOBAL',
+    usuario: usuarioNombre,
+    motivo: cleanMotivo,
+    monto: round2Payroll(nomina.total_pagado || 0),
+    resumen: `Planilla (${nomina.periodicidad || 'Quincenal'}, ${nomina.estado || 'Aprobada'}) eliminada. Deudas revertidas: ${restoredDebtsCount}, asientos eliminados: ${removedMovsCount}.`,
+    snapshotAntes: {
+      periodo: `${nomina.fecha_inicio || ''} al ${nomina.fecha_fin || ''}`,
+      periodicidad: nomina.periodicidad || 'Quincenal',
+      estado_previo: nomina.estado || 'Aprobada',
+      total_pagado: round2Payroll(nomina.total_pagado || 0),
+      colaboradores: Array.isArray(nomina.detalles) ? nomina.detalles.length : 0
+    }
+  });
+  multiUpdates[`auditoria_sistema/${sysAudit.key}`] = sysAudit.record;
 
   await update(ref(rtdb), multiUpdates);
   return { restoredDebtsCount, removedMovsCount };

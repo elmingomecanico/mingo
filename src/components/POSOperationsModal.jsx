@@ -238,7 +238,7 @@ export default function POSOperationsModal({
         setSubmitting(true);
         const toastId = toast.loading(`Anulando factura ${numFac}...`);
         try {
-          await reverseAndDeleteSale(venta, `${cajeroNombre} (Aut: ${authorizer.nombre_completo})`);
+          await reverseAndDeleteSale(venta, `${cajeroNombre} (Aut: ${authorizer.nombre_completo})`, 'Anulación autorizada desde POS');
           await logPosSupervisorAudit({
             accion: 'ANULACION_FACTURA_POS',
             detalle: `Factura ${numFac} anulada y revertida. Cliente: ${venta.nombre_empleado_deudor || venta.nombre_cliente || 'Mostrador'}`,

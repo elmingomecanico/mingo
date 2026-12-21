@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
-import { reverseAndDeletePayroll, saveOrRectifyPayroll } from '../utils/integrityService';
+import { reverseAndDeletePayroll, saveOrRectifyPayroll, reverseAndDeleteEmployeeDebt } from '../utils/integrityService';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
 import { formatSucursalLabel, getDocBranch, getLocalDateKey, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
@@ -49,7 +49,7 @@ const PERMISOS_CATEGORIAS = {
 
 export default function RRHH() {
   const { user, sucursalActiva } = useAuth();
-  const { confirm } = useConfirm();
+  const { confirm, confirmWithReason } = useConfirm();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [activeTab, setActiveTab] = useState('expedientes'); // expedientes, asistencia, solicitudes, generar, historial, deudas
   
@@ -175,7 +175,7 @@ export default function RRHH() {
     // 2. Cargar órdenes de trabajo
     const unsubOT = onValue(ref(rtdb, 'ordenes_trabajo'), snap => {
       if (snap.exists()) {
-        setOrdenes(Object.keys(snap.val()).map(k => ({ id: k, ...snap.val()[k] })));
+        setOrdenes(Object.keys(snap.val()).map(k => ({ id: k, ...snap.val()[k] })).filter(ot => ot && ot.estado !== 'Cancelada'));
       }
     });
 
@@ -1006,14 +1006,24 @@ export default function RRHH() {
   const handleDeleteDeudaSuperAdmin = async (ad) => {
     if (user?.rol !== 'SuperAdmin') return;
     const empName = ad.nombre_empleado || usuarios.find(u => u.id === ad.id_empleado)?.nombre_completo || 'Empleado';
-    if (!window.confirm(`¿Eliminar el registro de ${ad.tipo} por C$ ${Number(ad.monto_total || 0).toFixed(2)} para ${empName}?`)) {
-      return;
-    }
+    const motivo = await confirmWithReason({
+      title: '¿Eliminar Deuda / Adelanto de Empleado?',
+      message: `Se eliminará el registro de ${ad.tipo} por C$ ${Number(ad.monto_total || 0).toFixed(2)} para "${empName}".\n\nSi este adelanto ya descontó dinero en Caja POS, Banco o Contabilidad, también se revertirá automáticamente y quedará registrado en Auditoría.`,
+      confirmText: 'Sí, Eliminar y Revertir',
+      cancelText: 'Cancelar',
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de eliminación'
+    });
+    if (!motivo) return;
+    const toastId = toast.loading('Eliminando deuda y revirtiendo saldos...');
     try {
-      await remove(ref(rtdb, `deudas_empleados/${ad.id}`));
-      toast.success('Registro eliminado correctamente');
+      const res = await reverseAndDeleteEmployeeDebt(ad, user?.nombre_completo || 'SuperAdmin', motivo);
+      const revTxt = (res.reversedCash > 0 || res.reversedBank > 0)
+        ? ` (Caja: C$ ${res.reversedCash.toFixed(2)}, Banco: C$ ${res.reversedBank.toFixed(2)})`
+        : '';
+      toast.success(`Registro eliminado y auditado${revTxt}`, { id: toastId });
     } catch (err) {
-      toast.error('Error al eliminar registro: ' + err.message);
+      toast.error('No se pudo eliminar: ' + err.message, { id: toastId, duration: 6000 });
     }
   };
 
@@ -1587,19 +1597,20 @@ export default function RRHH() {
   const handleDeleteNomina = async (nom) => {
     if (!isAdminOrSuper || !nom) return;
     const wasApproved = !nom.estado || nom.estado === 'Aprobada';
-    const ok = await confirm({
+    const motivo = await confirmWithReason({
       title: '¿Eliminar planilla de nómina?',
       message: wasApproved
-        ? `¿Seguro que deseas eliminar la planilla del ${formatDateNI(nom.fecha_inicio)} al ${formatDateNI(nom.fecha_fin)} (C$ ${Number(nom.total_pagado || 0).toFixed(2)})?\n\nEsta acción revertirá automáticamente:\n• Las deudas/adelantos descontados a los empleados\n• El egreso vinculado en el Libro Diario contable.`
+        ? `¿Seguro que deseas eliminar la planilla del ${formatDateNI(nom.fecha_inicio)} al ${formatDateNI(nom.fecha_fin)} (C$ ${Number(nom.total_pagado || 0).toFixed(2)})?\n\nEsta acción revertirá automáticamente:\n• Las deudas/adelantos descontados a los empleados\n• El egreso vinculado en el Libro Diario contable\n• Y quedará guardada en la Bitácora de Auditoría.`
         : `¿Seguro que deseas eliminar el borrador de planilla del ${formatDateNI(nom.fecha_inicio)} al ${formatDateNI(nom.fecha_fin)}?`,
       confirmText: 'Sí, Eliminar Planilla',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de eliminación'
     });
-    if (!ok) return;
+    if (!motivo) return;
     const toastId = toast.loading('Eliminando planilla y revirtiendo saldos...');
     try {
-      await reverseAndDeletePayroll(nom, user?.nombre_completo || 'SuperAdmin');
+      await reverseAndDeletePayroll(nom, user?.nombre_completo || 'SuperAdmin', motivo);
       toast.success('Planilla eliminada y saldos revertidos correctamente', { id: toastId });
       if (viewingNomina?.id === nom.id) setViewingNomina(null);
       if (editingNomina?.id === nom.id) handleCancelEditNomina();

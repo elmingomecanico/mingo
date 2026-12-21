@@ -14,7 +14,7 @@ import Select from 'react-select';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BancosManager from '../components/contabilidad/BancosManager';
 import AsientoApertura from '../components/contabilidad/AsientoApertura';
-import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov, reassignSaleClientReferences } from '../utils/integrityService';
+import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov, reassignSaleClientReferences, logSystemAudit } from '../utils/integrityService';
 import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, toNicaraguaDateTimeInput } from '../utils/dateUtils';
 
@@ -44,7 +44,7 @@ const CATEGORIAS_INGRESOS_DEFAULT = [
 ];
 
 export default function Contabilidad() {
-  const { confirm } = useConfirm();
+  const { confirm, confirmWithReason } = useConfirm();
   const { user, sucursalActiva } = useAuth();
   const [activeTab, setActiveTab] = useState('flujo'); // 'flujo' | 'bancos' | 'apertura' | 'cxp' | 'resultados' | 'categorias'
   
@@ -465,9 +465,9 @@ export default function Contabilidad() {
       }
     });
 
-    // 3. Compras al contado (las de crédito se contabilizan en el abono a CxP; evitar duplicar si ya existe en movimientos_contables)
+    // 3. Compras al contado (las de crédito se contabilizan en el abono a CxP; omitir anuladas y evitar duplicar si ya existe en movimientos_contables)
     compras.forEach(c => {
-      if (c.metodo_pago !== 'Crédito' && !registeredRefs.has(c.id)) {
+      if (c && c.estado !== 'Anulada' && c.metodo_pago !== 'Crédito' && !registeredRefs.has(c.id)) {
         list.push({
           id: `comp-${c.id}`,
           compraId: c.id,
@@ -968,39 +968,41 @@ export default function Contabilidad() {
       return toast.error('Solo el SuperAdministrador puede eliminar movimientos contables.');
     }
     const rawMov = tx.rawMov || {};
-    const ok = await confirm({
+    const motivo = await confirmWithReason({
       title: '¿Anular y eliminar movimiento contable?',
-      message: `¿Está seguro de eliminar "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)}?\n\nSi este movimiento descontó efectivo de Caja POS, afectó una cuenta bancaria o estuvo vinculado a un adelanto RRHH, también se revertirá automáticamente.`,
+      message: `¿Está seguro de eliminar "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)}?\n\nSi este movimiento descontó efectivo de Caja POS, afectó una cuenta bancaria o estuvo vinculado a un adelanto RRHH, también se revertirá automáticamente y quedará registrado en Auditoría.`,
       confirmText: 'Sí, Eliminar Movimiento',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de eliminación'
     });
-    if (!ok) return;
+    if (!motivo) return;
     const toastId = toast.loading('Eliminando asiento y revirtiendo saldos...');
     try {
-      await reverseAndDeleteContableMov(rawMov, tx.id, movimientosCaja);
+      await reverseAndDeleteContableMov(rawMov, tx.id, movimientosCaja, user?.nombre_completo || 'SuperAdmin', motivo);
       toast.success('Movimiento contable eliminado y saldos actualizados', { id: toastId });
     } catch (err) {
       toast.error('Error al anular: ' + err.message, { id: toastId });
     }
   };
 
-  // Anular y Eliminar Venta / Factura POS (incluyendo Crédito Empleado / CxC) desde Contabilidad (Solo SuperAdmin)
+  // Anular Venta / Factura POS (incluyendo Crédito Empleado / CxC) desde Contabilidad (Solo SuperAdmin)
   const handleDeleteVentaPOS = async (tx) => {
     if (!isSuperAdmin || !tx.rawVenta) return;
     const num = tx.rawVenta.numero_factura || tx.comprobante || tx.ventaId;
-    const ok = await confirm({
-      title: `¿Anular y Eliminar Factura ${num}?`,
-      message: `¿Estás seguro de eliminar el movimiento "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)} (registrado por ${tx.usuario})?\n\nEsta acción ejecutará una reversión completa en cascada:\n• Devolverá el stock vendido a la bodega y registrará el reingreso en Kardex\n• Eliminará la Deuda de Empleado (RRHH), Cuenta por Cobrar (CxC), Orden de Trabajo o Pendiente de Entrega vinculado\n• Revertirá el monto del turno de caja o cuenta bancaria.`,
-      confirmText: 'Sí, Anular y Eliminar',
+    const motivo = await confirmWithReason({
+      title: `¿Anular Factura ${num}?`,
+      message: `La factura "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)} (registrado por ${tx.usuario}) quedará marcada como ANULADA y se revertirán sus efectos:\n• Devolverá únicamente el stock no devuelto previamente y registrará Kardex\n• Eliminará la Deuda de Empleado (RRHH), CxC o Custodia y cancelará la OT\n• Revertirá el monto neto del turno de caja o cuenta bancaria.`,
+      confirmText: 'Sí, Anular Factura',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de anulación'
     });
-    if (!ok) return;
+    if (!motivo) return;
     const toastId = toast.loading(`Anulando ${num} y revirtiendo registros...`);
     try {
-      await reverseAndDeleteSale(tx.rawVenta, user?.nombre_completo || 'SuperAdmin');
-      toast.success(`Factura ${num} eliminada y saldos/inventario revertidos`, { id: toastId });
+      await reverseAndDeleteSale(tx.rawVenta, user?.nombre_completo || 'SuperAdmin', motivo);
+      toast.success(`Factura ${num} anulada y saldos/inventario revertidos`, { id: toastId });
     } catch (err) {
       toast.error('Error al anular factura: ' + err.message, { id: toastId });
     }
@@ -1009,41 +1011,43 @@ export default function Contabilidad() {
   // Eliminar Movimiento de Caja POS huérfano (Solo SuperAdmin)
   const handleDeleteMovCaja = async (tx) => {
     if (!isSuperAdmin || !tx.rawMovCaja) return;
-    const ok = await confirm({
+    const motivo = await confirmWithReason({
       title: '¿Eliminar salida de Caja POS?',
-      message: `¿Estás seguro de eliminar "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)}?\n\nSe descontará de las salidas del turno de caja correspondiente.`,
+      message: `¿Estás seguro de eliminar "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)}?\n\nSe descontará de las salidas del turno de caja correspondiente y quedará en Auditoría.`,
       confirmText: 'Sí, Eliminar Salida',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de eliminación'
     });
-    if (!ok) return;
+    if (!motivo) return;
     const toastId = toast.loading('Eliminando movimiento de caja...');
     try {
-      await reverseAndDeleteCashMov(tx.rawMovCaja);
+      await reverseAndDeleteCashMov(tx.rawMovCaja, user?.nombre_completo || 'SuperAdmin', motivo);
       toast.success('Salida de caja eliminada y turno ajustado', { id: toastId });
     } catch (err) {
       toast.error('Error al eliminar salida de caja: ' + err.message, { id: toastId });
     }
   };
 
-  // Anular y Eliminar Compra al Contado (Solo SuperAdmin)
+  // Anular Compra al Contado (Solo SuperAdmin)
   const handleDeleteCompraContado = async (tx) => {
     if (!isSuperAdmin || !tx.rawCompra) return;
     const num = tx.rawCompra.numero_factura || tx.comprobante || tx.compraId;
-    const ok = await confirm({
-      title: `¿Anular y Eliminar Compra ${num}?`,
-      message: `¿Estás seguro de eliminar la compra "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)}?\n\nSe restará el stock ingresado en inventario, se registrará en Kardex y se revertirá CxP/banco.`,
-      confirmText: 'Sí, Eliminar Compra',
+    const motivo = await confirmWithReason({
+      title: `¿Anular Compra ${num}?`,
+      message: `La compra "${tx.concepto}" por C$ ${Number(tx.monto || 0).toFixed(2)} quedará marcada como ANULADA.\n\nSe restará el stock ingresado en inventario, se registrará en Kardex y se revertirá CxP/banco.`,
+      confirmText: 'Sí, Anular Compra',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de anulación'
     });
-    if (!ok) return;
+    if (!motivo) return;
     const toastId = toast.loading(`Anulando compra ${num}...`);
     try {
-      await reverseAndDeletePurchase(tx.rawCompra, user?.nombre_completo || 'SuperAdmin');
-      toast.success(`Compra ${num} eliminada y saldos revertidos`, { id: toastId });
+      await reverseAndDeletePurchase(tx.rawCompra, user?.nombre_completo || 'SuperAdmin', motivo);
+      toast.success(`Compra ${num} anulada y saldos revertidos`, { id: toastId });
     } catch (err) {
-      toast.error('Error al eliminar compra: ' + err.message, { id: toastId });
+      toast.error('Error al anular compra: ' + err.message, { id: toastId });
     }
   };
 
@@ -1204,17 +1208,38 @@ export default function Contabilidad() {
   };
 
   const handleDeleteManualCxp = async (item) => {
-    const ok = await confirm({
+    if (!(isSuperAdmin || user?.rol === 'Administrador')) {
+      return toast.error('Solo un Administrador o SuperAdmin puede eliminar cuentas por pagar manuales.');
+    }
+    const hasAbonos =
+      (Array.isArray(item.historial_abonos) && item.historial_abonos.length > 0) ||
+      Number(item.saldo_pendiente) < Number(item.monto_total) - 0.01;
+    if (hasAbonos) {
+      return toast.error('No se puede eliminar esta CxP porque ya tiene abonos registrados.', { duration: 5000 });
+    }
+    const motivo = await confirmWithReason({
       title: '¿Eliminar Cuenta por Pagar?',
-      message: `¿Seguro que deseas eliminar "${item.numero_factura}" (${proveedoresMap[item.id_proveedor] || 'Proveedor'}) por C$ ${Number(item.saldo_pendiente || 0).toFixed(2)}?`,
+      message: `¿Seguro que deseas eliminar "${item.numero_factura}" (${proveedoresMap[item.id_proveedor] || 'Proveedor'}) por C$ ${Number(item.saldo_pendiente || 0).toFixed(2)}? Quedará registrado en Auditoría.`,
       confirmText: 'Sí, Eliminar',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo obligatorio de eliminación'
     });
-    if (!ok) return;
+    if (!motivo) return;
     try {
       await remove(ref(rtdb, `cxp/${item.id}`));
-      toast.success('Cuenta por pagar eliminada');
+      await logSystemAudit({
+        modulo: 'CxP',
+        accion: 'ELIMINAR_CXP_MANUAL',
+        entidadId: item.id,
+        referencia: item.numero_factura || item.id,
+        sucursal: getDocBranch(item),
+        usuario: user?.nombre_completo || 'Administrador',
+        motivo,
+        monto: Number(item.saldo_pendiente || 0),
+        resumen: `CxP manual eliminada (${proveedoresMap[item.id_proveedor] || 'Proveedor'}).`
+      });
+      toast.success('Cuenta por pagar eliminada y auditada');
     } catch (err) {
       toast.error('Error al eliminar CxP: ' + err.message);
     }
@@ -1429,8 +1454,8 @@ export default function Contabilidad() {
             onChange={e => setFiltroPeriodo(e.target.value)}
             className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
           >
-            <option value="hoy">Hoy ({getLocalDateKey()})</option>
-            <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
+            <option value="hoy">Hoy ({formatDateNI(getLocalDateKey())})</option>
+            <option value="ayer">Ayer ({formatDateNI(getOffsetDateKey(-1))})</option>
             <option value="fecha">Fecha Específica</option>
             <option value="rango">Rango Desde - Hasta</option>
             <option value="semana">Últimos 7 días</option>
@@ -1959,14 +1984,16 @@ export default function Contabilidad() {
                                   >
                                     <Edit2 size={14} />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteManualCxp(item)}
-                                    className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                                    title="Eliminar registro manual"
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
+                                  {(isSuperAdmin || user?.rol === 'Administrador') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteManualCxp(item)}
+                                      className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                      title="Eliminar registro manual (Admin/SuperAdmin)"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
                                 </>
                               )}
                             </div>

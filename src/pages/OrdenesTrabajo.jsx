@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, update, remove } from 'firebase/database';
+import { ref, onValue, update } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { Wrench, Clock, CheckCircle2, User, FileText, DollarSign, Award, Trash2, Package, Building2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
+import { logSystemAudit } from '../utils/integrityService';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel, formatDateNI
 } from '../utils/dateUtils';
 
 export default function OrdenesTrabajo() {
-  const { confirm } = useConfirm();
+  const { confirmWithReason } = useConfirm();
   const { user } = useAuth();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [ordenes, setOrdenes] = useState([]);
   const [sucursalesList, setSucursalesList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -104,20 +106,41 @@ export default function OrdenesTrabajo() {
   };
 
   const handleDeleteOT = async (ot) => {
+    if (!isAdminOrSuper) {
+      return toast.error('Solo un Administrador o SuperAdmin puede cancelar órdenes de trabajo.');
+    }
+    if (ot.estado === 'Cancelada') return;
     const num = ot.numero_factura || ot.id;
-    const ok = await confirm({
-      title: '¿Eliminar Orden de Trabajo?',
-      message: `¿Estás seguro de eliminar la Orden de Trabajo de la factura ${num}?`,
-      confirmText: 'Sí, Eliminar Orden',
+    const motivo = await confirmWithReason({
+      title: `¿Cancelar Orden de Trabajo ${num}?`,
+      message: `La orden quedará marcada como CANCELADA (sin borrarse del historial) y dejará de sumar a comisiones del mecánico.`,
+      confirmText: 'Sí, Cancelar Orden',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo de cancelación obligatorio'
     });
-    if (!ok) return;
+    if (!motivo) return;
     try {
-      await remove(ref(rtdb, `ordenes_trabajo/${ot.id}`));
-      toast.success(`Orden de Trabajo eliminada correctamente`);
+      await update(ref(rtdb, `ordenes_trabajo/${ot.id}`), {
+        estado: 'Cancelada',
+        cancelada_por: user?.nombre_completo || user?.usuario || 'Administrador',
+        fecha_cancelacion: new Date().toISOString(),
+        motivo_cancelacion: motivo
+      });
+      await logSystemAudit({
+        modulo: 'Taller',
+        accion: 'CANCELAR_OT',
+        entidadId: ot.id,
+        referencia: num,
+        sucursal: getDocBranch(ot),
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        motivo,
+        monto: Number(ot.total_servicios || 0),
+        resumen: `Orden de trabajo ${num} cancelada (Mecánico: ${ot.nombre_mecanico || 'N/A'}).`
+      });
+      toast.success(`Orden de Trabajo cancelada y registrada en auditoría`);
     } catch (err) {
-      toast.error('Error al eliminar orden: ' + err.message);
+      toast.error('Error al cancelar orden: ' + err.message);
     }
   };
 
@@ -144,11 +167,12 @@ export default function OrdenesTrabajo() {
   };
 
   // Métricas agregadas
-  const kpiPendientes = ordenesFiltradas.filter(o => o.estado === 'Pendiente').length;
-  const kpiEnProceso = ordenesFiltradas.filter(o => o.estado === 'En Proceso').length;
-  const kpiListas = ordenesFiltradas.filter(o => o.estado === 'Listo' || o.estado === 'Completado').length;
-  const kpiTotalManoObra = ordenesFiltradas.reduce((acc, o) => acc + Number(o.total_servicios || 0), 0);
-  const kpiTotalComisiones = ordenesFiltradas
+  const ordenesActivas = ordenesFiltradas.filter(o => o.estado !== 'Cancelada');
+  const kpiPendientes = ordenesActivas.filter(o => o.estado === 'Pendiente').length;
+  const kpiEnProceso = ordenesActivas.filter(o => o.estado === 'En Proceso').length;
+  const kpiListas = ordenesActivas.filter(o => o.estado === 'Listo' || o.estado === 'Completado').length;
+  const kpiTotalManoObra = ordenesActivas.reduce((acc, o) => acc + Number(o.total_servicios || 0), 0);
+  const kpiTotalComisiones = ordenesActivas
     .filter(o => o.estado === 'Listo' || o.estado === 'Completado')
     .reduce((acc, o) => {
       const m = Number(o.comision_mecanico_monto) || (Number(o.total_servicios || 0) * (Number(o.comision_mecanico_porcentaje || 50) / 100));
@@ -161,6 +185,7 @@ export default function OrdenesTrabajo() {
       case 'En Proceso': return 'bg-blue-100 text-blue-800 border-blue-200';
       case 'Listo': 
       case 'Completado': return 'bg-green-100 text-green-800 border-green-200';
+      case 'Cancelada': return 'bg-rose-100 text-rose-800 border-rose-200';
       default: return 'bg-gray-100 text-gray-800 border-gray-200';
     }
   };
@@ -367,14 +392,16 @@ export default function OrdenesTrabajo() {
                     <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${getStatusColor(ot.estado)}`}>
                       {ot.estado}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteOT(ot)}
-                      className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                      title="Eliminar Orden de Trabajo de prueba"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                    {isAdminOrSuper && ot.estado !== 'Cancelada' && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteOT(ot)}
+                        className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        title="Cancelar Orden de Trabajo (requiere motivo)"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
                   </div>
                 </div>
 

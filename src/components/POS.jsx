@@ -375,7 +375,7 @@ export default function POS() {
         const list = Object.keys(data).map(key => ({
           id: key,
           ...data[key]
-        }));
+        })).filter(v => v && v.estado !== 'Anulada');
         setSalesList(list);
       } else {
         setSalesList([]);
@@ -389,7 +389,7 @@ export default function POS() {
           id: key,
           type: 'producto',
           ...data[key]
-        }));
+        })).filter(p => p.estado !== 'Inactivo');
         setRawProducts(prodList);
       } else {
         setRawProducts([]);
@@ -411,17 +411,19 @@ export default function POS() {
     const unsubServ = onValue(servRef, (snapshot) => {
       const data = snapshot.val();
       if (data) {
-        const servList = Object.keys(data).map(key => ({
-          id: key,
-          codigo_visible: data[key].codigo_visible || key,
-          type: 'servicio',
-          name: data[key].nombre,
-          descripcion: data[key].descripcion || '',
-          price: Number(data[key].precio) || 0,
-          precio_sugerido: Number(data[key].precio) || 0,
-          cat: 'Servicio',
-          requiere_mecanico: data[key].requiere_mecanico !== false
-        }));
+        const servList = Object.keys(data)
+          .filter(key => data[key]?.estado !== 'Inactivo')
+          .map(key => ({
+            id: key,
+            codigo_visible: data[key].codigo_visible || key,
+            type: 'servicio',
+            name: data[key].nombre,
+            descripcion: data[key].descripcion || '',
+            price: Number(data[key].precio) || 0,
+            precio_sugerido: Number(data[key].precio) || 0,
+            cat: 'Servicio',
+            requiere_mecanico: data[key].requiere_mecanico !== false
+          }));
         setServicios(servList);
       } else {
         setServicios([]);

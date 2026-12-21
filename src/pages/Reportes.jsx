@@ -8,13 +8,16 @@ import CashTicketPrinter from '../components/CashTicketPrinter';
 import ReporteGerencialCajas from '../components/reportes/ReporteGerencialCajas';
 import ReporteEmpleadosDeudas from '../components/reportes/ReporteEmpleadosDeudas';
 import { useAuth } from '../context/AuthContext';
-import { reverseAndDeleteSale } from '../utils/integrityService';
+import { reverseAndDeleteSale, validateTurnoDeletion, logSystemAudit } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, formatDateTimeNI } from '../utils/dateUtils';
 
 export default function Reportes() {
   const { user } = useAuth();
-  const { confirm } = useConfirm();
+  const { confirm, confirmWithReason } = useConfirm();
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const isSuperAdmin = user?.rol === 'SuperAdmin';
+  const [showAnuladas, setShowAnuladas] = useState(false);
   const [activeTab, setActiveTab] = useState('gerencial'); // 'gerencial' | 'ventas' | 'cierres'
   const [ventas, setVentas] = useState([]);
   const [turnos, setTurnos] = useState([]);
@@ -38,37 +41,62 @@ export default function Reportes() {
   });
 
   const handleDeleteVenta = async (venta) => {
+    if (!isAdminOrSuper) {
+      return toast.error('Solo un Administrador o SuperAdmin puede anular facturas.');
+    }
+    if (venta.estado === 'Anulada') {
+      return toast.error('Esta factura ya está anulada.');
+    }
     const num = venta.numero_factura || venta.id;
-    const ok = await confirm({
-      title: '¿Anular y Eliminar Factura?',
-      message: `¿Estás seguro de anular/eliminar la factura ${num}?\n\nEsta acción ejecutará una reversión completa en cascada:\n• Devolverá el stock físico de los repuestos vendidos a la bodega\n• Registrará la entrada por anulación en el Kardex\n• Eliminará la Cuenta por Cobrar (CxC), Orden de Trabajo (OT) o Deuda de Empleado asociada\n• Revertirá el ingreso en el turno de caja o cuenta bancaria.`,
+    const motivo = await confirmWithReason({
+      title: `¿Anular Factura ${num}?`,
+      message: `La factura quedará marcada como ANULADA (conservando su folio para auditoría) y se ejecutará la reversión completa:\n• Devolverá únicamente el stock no devuelto previamente a bodega\n• Registrará la entrada por anulación en Kardex\n• Eliminará la CxC, Deuda de Empleado o Custodia vinculada y cancelará la OT\n• Revertirá el ingreso neto del turno de caja o cuenta bancaria.`,
       confirmText: 'Sí, Anular Factura',
       cancelText: 'Cancelar',
-      isDanger: true
+      isDanger: true,
+      reasonLabel: 'Motivo de anulación obligatorio',
+      reasonPlaceholder: 'Ej: Factura duplicada, error de cliente, venta cancelada...'
     });
-    if (!ok) return;
-    const toastId = toast.loading(`Anulando venta ${num} y revirtiendo registros...`);
+    if (!motivo) return;
+    const toastId = toast.loading(`Anulando factura ${num} y revirtiendo registros...`);
     try {
-      await reverseAndDeleteSale(venta, user?.nombre_completo || 'SuperAdmin');
-      toast.success(`Venta ${num} anulada y stock/saldos revertidos con éxito`, { id: toastId });
+      await reverseAndDeleteSale(venta, user?.nombre_completo || user?.usuario || 'Administrador', motivo);
+      toast.success(`Factura ${num} anulada (historial conservado y saldos revertidos)`, { id: toastId });
     } catch (err) {
-      toast.error('Error al anular venta: ' + err.message, { id: toastId });
+      toast.error('Error al anular factura: ' + err.message, { id: toastId });
     }
   };
 
   const handleDeleteTurno = async (turno) => {
+    if (!isSuperAdmin) {
+      return toast.error('Solo el SuperAdministrador puede eliminar turnos vacíos.');
+    }
+    const val = await validateTurnoDeletion(turno);
+    if (!val.canDelete) {
+      return toast.error(val.message, { duration: 6000 });
+    }
     const num = turno.numero_turno || turno.id;
-    const ok = await confirm({
-      title: '¿Eliminar Turno de Caja?',
-      message: `¿Estás seguro de eliminar el registro de turno de caja ${num}? Se eliminará el acta de arqueo.`,
+    const motivo = await confirmWithReason({
+      title: `¿Eliminar Turno Vacío ${num}?`,
+      message: `Este turno no tiene facturas ni salidas asociadas. Se registrará esta eliminación en la Bitácora de Auditoría.`,
       confirmText: 'Sí, Eliminar Turno',
       cancelText: 'Cancelar',
       isDanger: true
     });
-    if (!ok) return;
+    if (!motivo) return;
     try {
       await remove(ref(rtdb, `turnos_caja/${turno.id}`));
-      toast.success(`Turno ${num} eliminado correctamente`);
+      await logSystemAudit({
+        modulo: 'Caja POS',
+        accion: 'ELIMINAR_TURNO_VACIO',
+        entidadId: turno.id,
+        referencia: num,
+        sucursal: getDocBranch(turno),
+        usuario: user?.nombre_completo || 'SuperAdmin',
+        motivo,
+        resumen: `Turno vacío ${num} eliminado.`
+      });
+      toast.success(`Turno ${num} eliminado y auditado correctamente`);
     } catch (err) {
       toast.error('Error al eliminar turno: ' + err.message);
     }
@@ -125,10 +153,12 @@ export default function Reportes() {
     };
   }, []);
 
-  const filteredVentasPorSucursal = (filtroSucursal === 'Todas'
+  const ventasSucursalBase = filtroSucursal === 'Todas'
     ? ventas
-    : ventas.filter(v => getDocBranch(v) === filtroSucursal)
-  ).filter(v => v && v.estado !== 'Anulada');
+    : ventas.filter(v => getDocBranch(v) === filtroSucursal);
+
+  const filteredVentasPorSucursal = ventasSucursalBase.filter(v => v && v.estado !== 'Anulada');
+  const anuladasCount = ventasSucursalBase.filter(v => v && v.estado === 'Anulada').length;
 
   const cajerosDisponibles = Array.from(
     new Set([
@@ -148,17 +178,20 @@ export default function Reportes() {
     fechaHasta
   };
 
-  const filteredVentas = filteredVentasPorSucursal.filter(v => {
+  const matchesVentaFilters = (v) => {
     if (filtroCajero !== 'Todos' && (v.cajero || 'Caja POS') !== filtroCajero) return false;
     if (!matchesDateFilter(v.fecha, dateFilterParams)) return false;
     if (searchVentas.trim()) {
       const q = searchVentas.toLowerCase();
       const itemsText = (v.items || []).map(i => `${i.name || ''} ${i.nombre || ''} ${i.detalle_servicio || ''}`).join(' ');
-      const txt = `${v.numero_factura || ''} ${v.nombre_cliente || ''} ${v.nombre_empleado_deudor || ''} ${v.cajero || ''} ${v.nombre_mecanico || ''} ${itemsText}`.toLowerCase();
+      const txt = `${v.numero_factura || ''} ${v.nombre_cliente || ''} ${v.nombre_empleado_deudor || ''} ${v.cajero || ''} ${v.nombre_mecanico || ''} ${v.motivo_anulacion || ''} ${itemsText}`.toLowerCase();
       if (!txt.includes(q)) return false;
     }
     return true;
-  });
+  };
+
+  const filteredVentas = filteredVentasPorSucursal.filter(matchesVentaFilters);
+  const tableVentas = (showAnuladas ? ventasSucursalBase.filter(Boolean) : filteredVentasPorSucursal).filter(matchesVentaFilters);
 
   const filteredTurnos = turnos.filter(t => {
     if (filtroSucursal !== 'Todas' && getDocBranch(t) !== filtroSucursal) return false;
@@ -417,12 +450,25 @@ export default function Reportes() {
           </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between gap-2">
+          <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Calendar size={18} className="text-gray-500" />
               <h2 className="font-bold text-gray-700">Historial Detallado de Facturas Emitidas ({formatSucursalLabel(filtroSucursal, sucursalesList)})</h2>
             </div>
-            <span className="text-xs font-bold text-gray-500">{filteredVentas.length} factura(s)</span>
+            <div className="flex items-center gap-3">
+              {anuladasCount > 0 && (
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-full cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showAnuladas}
+                    onChange={(e) => setShowAnuladas(e.target.checked)}
+                    className="accent-rose-600 cursor-pointer"
+                  />
+                  Ver anuladas ({anuladasCount})
+                </label>
+              )}
+              <span className="text-xs font-bold text-gray-500">{tableVentas.length} factura(s)</span>
+            </div>
           </div>
 
           <div className="overflow-x-auto custom-scrollbar">
@@ -443,19 +489,20 @@ export default function Reportes() {
                   <tr>
                     <td colSpan="7" className="p-8 text-center text-gray-400">Cargando reporte de ventas...</td>
                   </tr>
-                ) : filteredVentas.length === 0 ? (
+                ) : tableVentas.length === 0 ? (
                   <tr>
                     <td colSpan="7" className="p-8 text-center text-gray-400">No hay ventas registradas para estos filtros.</td>
                   </tr>
                 ) : (
-                  filteredVentas.map(venta => {
+                  tableVentas.map(venta => {
+                    const isAnulada = venta.estado === 'Anulada';
                     const b = getSaleBreakdown(venta);
                     const itemsSummary = venta.items 
                       ? venta.items.map(i => `${i.cantidad}x ${i.name || 'Prod'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
                       : 'Sin detalles';
                     
                     return (
-                      <tr key={venta.id} className="group hover:bg-gray-50 transition-colors">
+                      <tr key={venta.id} className={`group transition-colors ${isAnulada ? 'bg-rose-50/40 opacity-80' : 'hover:bg-gray-50'}`}>
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           <div className="font-mono font-bold text-gray-800 text-xs sm:text-sm">
                             {venta.numero_factura || venta.id.substring(venta.id.length - 6).toUpperCase()}
@@ -517,21 +564,38 @@ export default function Reportes() {
                           {b.serviciosGenerales > 0 && <span className="block text-sky-700">Otros: C$ {b.serviciosGenerales.toFixed(2)}</span>}
                         </td>
                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                          <div className="font-black text-blue-700 font-mono text-sm">
+                          <div className={`font-black font-mono text-sm ${isAnulada ? 'text-rose-500 line-through' : 'text-blue-700'}`}>
                             C$ {Number(venta.total || 0).toFixed(2)}
                           </div>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full font-bold text-[10px] bg-emerald-100 text-emerald-800 mt-1">
-                            {venta.estado || 'Completado'}
-                          </span>
+                          {isAnulada ? (
+                            <div className="mt-1 flex flex-col items-end gap-0.5">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full font-black text-[10px] bg-rose-100 text-rose-800 border border-rose-200">
+                                ANULADA
+                              </span>
+                              {venta.motivo_anulacion && (
+                                <span className="text-[10px] text-rose-700 italic max-w-[160px] truncate" title={`Por: ${venta.anulada_por || 'Admin'} — ${venta.motivo_anulacion}`}>
+                                  {venta.motivo_anulacion}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full font-bold text-[10px] bg-emerald-100 text-emerald-800 mt-1">
+                              {venta.estado || 'Completado'}
+                            </span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 text-center sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
-                          <button
-                            onClick={() => handleDeleteVenta(venta)}
-                            className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                            title="Anular / Eliminar Venta"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          {isAdminOrSuper && !isAnulada ? (
+                            <button
+                              onClick={() => handleDeleteVenta(venta)}
+                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                              title="Anular Factura (requiere motivo)"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-gray-300 font-mono">{isAnulada ? 'Anul.' : '—'}</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -728,14 +792,16 @@ export default function Reportes() {
                                 Acta
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTurno(turno)}
-                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              title="Eliminar turno de caja de prueba"
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                            {isSuperAdmin && !isClosed && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTurno(turno)}
+                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                title="Eliminar turno vacío (SuperAdmin)"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
