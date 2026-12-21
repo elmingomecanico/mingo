@@ -15,10 +15,12 @@ import ExchangeRateManager from '../components/catalogos/ExchangeRateManager';
 import NotificacionesEmailManager from '../components/catalogos/NotificacionesEmailManager';
 import TiendaOnlineManager from '../components/catalogos/TiendaOnlineManager';
 import AuditoriaViewer from '../components/catalogos/AuditoriaViewer';
+import SeguridadFase1Manager from '../components/catalogos/SeguridadFase1Manager';
 
 export default function Catalogos() {
   const { user } = useAuth();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const isSuperAdmin = user?.rol === 'SuperAdmin';
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tabs = useMemo(() => [
@@ -64,6 +66,14 @@ export default function Catalogos() {
       icon: <Globe size={16} className="text-indigo-500" />,
       desc: 'Controla qué información ve el público en la tienda en línea (precios, existencias, servicios, WhatsApp).'
     },
+    ...(isSuperAdmin
+      ? [{
+          id: 'seguridad',
+          name: 'Seguridad (Fase 1)',
+          icon: <ShieldCheck size={16} className="text-rose-500" />,
+          desc: 'Migración a Firebase Authentication, verificación de variables R2 en Cloudflare Pages y preparación para Paso B.'
+        }]
+      : []),
     ...(isAdminOrSuper
       ? [{
           id: 'auditoria',
@@ -80,7 +90,7 @@ export default function Catalogos() {
           desc: 'Purga de transacciones de prueba, puesta a cero de existencias y auditoría de códigos duplicados.'
         }]
       : [])
-  ], [isAdminOrSuper]);
+  ], [isAdminOrSuper, isSuperAdmin]);
 
   const validTabIds = useMemo(() => tabs.map(t => t.id), [tabs]);
 
@@ -197,6 +207,7 @@ export default function Catalogos() {
           {activeTab === 'consecutivos' && <ConsecutivosManager user={user} />}
           {activeTab === 'notificaciones' && <NotificacionesEmailManager user={user} />}
           {activeTab === 'tienda_online' && <TiendaOnlineManager user={user} />}
+          {activeTab === 'seguridad' && isSuperAdmin && <SeguridadFase1Manager />}
           {activeTab === 'mantenimiento' && APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS && <MaintenanceManager user={user} />}
         </div>
       </div>

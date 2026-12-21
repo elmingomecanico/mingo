@@ -1,6 +1,7 @@
 import { ref, get, push, set } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { getLocalDateKey } from './dateUtils';
+import { getFirebaseIdToken } from './authBridge';
 
 export const DEFAULT_EMAIL_CONFIG = {
   habilitado: true,
@@ -175,9 +176,13 @@ export async function notifyMovementByEmail(payload = {}) {
 
     let result = { ok: false, pendingConfig: false, message: 'No se pudo conectar con /api/send-email' };
     try {
+      const token = await getFirebaseIdToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
       const res = await fetch('/api/send-email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           to: destinatario,
           subject,

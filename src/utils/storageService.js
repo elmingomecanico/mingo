@@ -1,5 +1,6 @@
 import { ref, set, remove, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
+import { getFirebaseIdToken } from './authBridge';
 
 /**
  * CONFIGURACIÓN DE CLOUDFLARE R2
@@ -177,9 +178,13 @@ async function sendToR2(key, bodyBuffer, contentType = 'image/webp') {
       dataBase64 = btoa(binary);
     }
 
+    const token = await getFirebaseIdToken();
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
     const res = await fetch(R2_CONFIG.R2_UPLOAD_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         key,
         contentType,
@@ -191,7 +196,14 @@ async function sendToR2(key, bodyBuffer, contentType = 'image/webp') {
       const data = await res.json();
       return data.url || `${R2_CONFIG.R2_PUBLIC_DOMAIN}/${key}`;
     }
+    if (res.status === 401 || res.status === 403 || res.status === 503) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData?.error || `Error de seguridad o configuración HTTP ${res.status} en /api/upload-r2`);
+    }
   } catch (e) {
+    if (e?.message && (e.message.includes('R2_ACCESS_KEY') || e.message.includes('no autorizado') || e.message.includes('Token'))) {
+      throw e;
+    }
     // Si falla o estamos en localhost sin functions, usamos el fallback directo
   }
 

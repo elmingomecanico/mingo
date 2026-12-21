@@ -4,20 +4,34 @@
  * usando Google Apps Script (gratis vía Gmail), Resend o Brevo.
  */
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-  'Content-Type': 'application/json'
-};
+import {
+  getCorsHeaders,
+  checkApiAuth,
+  isAllowedWebhookUrl
+} from '../_lib/security.js';
 
-export async function onRequestOptions() {
-  return new Response(null, { status: 204, headers: CORS_HEADERS });
+export async function onRequestOptions({ request, env = {} }) {
+  return new Response(null, {
+    status: 204,
+    headers: getCorsHeaders(request, env, 'POST, OPTIONS')
+  });
 }
 
 export async function onRequestPost(context) {
+  const { request, env = {} } = context;
+  const corsHeaders = getCorsHeaders(request, env, 'POST, OPTIONS', {
+    'Content-Type': 'application/json'
+  });
+
   try {
-    const { request, env } = context;
+    const authCheck = await checkApiAuth(request, env);
+    if (!authCheck.allowed) {
+      return new Response(JSON.stringify({ ok: false, error: authCheck.error, authStatus: authCheck.authStatus }), {
+        status: authCheck.status,
+        headers: corsHeaders
+      });
+    }
+
     const body = await request.json();
 
     const to = (body.to || env.NOTIFICATION_EMAIL || 'elmingomecanico@gmail.com').trim();
@@ -28,6 +42,13 @@ export async function onRequestPost(context) {
 
     const provider = body.provider || '';
     const webhookUrl = (body.webhookUrl || env.APPS_SCRIPT_EMAIL_URL || '').trim();
+    if (webhookUrl && !isAllowedWebhookUrl(webhookUrl)) {
+      return new Response(
+        JSON.stringify({ ok: false, message: 'URL de webhook no permitida. Solo se aceptan direcciones de https://script.google.com/.' }),
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
     const resendKey = (
       (provider === 'resend' ? body.apiKey : '') ||
       (body.apiKey && body.apiKey.startsWith('re_') ? body.apiKey : '') ||
@@ -54,13 +75,13 @@ export async function onRequestPost(context) {
       if (!res.ok) {
         return new Response(
           JSON.stringify({ ok: false, provider: 'apps_script', message: `Apps Script respondió HTTP ${res.status}: ${resText.slice(0, 200)}` }),
-          { status: 200, headers: CORS_HEADERS }
+          { status: 200, headers: corsHeaders }
         );
       }
 
       return new Response(
         JSON.stringify({ ok: true, provider: 'apps_script', message: `Correo enviado a ${to} vía Google Apps Script.` }),
-        { status: 200, headers: CORS_HEADERS }
+        { status: 200, headers: corsHeaders }
       );
     }
 
@@ -86,13 +107,13 @@ export async function onRequestPost(context) {
       if (!res.ok) {
         return new Response(
           JSON.stringify({ ok: false, provider: 'resend', message: data?.message || `Error Resend HTTP ${res.status}` }),
-          { status: 200, headers: CORS_HEADERS }
+          { status: 200, headers: corsHeaders }
         );
       }
 
       return new Response(
         JSON.stringify({ ok: true, provider: 'resend', id: data.id, message: `Correo enviado a ${to} vía Resend.` }),
-        { status: 200, headers: CORS_HEADERS }
+        { status: 200, headers: corsHeaders }
       );
     }
 
@@ -118,13 +139,13 @@ export async function onRequestPost(context) {
       if (!res.ok) {
         return new Response(
           JSON.stringify({ ok: false, provider: 'brevo', message: data?.message || `Error Brevo HTTP ${res.status}` }),
-          { status: 200, headers: CORS_HEADERS }
+          { status: 200, headers: corsHeaders }
         );
       }
 
       return new Response(
         JSON.stringify({ ok: true, provider: 'brevo', id: data.messageId, message: `Correo enviado a ${to} vía Brevo.` }),
-        { status: 200, headers: CORS_HEADERS }
+        { status: 200, headers: corsHeaders }
       );
     }
 
@@ -135,12 +156,12 @@ export async function onRequestPost(context) {
         pendingConfig: true,
         message: 'No hay un proveedor de correo configurado todavía. Configure Google Apps Script (Gmail), Resend o Brevo en Configuración del Sistema → Notificaciones Email.'
       }),
-      { status: 200, headers: CORS_HEADERS }
+      { status: 200, headers: corsHeaders }
     );
   } catch (err) {
     return new Response(
       JSON.stringify({ ok: false, message: err?.message || 'Error interno al enviar correo.' }),
-      { status: 200, headers: CORS_HEADERS }
+      { status: 200, headers: corsHeaders }
     );
   }
 }
