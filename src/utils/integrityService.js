@@ -361,6 +361,26 @@ export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdm
     }
   }
 
+  // 4b. Si hubo salida de Caja POS vinculada a esta compra, revertir turno y borrar movimiento de caja
+  const movCajaSnap = await get(ref(rtdb, 'movimientos_caja'));
+  if (movCajaSnap.exists()) {
+    const movCajaData = movCajaSnap.val();
+    for (const [mcId, mc] of Object.entries(movCajaData)) {
+      if (mc && mc.id_compra === compraId) {
+        const montoMc = Number(mc.monto_cordobas ?? mc.monto ?? compra.total ?? 0);
+        multiUpdates[`movimientos_caja/${mcId}`] = null;
+        if (mc.id_turno) {
+          multiUpdates[`turnos_caja/${mc.id_turno}/movimientos/${mcId}`] = null;
+          if (montoMc > 0) {
+            await runTransaction(ref(rtdb, `turnos_caja/${mc.id_turno}/total_salidas_efectivo`), (cur) => {
+              return Math.max(0, Number(((Number(cur) || 0) - montoMc).toFixed(2)));
+            });
+          }
+        }
+      }
+    }
+  }
+
   // 5. Anulación lógica del registro de compra
   multiUpdates[`compras/${compraId}/estado`] = 'Anulada';
   multiUpdates[`compras/${compraId}/fecha_anulacion`] = nowIso;
@@ -1671,6 +1691,21 @@ export const executeInvoiceFolioMigration = async (plan, usuarioNombre = 'SuperA
     return { applied: 0 };
   }
   const auditKey = push(ref(rtdb, 'auditoria_migraciones_folios')).key;
+  const sysAudit = buildAuditRecord({
+    modulo: 'Configuración',
+    accion: 'MIGRAR_FOLIOS',
+    entidadId: auditKey,
+    referencia: `${plan.mappings.length} facturas`,
+    sucursal: 'GLOBAL',
+    usuario: usuarioNombre,
+    motivo: 'Renombrado atómico de folios históricos',
+    resumen: `${plan.mappings.length} factura(s) renombradas (${plan.totalUpdates} registros actualizados).`,
+    snapshotAntes: {
+      total_facturas: plan.mappings.length,
+      total_registros_actualizados: plan.totalUpdates,
+      resumen_colecciones: plan.countsByCollection
+    }
+  });
   const finalUpdates = {
     ...plan.multiUpdates,
     [`auditoria_migraciones_folios/${auditKey}`]: {
@@ -1687,7 +1722,8 @@ export const executeInvoiceFolioMigration = async (plan, usuarioNombre = 'SuperA
         anterior: m.oldFolio,
         nuevo: m.newFolio
       }))
-    }
+    },
+    [`auditoria_sistema/${sysAudit.key}`]: sysAudit.record
   };
   await update(ref(rtdb), finalUpdates);
   return { applied: plan.mappings.length, totalUpdates: plan.totalUpdates };
@@ -1860,6 +1896,22 @@ export const buildClienteMergePlan = async ({ sourceId, target }) => {
 export const executeClienteMerge = async (plan, usuarioNombre = 'SuperAdmin') => {
   if (!plan || !plan.updates) throw new Error('Plan de unificación inválido');
   const auditKey = push(ref(rtdb, 'auditoria_fusion_clientes')).key;
+  const sysAudit = buildAuditRecord({
+    modulo: 'Clientes',
+    accion: 'UNIFICAR_CLIENTE',
+    entidadId: auditKey,
+    referencia: `${plan.sourceName} → ${plan.targetName}`,
+    sucursal: 'GLOBAL',
+    usuario: usuarioNombre,
+    motivo: 'Unificación de cliente duplicado',
+    resumen: `Movimientos de "${plan.sourceName}" transferidos a "${plan.targetName}".`,
+    snapshotAntes: {
+      origen_nombre: plan.sourceName,
+      destino_nombre: plan.targetName,
+      destino_tipo: plan.targetType,
+      movimientos_actualizados: plan.counts
+    }
+  });
   await update(ref(rtdb), {
     ...plan.updates,
     [`auditoria_fusion_clientes/${auditKey}`]: {
@@ -1873,7 +1925,8 @@ export const executeClienteMerge = async (plan, usuarioNombre = 'SuperAdmin') =>
       destino_nombre: plan.targetName,
       origen_eliminado: plan.deletesSource,
       movimientos_actualizados: plan.counts
-    }
+    },
+    [`auditoria_sistema/${sysAudit.key}`]: sysAudit.record
   });
   return { totalMovimientos: plan.totalMovimientos };
 };

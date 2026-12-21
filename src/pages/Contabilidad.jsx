@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ref, onValue, push, set, update, remove, runTransaction, get } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -43,10 +44,25 @@ const CATEGORIAS_INGRESOS_DEFAULT = [
   'Otros Ingresos Extraordinarios'
 ];
 
+const VALID_CONTAB_TABS = ['flujo', 'bancos', 'apertura', 'cxp', 'resultados', 'categorias'];
+
 export default function Contabilidad() {
   const { confirm, confirmWithReason } = useConfirm();
   const { user, sucursalActiva } = useAuth();
-  const [activeTab, setActiveTab] = useState('flujo'); // 'flujo' | 'bancos' | 'apertura' | 'cxp' | 'resultados' | 'categorias'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTab = searchParams.get('tab');
+  const [activeTab, setActiveTabState] = useState(() =>
+    VALID_CONTAB_TABS.includes(urlTab) ? urlTab : 'flujo'
+  );
+  const setActiveTab = (tab) => {
+    setActiveTabState(tab);
+    setSearchParams(tab === 'flujo' ? {} : { tab }, { replace: true });
+  };
+  useEffect(() => {
+    if (VALID_CONTAB_TABS.includes(urlTab) && urlTab !== activeTab) {
+      setActiveTabState(urlTab);
+    }
+  }, [urlTab]);
   
   // Datos desde Firebase
   const [movimientos, setMovimientos] = useState([]);
@@ -356,6 +372,7 @@ export default function Contabilidad() {
   const getConsolidatedTransactions = () => {
     const list = [];
     const registeredRefs = new Set();
+    const registeredMovsByRef = new Map();
 
     // 1. Movimientos contables directos
     movimientos.forEach(m => {
@@ -374,9 +391,28 @@ export default function Contabilidad() {
         esManual: true,
         rawMov: m
       });
-      if (m.id_referencia) registeredRefs.add(m.id_referencia);
+      if (m.id_referencia) {
+        registeredRefs.add(m.id_referencia);
+        if (!registeredMovsByRef.has(m.id_referencia)) {
+          registeredMovsByRef.set(m.id_referencia, []);
+        }
+        registeredMovsByRef.get(m.id_referencia).push({
+          fechaMs: new Date(m.fecha || 0).getTime(),
+          monto: Number(m.monto || 0)
+        });
+      }
       if (m.id_movimiento_caja) registeredRefs.add(m.id_movimiento_caja);
     });
+
+    const isAbonoAlreadyInContables = (parentId, abFecha, abMonto) => {
+      const entries = registeredMovsByRef.get(parentId);
+      if (!entries || entries.length === 0) return false;
+      const tMs = new Date(abFecha || 0).getTime();
+      const mVal = Number(abMonto || 0);
+      return entries.some(
+        (en) => Math.abs(en.monto - mVal) < 0.01 && Math.abs(en.fechaMs - tMs) < 15000
+      );
+    };
 
     // 1b. Respaldo de movimientos_caja si alguno no tuviera asiento en movimientos_contables
     movimientosCaja.forEach(mc => {
@@ -488,12 +524,12 @@ export default function Contabilidad() {
       }
     });
 
-    // 4. Abonos de CxP si no están ya en movimientos_contables
+    // 4. Abonos de CxP si no están ya en movimientos_contables (evaluado por abono individual)
     cxpList.forEach(cxp => {
       if (cxp.historial_abonos && Array.isArray(cxp.historial_abonos)) {
         cxp.historial_abonos.forEach((ab, idx) => {
           const abId = `cxp-abono-${cxp.id}-${idx}`;
-          if (!registeredRefs.has(cxp.id) && !registeredRefs.has(abId)) {
+          if (!isAbonoAlreadyInContables(cxp.id, ab.fecha, ab.monto) && !registeredRefs.has(abId)) {
             list.push({
               id: abId,
               fecha: ab.fecha,
@@ -513,12 +549,12 @@ export default function Contabilidad() {
       }
     });
 
-    // 5. Abonos de CxC si no están ya en movimientos_contables
+    // 5. Abonos de CxC si no están ya en movimientos_contables (evaluado por abono individual)
     cxcList.forEach(cxc => {
       if (cxc.historial_abonos && Array.isArray(cxc.historial_abonos)) {
         cxc.historial_abonos.forEach((ab, idx) => {
           const abId = `cxc-abono-${cxc.id}-${idx}`;
-          if (!registeredRefs.has(cxc.id) && !registeredRefs.has(abId)) {
+          if (!isAbonoAlreadyInContables(cxc.id, ab.fecha, ab.monto) && !registeredRefs.has(abId)) {
             list.push({
               id: abId,
               fecha: ab.fecha,

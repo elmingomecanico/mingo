@@ -24,13 +24,21 @@ const ACTION_BADGE_STYLES = {
   DESACTIVAR_SERVICIO: 'bg-blue-100 text-blue-800 border-blue-200',
   ELIMINAR_SERVICIO: 'bg-rose-100 text-rose-800 border-rose-200',
   DESACTIVAR_CAJA: 'bg-blue-100 text-blue-800 border-blue-200',
-  ELIMINAR_CAJA: 'bg-rose-100 text-rose-800 border-rose-200'
+  ELIMINAR_CAJA: 'bg-rose-100 text-rose-800 border-rose-200',
+  MIGRAR_FOLIOS: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+  UNIFICAR_CLIENTE: 'bg-teal-100 text-teal-800 border-teal-200'
 };
 
 export default function AuditoriaViewer() {
-  const [logs, setLogs] = useState([]);
+  const [sysLogs, setSysLogs] = useState([]);
+  const [posLogs, setPosLogs] = useState([]);
+  const [nominaLogs, setNominaLogs] = useState([]);
+  const [foliosLogs, setFoliosLogs] = useState([]);
+  const [fusionLogs, setFusionLogs] = useState([]);
+  const [devolucionLogs, setDevolucionLogs] = useState([]);
   const [sucursales, setSucursales] = useState([]);
   const [loading, setLoading] = useState(true);
+
   const [search, setSearch] = useState('');
   const [filtroModulo, setFiltroModulo] = useState('Todos');
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
@@ -41,29 +49,147 @@ export default function AuditoriaViewer() {
   const [expandedId, setExpandedId] = useState(null);
 
   useEffect(() => {
-    const unsubLogs = onValue(ref(rtdb, 'auditoria_sistema'), (snap) => {
-      if (snap.exists()) {
-        const list = Object.entries(snap.val())
-          .map(([id, v]) => ({ id, ...v }))
-          .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
-        setLogs(list);
-      } else {
-        setLogs([]);
-      }
+    const safetyTimer = setTimeout(() => setLoading(false), 3000);
+    const toList = (snap) => (snap.exists() ? Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })) : []);
+
+    const unsubSys = onValue(ref(rtdb, 'auditoria_sistema'), (snap) => {
+      setSysLogs(toList(snap).map((v) => ({ ...v, source: 'auditoria_sistema' })));
       setLoading(false);
     }, () => setLoading(false));
 
+    const unsubPos = onValue(ref(rtdb, 'auditoria_pos_autorizaciones'), (snap) => {
+      setPosLogs(toList(snap).map((v) => ({
+        id: `pos_${v.id}`,
+        fecha: v.fecha,
+        modulo: 'Caja POS',
+        accion: v.accion || 'OPERACION_POS',
+        referencia: v.referencia || '',
+        sucursal: v.sucursal || 'SUC-01',
+        usuario: v.cajero || 'Caja POS',
+        autorizado_por: v.autorizado_por_nombre || null,
+        autorizado_por_rol: v.autorizado_por_rol || null,
+        motivo: v.detalle || '',
+        resumen: v.detalle || '',
+        monto: Number(v.monto || 0),
+        snapshot_antes: v,
+        source: 'auditoria_pos_autorizaciones'
+      })));
+    });
+
+    const unsubNom = onValue(ref(rtdb, 'auditoria_eliminaciones_nominas'), (snap) => {
+      setNominaLogs(toList(snap).map((v) => ({
+        id: `nom_${v.id}`,
+        fecha: v.fecha,
+        modulo: 'RRHH / Nómina',
+        accion: 'ELIMINAR_PLANILLA',
+        referencia: v.periodo || v.nomina_id || '',
+        sucursal: 'GLOBAL',
+        usuario: v.usuario || 'SuperAdmin',
+        autorizado_por: null,
+        autorizado_por_rol: null,
+        motivo: v.motivo || 'Eliminación de planilla',
+        resumen: `Planilla (${v.periodicidad || 'Quincenal'}) eliminada — ${v.colaboradores || 0} colab., ${v.deudas_revertidas || 0} deuda(s) revertida(s).`,
+        monto: Number(v.total_pagado || 0),
+        snapshot_antes: v,
+        source: 'auditoria_eliminaciones_nominas'
+      })));
+    });
+
+    const unsubFolios = onValue(ref(rtdb, 'auditoria_migraciones_folios'), (snap) => {
+      setFoliosLogs(toList(snap).map((v) => ({
+        id: `fol_${v.id}`,
+        fecha: v.fecha,
+        modulo: 'Configuración',
+        accion: 'MIGRAR_FOLIOS',
+        referencia: `${v.total_facturas || 0} facturas`,
+        sucursal: 'GLOBAL',
+        usuario: v.usuario || 'SuperAdmin',
+        autorizado_por: null,
+        autorizado_por_rol: null,
+        motivo: 'Renombrado atómico de folios históricos',
+        resumen: `${v.total_facturas || 0} factura(s) renombradas (${v.total_registros_actualizados || 0} registros actualizados).`,
+        monto: 0,
+        snapshot_antes: v,
+        source: 'auditoria_migraciones_folios'
+      })));
+    });
+
+    const unsubFusion = onValue(ref(rtdb, 'auditoria_fusion_clientes'), (snap) => {
+      setFusionLogs(toList(snap).map((v) => ({
+        id: `fus_${v.id}`,
+        fecha: v.fecha,
+        modulo: 'Clientes',
+        accion: 'UNIFICAR_CLIENTE',
+        referencia: `${v.origen_nombre || ''} → ${v.destino_nombre || ''}`,
+        sucursal: 'GLOBAL',
+        usuario: v.usuario || 'SuperAdmin',
+        autorizado_por: null,
+        autorizado_por_rol: null,
+        motivo: 'Unificación de cliente duplicado',
+        resumen: `Movimientos de "${v.origen_nombre || ''}" transferidos a "${v.destino_nombre || ''}".`,
+        monto: 0,
+        snapshot_antes: v,
+        source: 'auditoria_fusion_clientes'
+      })));
+    });
+
+    const unsubDevs = onValue(ref(rtdb, 'devoluciones'), (snap) => {
+      setDevolucionLogs(toList(snap).map((v) => ({
+        id: `dev_${v.id}`,
+        fecha: v.fecha,
+        modulo: 'Caja POS',
+        accion: 'DEVOLUCION_PRODUCTO',
+        referencia: v.numero_factura || v.id_venta || '',
+        sucursal: v.sucursal || 'SUC-01',
+        usuario: v.cajero || 'Caja POS',
+        autorizado_por: v.autorizado_por || null,
+        autorizado_por_rol: null,
+        motivo: v.motivo || '',
+        resumen: `Devolución (${v.condicion === 'danado' ? 'Daño sin reingreso' : 'Buen estado'}) — ${Array.isArray(v.items) ? v.items.map((i) => `${i.cantidad_devuelta}x ${i.nombre}`).join(', ') : ''}`,
+        monto: Number(v.monto_devolucion || 0),
+        snapshot_antes: v,
+        source: 'devoluciones'
+      })));
+    });
+
     const unsubSuc = onValue(ref(rtdb, 'configuracion/sucursales'), (snap) => {
-      setSucursales(
-        snap.exists() ? Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })) : []
-      );
+      setSucursales(toList(snap));
     });
 
     return () => {
-      unsubLogs();
+      clearTimeout(safetyTimer);
+      unsubSys();
+      unsubPos();
+      unsubNom();
+      unsubFolios();
+      unsubFusion();
+      unsubDevs();
       unsubSuc();
     };
   }, []);
+
+  // Unificar todos los nodos históricos deduplicando los que ya están en auditoria_sistema
+  const logs = useMemo(() => {
+    const isDuplicateOfExisting = (existingList, candidate) => {
+      const cTime = new Date(candidate.fecha || 0).getTime();
+      return existingList.some((ex) => {
+        if (ex.accion !== candidate.accion) return false;
+        if ((ex.referencia || '') !== (candidate.referencia || '')) return false;
+        const exTime = new Date(ex.fecha || 0).getTime();
+        return Math.abs(exTime - cTime) < 5000;
+      });
+    };
+
+    const merged = [...sysLogs];
+    const legacyEntries = [...posLogs, ...nominaLogs, ...foliosLogs, ...fusionLogs, ...devolucionLogs];
+    for (const item of legacyEntries) {
+      if (!isDuplicateOfExisting(merged, item)) {
+        merged.push(item);
+      }
+    }
+
+    return merged.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+  }, [sysLogs, posLogs, nominaLogs, foliosLogs, fusionLogs, devolucionLogs]);
 
   const modulosDisponibles = useMemo(() => {
     return Array.from(new Set(logs.map((l) => l.modulo).filter(Boolean))).sort();
@@ -99,7 +225,7 @@ export default function AuditoriaViewer() {
             Bitácora Inmutable de Auditoría
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Registro histórico de solo lectura de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.
+            Consolidado histórico de solo lectura: anulaciones, devoluciones, eliminaciones, desactivaciones, migraciones y autorizaciones sensibles.
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full self-start sm:self-auto">

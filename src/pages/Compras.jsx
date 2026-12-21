@@ -41,6 +41,11 @@ export default function Compras() {
   const [histFechaHasta, setHistFechaHasta] = useState(() => getLocalDateKey());
   
   const [proveedores, setProveedores] = useState([]);
+  const [cuentasBancarias, setCuentasBancarias] = useState([]);
+  const [turnosAbiertos, setTurnosAbiertos] = useState([]);
+  const [origenPagoContado, setOrigenPagoContado] = useState('caja_gerencia'); // 'caja_gerencia' | 'caja_pos' | 'banco'
+  const [cuentaBancariaId, setCuentaBancariaId] = useState('');
+  const [turnoCajaId, setTurnoCajaId] = useState('');
   const [rawProductos, setRawProductos] = useState([]);
   const [imagesMap, setImagesMap] = useState({});
   const [inventario, setInventario] = useState({});
@@ -253,9 +258,31 @@ export default function Compras() {
       }
     });
 
+    const unsubBanc = onValue(ref(rtdb, 'cuentas_bancarias'), (snapshot) => {
+      if (snapshot.exists()) {
+        const list = Object.entries(snapshot.val())
+          .map(([id, v]) => ({ id, ...v }))
+          .filter(c => c && c.estado !== 'Inactiva');
+        setCuentasBancarias(list);
+      } else {
+        setCuentasBancarias([]);
+      }
+    });
+
+    const unsubTurnos = onValue(ref(rtdb, 'turnos_caja'), (snapshot) => {
+      if (snapshot.exists()) {
+        const list = Object.entries(snapshot.val())
+          .map(([id, v]) => ({ id, ...v }))
+          .filter(t => t && t.estado === 'Abierta');
+        setTurnosAbiertos(list);
+      } else {
+        setTurnosAbiertos([]);
+      }
+    });
+
     return () => { 
       clearTimeout(safetyTimer);
-      unsubProv(); unsubProd(); unsubImages(); unsubInv(); unsubComp(); unsubCat(); unsubUbi(); unsubUni(); unsubPendientes(); unsubSuc();
+      unsubProv(); unsubProd(); unsubImages(); unsubInv(); unsubComp(); unsubCat(); unsubUbi(); unsubUni(); unsubPendientes(); unsubSuc(); unsubBanc(); unsubTurnos();
     };
   }, [sucursal]);
 
@@ -619,6 +646,12 @@ export default function Compras() {
     if (cart.length === 0) return toast.error("Agregue al menos un producto a la compra");
     if (!selectedProveedor) return toast.error("Seleccione un proveedor");
     if (!numeroFactura.trim()) return toast.error("Ingrese el número de factura física del proveedor");
+    if (metodoPago === 'Contado' && origenPagoContado === 'caja_pos' && !turnoCajaId) {
+      return toast.error('Selecciona el turno de Caja POS abierto de donde sale el efectivo.');
+    }
+    if (metodoPago === 'Contado' && origenPagoContado === 'banco' && !cuentaBancariaId) {
+      return toast.error('Selecciona la cuenta bancaria desde la cual se realizó el pago.');
+    }
 
     // Calcular compensación de custodia
     let compensadasTotal = 0;
@@ -656,6 +689,7 @@ export default function Compras() {
       const compraId = compraRef.key;
       const nowIso = new Date().toISOString();
       const fechaFacturaIso = new Date(fechaFactura).toISOString();
+      const usuarioActual = user?.nombre_completo || user?.usuario || 'Compras';
 
       // 1. Aumentar Inventario atómicamente con runTransaction y capturar saldos exactos
       const stockSnapshots = {};
@@ -690,6 +724,10 @@ export default function Compras() {
         total: totalFacturaAPagar,
         total_unidades: totalUnidadesFisicasBodega,
         estado: 'Completado',
+        usuario_registro: usuarioActual,
+        origen_pago: metodoPago === 'Crédito' ? 'credito_cxp' : origenPagoContado,
+        id_cuenta_bancaria: (metodoPago === 'Contado' && origenPagoContado === 'banco') ? cuentaBancariaId : null,
+        id_turno: (metodoPago === 'Contado' && origenPagoContado === 'caja_pos') ? turnoCajaId : null,
         items: cart.map(item => {
           const m = calculateItemMetrics(item);
           return {
@@ -728,18 +766,88 @@ export default function Compras() {
         };
       } else {
         const movKey = push(ref(rtdb, 'movimientos_contables')).key;
+        const cuentaObj = origenPagoContado === 'banco' ? cuentasBancarias.find(c => c.id === cuentaBancariaId) : null;
+        const turnoObj = origenPagoContado === 'caja_pos' ? turnosAbiertos.find(t => t.id === turnoCajaId) : null;
+
+        let metodoContable = 'Efectivo';
+        let extraMovFields = {};
+
+        if (origenPagoContado === 'banco' && cuentaObj) {
+          metodoContable = 'Transferencia';
+          const txBank = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaObj.id}/saldo_actual`), (cur) => {
+            return Number(((Number(cur) || 0) - totalFacturaAPagar).toFixed(2));
+          });
+          const saldoPost = Number(txBank.snapshot.val()) || 0;
+          const saldoAnt = Number((saldoPost + totalFacturaAPagar).toFixed(2));
+          const mbKey = push(ref(rtdb, 'movimientos_bancarios')).key;
+          atomicBatch[`movimientos_bancarios/${mbKey}`] = {
+            id_compra: compraId,
+            id_cuenta: cuentaObj.id,
+            nombre_cuenta: cuentaObj.alias,
+            banco: cuentaObj.banco,
+            moneda: cuentaObj.moneda,
+            fecha: fechaFacturaIso,
+            tipo: 'Egreso',
+            razon_movimiento: 'Compra de Repuestos (Contado)',
+            concepto: `Compra al contado factura ${numeroFactura.trim()} (${selectedProveedor.label})`,
+            monto: totalFacturaAPagar,
+            referencia_bancaria: numeroFactura.trim(),
+            comprobante_relacionado: compraId,
+            saldo_anterior: saldoAnt,
+            saldo_posterior: saldoPost,
+            beneficiario_o_depositante: selectedProveedor.label,
+            usuario: usuarioActual,
+            sucursal,
+            notas: `Pago de compra registrado desde módulo Compras (${cuentaObj.alias})`
+          };
+          extraMovFields = {
+            id_cuenta_bancaria: cuentaObj.id,
+            nombre_cuenta_bancaria: cuentaObj.alias
+          };
+        } else if (origenPagoContado === 'caja_pos' && turnoObj) {
+          metodoContable = 'Efectivo';
+          const movCajaKey = push(ref(rtdb, `turnos_caja/${turnoObj.id}/movimientos`)).key;
+          const movCajaData = {
+            id: movCajaKey,
+            id_compra: compraId,
+            id_turno: turnoObj.id,
+            numero_turno: turnoObj.numero_turno || '',
+            sucursal: turnoObj.sucursal || sucursal,
+            fecha: nowIso,
+            tipo: 'Pago a Proveedor (Compra)',
+            moneda: 'NIO',
+            monto: totalFacturaAPagar,
+            tipo_cambio: 1,
+            monto_cordobas: totalFacturaAPagar,
+            cajero: usuarioActual,
+            recibido_por: selectedProveedor.label,
+            motivo: `Compra contado Factura ${numeroFactura.trim()} (${selectedProveedor.label})`
+          };
+          atomicBatch[`turnos_caja/${turnoObj.id}/movimientos/${movCajaKey}`] = movCajaData;
+          atomicBatch[`movimientos_caja/${movCajaKey}`] = movCajaData;
+          await runTransaction(ref(rtdb, `turnos_caja/${turnoObj.id}/total_salidas_efectivo`), (cur) => {
+            return Number(((Number(cur) || 0) + totalFacturaAPagar).toFixed(2));
+          });
+          extraMovFields = {
+            id_movimiento_caja: movCajaKey,
+            id_turno: turnoObj.id,
+            id_caja: turnoObj.id_caja || null
+          };
+        }
+
         atomicBatch[`movimientos_contables/${movKey}`] = {
           fecha: fechaFacturaIso,
           tipo: 'Egreso',
           categoria: 'Pago a Proveedor (Repuestos/Insumos)',
           concepto: `Compra al contado factura ${numeroFactura.trim()} (${selectedProveedor.label})`,
           monto: totalFacturaAPagar,
-          metodo_pago: metodoPago,
+          metodo_pago: metodoContable,
           id_referencia: compraId,
           numero_comprobante: numeroFactura.trim(),
           beneficiario: selectedProveedor.label,
           sucursal,
-          usuario: 'Compras'
+          usuario: usuarioActual,
+          ...extraMovFields
         };
       }
 
@@ -762,13 +870,14 @@ export default function Compras() {
           tipo_movimiento: snap.stockBefore < 0 ? 'Entrada por Compra (Compensación Custodia/Déficit)' : 'Entrada por Compra',
           cantidad: m.totalUnidadesFisicas,
           stock_anterior: snap.stockBefore,
+          stock_nuevo: snap.stockAfter,
           stock_resultante: snap.stockAfter,
           id_referencia: numeroFactura.trim(),
           id_proveedor: selectedProveedor.value,
           costo_unitario: m.costoRealUnitario,
           precio_venta: m.precioVenta,
           detalle: `${m.qtyComprada} facturadas${m.bonifQty > 0 ? ` + ${m.bonifQty} bonificación/regalía` : ''}`,
-          usuario: 'Compras'
+          usuario: usuarioActual
         };
       }
 
@@ -781,7 +890,7 @@ export default function Compras() {
         titulo: `Compra / Entrada de Mercancía (${metodoPago})`,
         folio: numeroFactura.trim(),
         sucursal,
-        usuario: 'Compras',
+        usuario: usuarioActual,
         clienteOProveedor: selectedProveedor?.label || '',
         monto: totalFacturaAPagar,
         resumen: `Ingreso de ${cart.length} línea(s) (${totalUnidadesFisicasBodega} u. físicas) a bodega ${sucursal}. Método de pago: ${metodoPago}.`,
@@ -800,6 +909,9 @@ export default function Compras() {
       setNumeroFactura('');
       setDescuentoGlobalValor(0);
       setFleteTransporte(0);
+      setOrigenPagoContado('caja_gerencia');
+      setCuentaBancariaId('');
+      setTurnoCajaId('');
       setActiveTab('historial');
 
     } catch (error) {
@@ -1620,6 +1732,65 @@ export default function Compras() {
                     Crédito (CxP)
                   </button>
                 </div>
+
+                {metodoPago === 'Contado' && (
+                  <div className="space-y-2 pt-1.5 bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-2.5">
+                    <label className="block text-[10px] font-black text-emerald-900 uppercase">
+                      Origen del Dinero *
+                    </label>
+                    <select
+                      value={origenPagoContado}
+                      onChange={e => setOrigenPagoContado(e.target.value)}
+                      className="w-full border border-emerald-200 bg-white p-2 rounded-lg text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-400"
+                    >
+                      <option value="caja_gerencia">💵 Efectivo — Caja General / Gerencia</option>
+                      <option value="caja_pos">🧾 Efectivo — Turno Caja POS Abierta</option>
+                      <option value="banco">🏦 Transferencia / Cheque — Cuenta Bancaria</option>
+                    </select>
+
+                    {origenPagoContado === 'caja_pos' && (
+                      turnosAbiertos.length === 0 ? (
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 font-medium">
+                          No hay turnos de Caja POS abiertos en este momento.
+                        </p>
+                      ) : (
+                        <select
+                          value={turnoCajaId}
+                          onChange={e => setTurnoCajaId(e.target.value)}
+                          className="w-full border border-emerald-200 bg-white p-2 rounded-lg text-xs font-bold text-gray-700 outline-none"
+                        >
+                          <option value="">Selecciona turno abierto...</option>
+                          {turnosAbiertos.map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.codigo_caja || t.id_caja} ({t.numero_turno || t.id}) — {t.cajero_nombre || 'Cajero'} [{t.sucursal || 'SUC-01'}]
+                            </option>
+                          ))}
+                        </select>
+                      )
+                    )}
+
+                    {origenPagoContado === 'banco' && (
+                      cuentasBancarias.length === 0 ? (
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 font-medium">
+                          No hay cuentas bancarias activas registradas.
+                        </p>
+                      ) : (
+                        <select
+                          value={cuentaBancariaId}
+                          onChange={e => setCuentaBancariaId(e.target.value)}
+                          className="w-full border border-emerald-200 bg-white p-2 rounded-lg text-xs font-bold text-gray-700 outline-none"
+                        >
+                          <option value="">Selecciona cuenta bancaria...</option>
+                          {cuentasBancarias.map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.alias} — {c.banco} ({c.moneda || 'NIO'}: C$ {Number(c.saldo_actual || 0).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      )
+                    )}
+                  </div>
+                )}
 
                 {metodoPago === 'Crédito' && (
                   <div className="pt-1">

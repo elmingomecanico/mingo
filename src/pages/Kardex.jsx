@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, push, set } from 'firebase/database';
+import { ref, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { 
   Activity, ArrowDownRight, ArrowUpRight, Search, ArrowRightLeft
@@ -162,21 +162,6 @@ export default function Kardex() {
 
                   allMovs.push(reconciledMov);
                   refRegistradas.add(keyRefCheck);
-
-                  // Auto-sincronizar en segundo plano hacia la colección raíz kardex en Firebase
-                  try {
-                    const newKRef = push(ref(rtdb, 'kardex'));
-                    set(newKRef, {
-                      fecha: fechaVenta,
-                      id_sucursal: sucursalVenta,
-                      id_producto: pId,
-                      nombre_producto: pName,
-                      tipo_movimiento: 'Salida por Venta',
-                      cantidad: Math.abs(Number(item.cantidad || item.qty || 1)),
-                      id_referencia: facturaNum,
-                      usuario: usuarioVenta
-                    });
-                  } catch (e) {}
                 }
               }
             });
