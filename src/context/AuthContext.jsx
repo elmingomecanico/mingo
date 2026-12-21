@@ -1,4 +1,4 @@
-﻿import React, { createContext, useContext, useState, useEffect } from 'react';
+﻿import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { ref, get, push, set, update } from 'firebase/database';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { rtdb, auth } from '../firebase';
@@ -11,32 +11,78 @@ import {
 
 const AuthContext = createContext();
 
+/**
+ * Elimina la contraseña en texto plano antes de persistir el perfil en localStorage.
+ */
+function stripSensitiveFields(userData = {}) {
+  const { password: _omitted, ...safe } = userData;
+  return safe;
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sucursalActiva, setSucursalActivaState] = useState(null);
+  const initializedRef = useRef(false);
 
   useEffect(() => {
-    const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
+    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser || null);
-    });
 
-    // Check si hay sesión guardada en localStorage
-    const savedUser = localStorage.getItem('mingo_user');
-    if (savedUser) {
-      try {
-        const parsed = JSON.parse(savedUser);
-        setUser(parsed);
-        const savedSuc = JSON.parse(localStorage.getItem('mingo_sucursal_activa') || 'null');
-        if (savedSuc && savedSuc.userId === parsed.id && savedSuc.sucursalId) {
-          setSucursalActivaState(savedSuc.sucursalId);
+      if (!initializedRef.current) {
+        initializedRef.current = true;
+        const rawSaved = localStorage.getItem('mingo_user');
+
+        if (rawSaved) {
+          try {
+            const parsed = JSON.parse(rawSaved);
+
+            if (fbUser) {
+              // Sesión real de Firebase Auth activa: asegurar que no quede password en localStorage
+              const safeUser = stripSensitiveFields(parsed);
+              setUser(safeUser);
+              localStorage.setItem('mingo_user', JSON.stringify(safeUser));
+              const savedSuc = JSON.parse(localStorage.getItem('mingo_sucursal_activa') || 'null');
+              if (savedSuc && savedSuc.userId === safeUser.id && savedSuc.sucursalId) {
+                setSucursalActivaState(savedSuc.sucursalId);
+              }
+            } else if (parsed.usuario && parsed.password) {
+              // Sesión heredada de antes de Fase 1: intentar migración silenciosa a Firebase Auth
+              const upgraded = await signInFirebaseWithCredentials(parsed.usuario, parsed.password);
+              if (upgraded.ok && upgraded.uid) {
+                const safeUser = stripSensitiveFields({
+                  ...parsed,
+                  auth_uid: upgraded.uid,
+                  auth_email: upgraded.email
+                });
+                setUser(safeUser);
+                localStorage.setItem('mingo_user', JSON.stringify(safeUser));
+                const savedSuc = JSON.parse(localStorage.getItem('mingo_sucursal_activa') || 'null');
+                if (savedSuc && savedSuc.userId === safeUser.id && savedSuc.sucursalId) {
+                  setSucursalActivaState(savedSuc.sucursalId);
+                }
+              } else {
+                localStorage.removeItem('mingo_user');
+                localStorage.removeItem('mingo_sucursal_activa');
+                setUser(null);
+                toast('Por actualización de seguridad, inicia sesión nuevamente.', { icon: '🔒' });
+              }
+            } else {
+              // No hay sesión JWT activa en Firebase Auth: requerir inicio de sesión
+              localStorage.removeItem('mingo_user');
+              localStorage.removeItem('mingo_sucursal_activa');
+              setUser(null);
+            }
+          } catch {
+            localStorage.removeItem('mingo_user');
+            localStorage.removeItem('mingo_sucursal_activa');
+            setUser(null);
+          }
         }
-      } catch {
-        // sin sesión válida
+        setLoading(false);
       }
-    }
-    setLoading(false);
+    });
 
     return () => unsubAuth();
   }, []);
@@ -66,11 +112,12 @@ export function AuthProvider({ children }) {
   };
 
   const finalizeLoginSession = (userData) => {
-    setUser(userData);
+    const safeUser = stripSensitiveFields(userData);
+    setUser(safeUser);
     setSucursalActivaState(null);
     localStorage.removeItem('mingo_sucursal_activa');
-    localStorage.setItem('mingo_user', JSON.stringify(userData));
-    toast.success(`Bienvenido, ${userData.nombre_completo}`);
+    localStorage.setItem('mingo_user', JSON.stringify(safeUser));
+    toast.success(`Bienvenido, ${safeUser.nombre_completo}`);
     return true;
   };
 
@@ -79,8 +126,7 @@ export function AuthProvider({ children }) {
       const cleanUser = String(username || '').trim();
       const cleanPass = String(password || '').trim();
 
-      // INTENTO 1 (compatible con reglas cerradas de Paso B):
-      // Autenticar primero contra Firebase Auth para obtener sesión JWT real.
+      // Autenticar contra Firebase Auth primero (requerido con reglas cerradas de Paso B)
       const fbAttempt = await signInFirebaseWithCredentials(cleanUser, cleanPass);
       if (fbAttempt.ok && fbAttempt.uid) {
         const snapshot = await get(ref(rtdb, 'usuarios'));
@@ -89,7 +135,6 @@ export function AuthProvider({ children }) {
           const userKey = Object.keys(users).find(
             (key) =>
               users[key]?.auth_uid === fbAttempt.uid ||
-              (users[key]?.usuario === cleanUser && users[key]?.password === cleanPass) ||
               users[key]?.usuario === cleanUser
           );
 
@@ -121,12 +166,10 @@ export function AuthProvider({ children }) {
             });
           }
         }
-        // Si el UID no coincidió con ningún perfil RTDB, cerrar sesión y seguir al intento legacy
         await signOut(auth).catch(() => {});
       }
 
-      // INTENTO 2 (migración automática silenciosa durante Paso A):
-      // Valida credenciales actuales en RTDB y vincula automáticamente a Firebase Auth.
+      // Respaldo mientras database.rules.json aún no se publique en Firebase Console
       const snapshot = await get(ref(rtdb, 'usuarios'));
       if (!snapshot.exists()) {
         toast.error('No hay usuarios registrados en el sistema');
@@ -150,8 +193,6 @@ export function AuthProvider({ children }) {
       }
 
       const userData = { id: userKey, ...raw };
-
-      // Intentar vincular en Firebase Auth silenciosamente (si Email/Password ya está habilitado)
       const bridgeRes = await ensureFirebaseAccountForUser(cleanUser, cleanPass);
       if (bridgeRes.ok && bridgeRes.uid) {
         userData.auth_uid = bridgeRes.uid;
@@ -165,18 +206,13 @@ export function AuthProvider({ children }) {
         } catch (syncErr) {
           console.warn('No se pudo guardar auth_uid tras migración:', syncErr);
         }
-      } else if (bridgeRes.code && bridgeRes.code !== 'auth/operation-not-allowed') {
-        console.warn('Firebase Auth bridge aviso:', bridgeRes.code, bridgeRes.message);
       }
 
       return finalizeLoginSession(userData);
     } catch (error) {
       const msg = error?.message || '';
       if (msg.includes('permission_denied') || msg.includes('Permission denied')) {
-        toast.error(
-          'Error de permisos en Firebase: Verifique que Email/Password esté habilitado y las reglas de la base de datos estén sincronizadas.',
-          { duration: 6000 }
-        );
+        toast.error('Usuario o contraseña incorrectos (acceso denegado por seguridad).');
       } else {
         toast.error('Error de conexión: ' + error.message);
       }

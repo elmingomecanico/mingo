@@ -4,10 +4,91 @@ import { rtdb } from '../../firebase';
 import { useAuth } from '../../context/AuthContext';
 import {
   ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, RefreshCw,
-  KeyRound, Users, Cloud, Lock, Loader2
+  KeyRound, Users, Cloud, Lock, Loader2, Copy, Check
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { provisionUserInSecondaryAuth, toInternalAuthEmail } from '../../utils/authBridge';
+
+const SECURE_RTDB_RULES = `{
+  "rules": {
+    ".read": "auth != null",
+    ".write": "auth != null",
+
+    "productos": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+    "servicios": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+    "inventario": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+    "productos_imagenes": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+    "configuracion": {
+      "sucursales": {
+        ".read": true,
+        ".write": "auth != null"
+      },
+      "tienda_online": {
+        ".read": true,
+        ".write": "auth != null"
+      }
+    },
+    "catalogos": {
+      "categorias": {
+        ".read": true,
+        ".write": "auth != null"
+      },
+      "modelos": {
+        ".read": true,
+        ".write": "auth != null"
+      }
+    },
+
+    "auditoria_sistema": {
+      ".read": "auth != null",
+      "$eventId": {
+        ".write": "auth != null && !data.exists()"
+      }
+    },
+    "auditoria_pos_autorizaciones": {
+      ".read": "auth != null",
+      "$eventId": {
+        ".write": "auth != null && !data.exists()"
+      }
+    },
+    "auditoria_eliminaciones_nominas": {
+      ".read": "auth != null",
+      "$eventId": {
+        ".write": "auth != null && !data.exists()"
+      }
+    },
+    "auditoria_migraciones_folios": {
+      ".read": "auth != null",
+      "$eventId": {
+        ".write": "auth != null && !data.exists()"
+      }
+    },
+    "auditoria_fusion_clientes": {
+      ".read": "auth != null",
+      "$eventId": {
+        ".write": "auth != null && !data.exists()"
+      }
+    },
+    "auditoria_fusion_productos": {
+      ".read": "auth != null",
+      "$eventId": {
+        ".write": "auth != null && !data.exists()"
+      }
+    }
+  }
+}`;
 
 export default function SeguridadFase1Manager() {
   const { user, firebaseUser } = useAuth();
@@ -23,6 +104,18 @@ export default function SeguridadFase1Manager() {
   });
   const [syncing, setSyncing] = useState(false);
   const [syncReport, setSyncReport] = useState(null);
+  const [copiedRules, setCopiedRules] = useState(false);
+
+  const handleCopyRules = async () => {
+    try {
+      await navigator.clipboard.writeText(SECURE_RTDB_RULES);
+      setCopiedRules(true);
+      toast.success('Reglas seguras copiadas. Pégalas en Firebase Console → Realtime Database → Reglas.');
+      setTimeout(() => setCopiedRules(false), 3000);
+    } catch {
+      toast.error('No se pudo copiar automáticamente; selecciona el texto manualmente.');
+    }
+  };
 
   useEffect(() => {
     const unsub = onValue(ref(rtdb, 'usuarios'), (snap) => {
@@ -169,12 +262,16 @@ export default function SeguridadFase1Manager() {
           )}
           <div>
             <h3 className={`font-black text-sm sm:text-base ${allReadyForStepB ? 'text-emerald-900' : 'text-amber-900'}`}>
-              {allReadyForStepB
+              {apiStatus.authEnforced && allReadyForStepB
+                ? 'Paso B activo en APIs y App — Publica las reglas en Firebase Console'
+                : allReadyForStepB
                 ? 'Todo listo para el Paso B (Cerrar reglas de Firebase)'
                 : 'Fase 1 — Paso A en transición (sin corte de servicio)'}
             </h3>
             <p className={`text-xs sm:text-sm mt-0.5 ${allReadyForStepB ? 'text-emerald-800' : 'text-amber-800'}`}>
-              {allReadyForStepB
+              {apiStatus.authEnforced && allReadyForStepB
+                ? 'Cloudflare Functions ya exige token JWT de Firebase Auth. Copia y publica el bloque de reglas abajo en Firebase Console para completar el cierre.'
+                : allReadyForStepB
                 ? 'Todos los usuarios están vinculados a Firebase Auth y R2 lee variables de entorno. Ya puedes solicitar el Paso B.'
                 : 'Completa los 3 requisitos del semáforo antes de cerrar database.rules.json y activar ENFORCE_API_AUTH=true.'}
             </p>
@@ -314,29 +411,27 @@ export default function SeguridadFase1Manager() {
         </div>
       )}
 
-      {/* Checklist manual para el dueño */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-3 shadow-xs">
-        <h4 className="font-black text-sm text-gray-800">Pasos manuales requeridos antes del Paso B</h4>
-        <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-gray-700">
-          <li>
-            <strong>Firebase Console → Authentication → Sign-in method</strong>: habilitar el proveedor{' '}
-            <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono text-xs">Email/Password</code>.
-          </li>
-          <li>
-            <strong>Cloudflare R2 → Manage R2 API Tokens</strong>: revocar/rotar el token antiguo (que estuvo en GitHub) y crear un nuevo token con permiso de lectura/escritura sobre el bucket <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono text-xs">elmingo</code>.
-          </li>
-          <li>
-            <strong>Cloudflare Pages → Settings → Environment variables (Production)</strong>: agregar como <em>Encrypted/Secret</em>:
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              <code className="bg-slate-100 border border-slate-200 px-2 py-0.5 rounded font-mono text-[11px]">R2_ACCESS_KEY</code>
-              <code className="bg-slate-100 border border-slate-200 px-2 py-0.5 rounded font-mono text-[11px]">R2_SECRET_KEY</code>
-              <span className="text-[11px] text-gray-500 self-center">(y al pasar al Paso B agregar <code className="bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded font-mono text-[11px]">ENFORCE_API_AUTH=true</code>)</span>
-            </div>
-          </li>
-          <li>
-            Volver aquí, pulsar <strong>Sincronizar Usuarios a Firebase Auth</strong> y comprobar que los 3 indicadores estén en verde. Luego confirmarme para ejecutar el <strong>Paso B</strong> (publicar <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono text-xs">database.rules.secure.json</code>).
-          </li>
-        </ol>
+      {/* Bloque de reglas cerradas listo para publicar en Firebase Console */}
+      <div className="bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 space-y-3 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h4 className="font-black text-sm text-gray-800">Último paso: Publicar reglas cerradas en Firebase Console</h4>
+            <p className="text-xs text-gray-500">
+              Abre <strong>Firebase Console → Realtime Database → Reglas</strong>, reemplaza todo por este bloque y pulsa <strong>Publicar</strong>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyRules}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs cursor-pointer shrink-0"
+          >
+            {copiedRules ? <Check size={14} /> : <Copy size={14} />}
+            {copiedRules ? '¡Reglas Copiadas!' : 'Copiar Reglas para Firebase Console'}
+          </button>
+        </div>
+        <pre className="bg-slate-950 text-emerald-300 text-[11px] font-mono p-3.5 rounded-xl overflow-x-auto max-h-64 leading-relaxed">
+          {SECURE_RTDB_RULES}
+        </pre>
       </div>
     </div>
   );

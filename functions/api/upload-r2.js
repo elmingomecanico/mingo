@@ -249,7 +249,7 @@ export async function onRequestGet({ request, env = {} }) {
     bucket: cfg.bucket,
     publicDomain: cfg.publicDomain,
     r2Configured: Boolean(cfg.accessKey && cfg.secretKey),
-    authEnforced: String(env.ENFORCE_API_AUTH || '').toLowerCase() === 'true'
+    authEnforced: String(env.ENFORCE_API_AUTH ?? 'true').toLowerCase() !== 'false'
   }), {
     status: 200,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' }

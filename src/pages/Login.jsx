@@ -1,10 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Wrench, Lock, User, ShieldAlert, ArrowLeft, ShoppingBag } from 'lucide-react';
-import { ref, push, set, get } from 'firebase/database';
-import { rtdb } from '../firebase';
-import toast, { Toaster } from 'react-hot-toast';
+import { Lock, User, ArrowLeft } from 'lucide-react';
+import { Toaster } from 'react-hot-toast';
 import logoIcon from '../assets/logo-icon.jpg';
 import rayoAisLogo from '../assets/rayo-ais-logo.jpg';
 import { APP_INFO } from '../config/appConfig';
@@ -29,30 +27,6 @@ export default function Login() {
     setLoading(false);
     if (ok) {
       navigate('/dashboard', { replace: true });
-    }
-  };
-
-  // Función de emergencia para crear el primer administrador si la BD está vacía
-  const createInitialAdmin = async () => {
-    try {
-      const usersRef = ref(rtdb, 'usuarios');
-      const snapshot = await get(usersRef);
-      if (snapshot.exists()) {
-        return toast.error("Ya existen usuarios en la base de datos.");
-      }
-
-      const newAdminRef = push(usersRef);
-      await set(newAdminRef, {
-        nombre_completo: "Administrador del Sistema",
-        usuario: "admin",
-        password: "123", // Contraseña por defecto
-        rol: "Administrador",
-        estado: "Activo",
-        id_sucursal: "SUC-01"
-      });
-      toast.success("Usuario administrador creado (admin / 123). Inicia sesión.");
-    } catch (e) {
-      toast.error("Error: " + e.message);
     }
   };
 
@@ -130,16 +104,6 @@ export default function Login() {
               {loading ? 'Verificando...' : 'Entrar a Facturación / ERP'}
             </button>
           </form>
-
-          <div className="mt-8 pt-6 border-t border-gray-100 text-center space-y-3">
-            <button 
-              onClick={createInitialAdmin}
-              className="text-xs text-gray-400 hover:text-blue-600 flex items-center justify-center gap-1 mx-auto transition-colors cursor-pointer"
-            >
-              <ShieldAlert size={14} />
-              Crear Admin Inicial (Solo si la BD está vacía)
-            </button>
-          </div>
         </div>
 
       </div>

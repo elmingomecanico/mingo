@@ -17,6 +17,7 @@ import { reverseAndDeletePayroll, saveOrRectifyPayroll, reverseAndDeleteEmployee
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
 import { formatSucursalLabel, getDocBranch, getLocalDateKey, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
+import { provisionUserInSecondaryAuth } from '../utils/authBridge';
 
 const PERMISOS_CATEGORIAS = {
   'Ventas y Facturación': [
@@ -596,6 +597,22 @@ export default function RRHH() {
       };
 
       await set(itemRef, payload);
+
+      // Auto-aprovisionar en Firebase Auth sin cerrar la sesión del administrador
+      try {
+        const authRes = await provisionUserInSecondaryAuth(payload.usuario, payload.password);
+        if (authRes.ok && authRes.uid) {
+          await update(itemRef, {
+            auth_uid: authRes.uid,
+            auth_email: authRes.email,
+            auth_migrated_at: new Date().toISOString()
+          });
+        } else if (authRes.message) {
+          toast(`Usuario guardado, pero revisa Firebase Auth: ${authRes.message}`, { icon: '⚠️' });
+        }
+      } catch (authErr) {
+        console.warn('Error auto-aprovisionando en Firebase Auth:', authErr);
+      }
 
       if (nuevoUsuarioForm.id_caja_asignada) {
         try {

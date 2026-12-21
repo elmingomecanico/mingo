@@ -95,7 +95,7 @@ export async function verifyFirebaseIdToken(request, env = {}) {
  * - Si no envía token y ENFORCE_API_AUTH !== 'true', permite paso en modo transición.
  */
 export async function checkApiAuth(request, env = {}) {
-  const enforced = String(env.ENFORCE_API_AUTH || '').toLowerCase() === 'true';
+  const enforced = String(env.ENFORCE_API_AUTH ?? 'true').toLowerCase() !== 'false';
   const verification = await verifyFirebaseIdToken(request, env);
 
   if (verification.present && !verification.valid) {
