@@ -3,27 +3,42 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { ConfirmProvider } from './context/ConfirmContext'
 import Layout from './components/Layout'
+import { isChunkLoadError, clearAppCachesAndReload } from './utils/chunkRecovery'
+
+function lazyWithRetry(importer) {
+  return React.lazy(() =>
+    importer().catch((err) => {
+      if (isChunkLoadError(err)) {
+        const reloaded = clearAppCachesAndReload(false);
+        if (reloaded) {
+          return new Promise(() => {});
+        }
+      }
+      throw err;
+    })
+  );
+}
 
 // Code splitting: cada módulo se carga bajo demanda para acelerar la carga inicial en móvil y escritorio
-const POS = React.lazy(() => import('./components/POS'))
-const Home = React.lazy(() => import('./pages/Home'))
-const Inventario = React.lazy(() => import('./pages/Inventario'))
-const Reportes = React.lazy(() => import('./pages/Reportes'))
-const Kardex = React.lazy(() => import('./pages/Kardex'))
-const Catalogos = React.lazy(() => import('./pages/Catalogos'))
-const Clientes = React.lazy(() => import('./pages/Clientes'))
-const CxC = React.lazy(() => import('./pages/CxC'))
-const Proveedores = React.lazy(() => import('./pages/Proveedores'))
-const Compras = React.lazy(() => import('./pages/Compras'))
-const Contabilidad = React.lazy(() => import('./pages/Contabilidad'))
-const Servicios = React.lazy(() => import('./pages/Servicios'))
-const Login = React.lazy(() => import('./pages/Login'))
-const OrdenesTrabajo = React.lazy(() => import('./pages/OrdenesTrabajo'))
-const RRHH = React.lazy(() => import('./pages/RRHH'))
-const PortalEmpleado = React.lazy(() => import('./pages/PortalEmpleado'))
-const EcommerceStore = React.lazy(() => import('./pages/EcommerceStore'))
-const PendientesEntrega = React.lazy(() => import('./pages/PendientesEntrega'))
-const AcercaDe = React.lazy(() => import('./pages/AcercaDe'))
+const POS = lazyWithRetry(() => import('./components/POS'))
+const Home = lazyWithRetry(() => import('./pages/Home'))
+const Inventario = lazyWithRetry(() => import('./pages/Inventario'))
+const Reportes = lazyWithRetry(() => import('./pages/Reportes'))
+const Kardex = lazyWithRetry(() => import('./pages/Kardex'))
+const Catalogos = lazyWithRetry(() => import('./pages/Catalogos'))
+const Clientes = lazyWithRetry(() => import('./pages/Clientes'))
+const CxC = lazyWithRetry(() => import('./pages/CxC'))
+const Proveedores = lazyWithRetry(() => import('./pages/Proveedores'))
+const Compras = lazyWithRetry(() => import('./pages/Compras'))
+const Contabilidad = lazyWithRetry(() => import('./pages/Contabilidad'))
+const Servicios = lazyWithRetry(() => import('./pages/Servicios'))
+const Login = lazyWithRetry(() => import('./pages/Login'))
+const OrdenesTrabajo = lazyWithRetry(() => import('./pages/OrdenesTrabajo'))
+const RRHH = lazyWithRetry(() => import('./pages/RRHH'))
+const PortalEmpleado = lazyWithRetry(() => import('./pages/PortalEmpleado'))
+const EcommerceStore = lazyWithRetry(() => import('./pages/EcommerceStore'))
+const PendientesEntrega = lazyWithRetry(() => import('./pages/PendientesEntrega'))
+const AcercaDe = lazyWithRetry(() => import('./pages/AcercaDe'))
 
 function RouteFallback() {
   return (
@@ -56,6 +71,9 @@ class ErrorBoundary extends React.Component {
   componentDidCatch(error, errorInfo) {
     this.setState({ errorInfo });
     console.error("ErrorBoundary caught an error:", error, errorInfo);
+    if (isChunkLoadError(error)) {
+      clearAppCachesAndReload(false);
+    }
   }
 
   render() {
@@ -81,7 +99,7 @@ class ErrorBoundary extends React.Component {
 
             <div className="flex flex-wrap gap-3">
               <button
-                onClick={() => window.location.reload()}
+                onClick={() => clearAppCachesAndReload(true)}
                 className="flex-1 min-w-[140px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm transition-colors text-center"
               >
                 Recargar página
