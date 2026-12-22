@@ -1585,32 +1585,26 @@ export default function Contabilidad() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-12">
+    <div className="space-y-4 animate-in fade-in duration-500 pb-12">
       
-      {/* ENCABEZADO PRINCIPAL */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2.5">
-            <Landmark className="text-blue-700" size={28} />
-            Módulo de Contabilidad y Finanzas
-          </h1>
-          <p className="text-gray-500 text-sm mt-0.5">
-            Libro diario de ingresos, egresos, gastos operativos y pagos a proveedores (CxP).
-          </p>
-        </div>
+      {/* BARRA SUPERIOR COMPACTA */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <p className="text-gray-500 text-xs sm:text-sm">
+          Libro diario de ingresos, egresos, gastos operativos y pagos a proveedores (CxP).
+        </p>
 
         {/* ACCIONES RÁPIDAS DE CAJA */}
-        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => {
               setMovTipo('Ingreso');
               setMovForm(prev => ({ ...prev, categoria: CATEGORIAS_INGRESOS_DEFAULT[0], origen_efectivo: '', id_turno: '' }));
               setIsMovModalOpen(true);
             }}
-            className="flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md shadow-emerald-100 flex items-center justify-center gap-1.5 transition-all active:scale-95"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
           >
-            <Plus size={18} />
-            + Registrar Entrada
+            <Plus size={16} />
+            Registrar Entrada
           </button>
 
           <button
@@ -1619,10 +1613,10 @@ export default function Contabilidad() {
               setMovForm(prev => ({ ...prev, categoria: CATEGORIAS_GASTOS_DEFAULT[0], origen_efectivo: '', id_turno: '' }));
               setIsMovModalOpen(true);
             }}
-            className="flex-1 sm:flex-none bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md shadow-rose-100 flex items-center justify-center gap-1.5 transition-all active:scale-95"
+            className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
           >
-            <Minus size={18} />
-            - Registrar Salida / Gasto
+            <Minus size={16} />
+            Registrar Salida / Gasto
           </button>
         </div>
       </div>

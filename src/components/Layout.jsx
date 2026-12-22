@@ -413,7 +413,9 @@ export default function Layout({ children }) {
         </header>
 
         {(() => {
-          const isFullViewportGrid = location.pathname === '/inventario' && (!currentTab || currentTab === 'catalogo');
+          const isFullViewportGrid =
+            (location.pathname === '/inventario' && (!currentTab || currentTab === 'catalogo')) ||
+            ['/clientes', '/servicios', '/proveedores', '/kardex', '/cxc'].includes(location.pathname);
           return (
             <>
               <main

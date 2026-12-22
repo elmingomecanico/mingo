@@ -396,36 +396,31 @@ export default function CxC() {
   };
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <p className="text-gray-500 text-xs sm:text-sm">
-          Gestiona créditos de facturas POS y saldos iniciales de cuaderno por sucursal y período.
-        </p>
-
-        <button
-          type="button"
-          onClick={openCreateManualModal}
-          className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 shadow-sm shadow-amber-200 transition-all active:scale-95 text-xs sm:text-sm cursor-pointer shrink-0"
-        >
-          <BookOpen size={16} />
-          + Registrar Cuenta / Cuaderno
-        </button>
-      </div>
-
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <input
-              type="text"
-              placeholder="Buscar por cliente, folio, factura o detalle..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-xl text-sm bg-white outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            />
-            <Search size={18} className="absolute left-3 top-2.5 text-gray-400" />
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden animate-in fade-in duration-300">
+      <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div className="shrink-0 p-2.5 sm:p-3 border-b border-gray-100 bg-gray-50/60 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+            <div className="relative flex-1 max-w-md">
+              <input
+                type="text"
+                placeholder="Buscar por cliente, folio, factura o detalle..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs sm:text-sm bg-white outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              />
+              <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
+            </div>
+            <button
+              type="button"
+              onClick={openCreateManualModal}
+              className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <BookOpen size={15} />
+              + Cuenta / Cuaderno
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 justify-end">
+          <div className="flex flex-wrap items-center gap-1.5 justify-end">
             <select
               value={filtroSucursal}
               onChange={(e) => setFiltroSucursal(e.target.value)}
@@ -502,8 +497,8 @@ export default function CxC() {
           </div>
         </div>
 
-        <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full text-left text-sm whitespace-nowrap">
+        <div className="flex-1 min-h-0 erp-grid-scroll">
+          <table className="w-full text-left text-xs sm:text-sm border-collapse whitespace-nowrap">
             <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
               <tr>
                 <th className="p-4">Factura / Folio</th>
@@ -629,28 +624,28 @@ export default function CxC() {
             </tbody>
           </table>
         </div>
-      </div>
 
-      <ModuleStatusBar
-        variant="sticky"
-        items={[
-          {
-            icon: Wallet,
-            iconClass: 'text-sky-400 shrink-0',
-            label: 'Cuentas Pendientes',
-            value: pendientesFiltrados.length,
-            valueClass: 'font-black text-sky-300'
-          },
-          {
-            icon: DollarSign,
-            iconClass: 'text-amber-400 shrink-0',
-            label: 'Total por Cobrar',
-            value: `C$ ${totalPendienteFiltrado.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-            valueClass: 'font-black text-amber-300'
-          }
-        ]}
-        rightText={scopeLabel}
-      />
+        <ModuleStatusBar
+          variant="embedded"
+          items={[
+            {
+              icon: Wallet,
+              iconClass: 'text-sky-400 shrink-0',
+              label: 'Cuentas Pendientes',
+              value: pendientesFiltrados.length,
+              valueClass: 'font-black text-sky-300'
+            },
+            {
+              icon: DollarSign,
+              iconClass: 'text-amber-400 shrink-0',
+              label: 'Total por Cobrar',
+              value: `C$ ${totalPendienteFiltrado.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+              valueClass: 'font-black text-amber-300'
+            }
+          ]}
+          rightText={scopeLabel}
+        />
+      </div>
 
       {/* Modal Crear / Editar Cuenta o Saldo Inicial (Cuaderno) */}
       {isManualModalOpen && (

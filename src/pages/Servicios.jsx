@@ -8,6 +8,7 @@ import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../ut
 import { useConfirm } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
 import { validateServiceDeletion, logSystemAudit } from '../utils/integrityService';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function Servicios() {
   const { confirm, confirmWithReason } = useConfirm();
@@ -224,48 +225,43 @@ export default function Servicios() {
     );
   });
 
-  return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Wrench className="text-purple-600" /> 
-            Catálogo de Servicios
-          </h1>
-          <p className="text-gray-500 text-sm">Gestiona la mano de obra, reparaciones y mantenimiento.</p>
-        </div>
-        <button 
-          onClick={() => handleOpenModal()}
-          className="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-purple-200 transition-all active:scale-95"
-        >
-          <Plus size={20} />
-          Nuevo Servicio
-        </button>
-      </div>
+  const conMecanico = servicios.filter(s => s.estado !== 'Inactivo' && s.requiere_mecanico !== false).length;
+  const sinMecanico = servicios.filter(s => s.estado !== 'Inactivo' && s.requiere_mecanico === false).length;
+  const inactivos = servicios.filter(s => s.estado === 'Inactivo').length;
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-4 border-b border-gray-100 bg-gray-50/50">
-          <div className="relative max-w-md">
+  return (
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden animate-in fade-in duration-300">
+      <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div className="shrink-0 p-2.5 sm:p-3 border-b border-gray-100 bg-gray-50/60 flex flex-wrap items-center justify-between gap-2">
+          <div className="relative flex-1 min-w-[200px] max-w-md">
             <input 
               type="text" 
-              placeholder="Buscar servicio..."
+              placeholder="Buscar servicio por código, nombre o descripción..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+              className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 text-xs sm:text-sm bg-white"
             />
-            <Search size={18} className="absolute left-3 top-3 text-gray-400" />
+            <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
           </div>
+          <button 
+            type="button"
+            onClick={() => handleOpenModal()}
+            className="bg-purple-600 hover:bg-purple-700 text-white px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs shrink-0 cursor-pointer"
+          >
+            <Plus size={16} />
+            Nuevo Servicio
+          </button>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm whitespace-nowrap">
-            <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
+        <div className="flex-1 min-h-0 erp-grid-scroll">
+          <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead className="bg-gray-50 text-gray-600 font-bold text-[11px] uppercase tracking-wider border-b border-gray-200">
               <tr>
-                <th className="p-4">Código</th>
-                <th className="p-4">Servicio</th>
-                <th className="p-4">Descripción</th>
-                <th className="p-4 text-right">Precio Sugerido</th>
-                <th className="p-4 text-center">Acciones</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">Código</th>
+                <th className="px-3 py-2.5">Servicio</th>
+                <th className="px-3 py-2.5">Descripción</th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">Precio Sugerido</th>
+                <th className="px-3 py-2.5 text-center whitespace-nowrap">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -276,15 +272,13 @@ export default function Servicios() {
               ) : (
                 filtered.map(serv => (
                   <tr key={serv.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="p-4">
-                      <div className="flex flex-col">
-                        <span className="font-mono font-bold text-xs text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                          {serv.codigo_visible || serv.id}
-                        </span>
-                      </div>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <span className="font-mono font-bold text-xs text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
+                        {serv.codigo_visible || serv.id}
+                      </span>
                     </td>
-                    <td className="p-4">
-                      <p className={`font-bold ${serv.estado === 'Inactivo' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>
+                    <td className="px-3 py-2.5 whitespace-normal max-w-[260px]">
+                      <p className={`font-bold leading-snug ${serv.estado === 'Inactivo' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>
                         {serv.nombre}
                       </p>
                       <div className="mt-1 flex flex-wrap gap-1">
@@ -295,19 +289,19 @@ export default function Servicios() {
                         )}
                         {serv.requiere_mecanico !== false ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full">
-                            🔧 Requiere Mecánico (Comisión / OT)
+                            🔧 Requiere Mecánico (OT)
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 rounded-full">
-                            ⚡ Sin Mecánico (Sin Comisión)
+                            ⚡ Sin Mecánico
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="p-4 text-gray-500 break-words max-w-[300px]">
+                    <td className="px-3 py-2.5 text-gray-500 whitespace-normal break-words max-w-[300px]">
                       {serv.descripcion || 'Sin descripción'}
                     </td>
-                    <td className="p-4 text-right font-bold text-emerald-600">
+                    <td className="px-3 py-2.5 text-right font-bold text-emerald-600 whitespace-nowrap">
                       <span>C$ {Number(serv.precio || 0).toFixed(2)}</span>
                       {Number(serv.precio || 0) === 0 && (
                         <span className="block text-[10px] font-bold text-sky-700">
@@ -315,21 +309,23 @@ export default function Servicios() {
                         </span>
                       )}
                     </td>
-                    <td className="p-4 text-center flex justify-center gap-2">
-                      <button onClick={() => handleOpenModal(serv)} className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors cursor-pointer" title="Editar servicio">
-                        <Edit2 size={18} />
-                      </button>
-                      {isAdminOrSuper && (
-                        serv.estado === 'Inactivo' ? (
-                          <button onClick={() => handleReactivar(serv)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg transition-colors cursor-pointer" title="Reactivar servicio">
-                            <RotateCcw size={18} />
-                          </button>
-                        ) : (
-                          <button onClick={() => handleDelete(serv)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors cursor-pointer" title="Desactivar / Eliminar servicio">
-                            <Trash2 size={18} />
-                          </button>
-                        )
-                      )}
+                    <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                      <div className="inline-flex justify-center gap-1">
+                        <button onClick={() => handleOpenModal(serv)} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer" title="Editar servicio">
+                          <Edit2 size={16} />
+                        </button>
+                        {isAdminOrSuper && (
+                          serv.estado === 'Inactivo' ? (
+                            <button onClick={() => handleReactivar(serv)} className="text-emerald-600 hover:bg-emerald-50 p-1.5 rounded-lg transition-colors cursor-pointer" title="Reactivar servicio">
+                              <RotateCcw size={16} />
+                            </button>
+                          ) : (
+                            <button onClick={() => handleDelete(serv)} className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer" title="Desactivar / Eliminar servicio">
+                              <Trash2 size={16} />
+                            </button>
+                          )
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -337,6 +333,41 @@ export default function Servicios() {
             </tbody>
           </table>
         </div>
+
+        <ModuleStatusBar
+          variant="embedded"
+          items={[
+            {
+              icon: Wrench,
+              iconClass: 'text-sky-400 shrink-0',
+              label: 'Servicios',
+              value: servicios.length,
+              valueClass: 'font-black text-white',
+              sub: filtered.length !== servicios.length ? `mostrando ${filtered.length}` : null
+            },
+            {
+              icon: Wrench,
+              iconClass: 'text-purple-300 shrink-0',
+              label: 'Con Mecánico (OT)',
+              value: conMecanico,
+              valueClass: 'font-black text-purple-300'
+            },
+            {
+              icon: Sparkles,
+              iconClass: 'text-sky-400 shrink-0',
+              label: 'Sin Mecánico',
+              value: sinMecanico,
+              valueClass: 'font-black text-sky-300'
+            },
+            ...(inactivos > 0 ? [{
+              icon: Lock,
+              iconClass: 'text-rose-400 shrink-0',
+              label: 'Inactivos',
+              value: inactivos,
+              valueClass: 'font-black text-rose-300'
+            }] : [])
+          ]}
+        />
       </div>
 
       {isModalOpen && (

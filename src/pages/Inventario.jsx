@@ -1351,7 +1351,7 @@ export default function Inventario() {
             {ajustes.length === 0 ? (
               <div className="p-10 text-center text-gray-500">No hay ajustes registrados en esta sucursal.</div>
             ) : (
-              <div className="max-h-[68vh] overflow-x-auto overflow-y-auto custom-scrollbar">
+              <div className="overflow-x-auto custom-scrollbar">
                 <table className="w-full text-left text-xs sm:text-sm border-collapse">
                   <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 sticky top-0 z-10">
                     <tr>
@@ -1764,7 +1764,7 @@ export default function Inventario() {
             </div>
 
             {/* TABLA DE PRODUCTOS */}
-            <div className="max-h-[68vh] overflow-x-auto overflow-y-auto custom-scrollbar">
+            <div className="overflow-x-auto custom-scrollbar">
               <table className="w-full text-left text-xs sm:text-sm border-collapse">
                 <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-200 uppercase text-[11px] tracking-wider sticky top-0 z-10">
                   <tr>

@@ -102,24 +102,3 @@ html, body, #root {
   z-index: 15;
   box-shadow: 0 1px 0 #e5e7eb;
 }
-
-/* Limitar altura de contenedores de tabla para que su barra horizontal inferior sea visible dentro de pantalla */
-.overflow-x-auto:has(> table) {
-  max-height: 70vh;
-  overflow-x: auto;
-  overflow-y: auto;
-  position: relative;
-}
-
-@media (max-width: 768px) {
-  .overflow-x-auto:has(> table) {
-    max-height: 60vh;
-  }
-}
-
-.overflow-x-auto:has(> table) > table > thead {
-  position: sticky;
-  top: 0;
-  z-index: 15;
-  box-shadow: 0 1px 0 #e5e7eb;
-}

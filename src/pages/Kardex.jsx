@@ -252,45 +252,32 @@ export default function Kardex() {
   const scopeLabel = `${branchScopeLabel} • ${getPeriodLabel(dateFilterParams)}`;
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500 w-full">
-      {/* SUBHEADER COMPACTO */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-gray-500 text-xs sm:text-sm">
-          Auditoría en tiempo real de entradas por compras, salidas por facturación en caja y ajustes de inventario.
-        </p>
-        <span className="text-xs font-bold text-gray-500 bg-white border border-gray-200 px-3 py-1 rounded-xl shadow-xs shrink-0">
-          Mostrando: <strong className="text-purple-700">{totalMovimientos}</strong>
-          {totalMovimientos !== movimientos.length && (
-            <span className="text-gray-400 font-medium"> de {movimientos.length}</span>
-          )}
-        </span>
-      </div>
-
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden animate-in fade-in duration-300 w-full">
       {/* CONTENEDOR DE TABLA CON FILTROS */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         
         {/* BARRA DE FILTROS */}
-        <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex flex-col md:flex-row justify-between items-center gap-3">
-          <div className="relative w-full md:w-96">
+        <div className="shrink-0 p-2.5 sm:p-3 border-b border-gray-100 bg-gray-50/60 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-2">
+          <div className="relative w-full md:w-80 lg:w-96">
             <input 
               type="text" 
               placeholder="Buscar por producto, código (P-0001), factura o usuario..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200 bg-white"
+              className="w-full pl-9 pr-7 py-1.5 border border-gray-200 rounded-lg text-xs sm:text-sm outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-200 bg-white"
             />
-            <Search size={16} className="absolute left-3 top-3.5 text-gray-400" />
+            <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
             {search && (
               <button 
                 onClick={() => setSearch('')}
-                className="absolute right-3 top-3 text-xs font-bold text-gray-400 hover:text-gray-600"
+                className="absolute right-2.5 top-1.5 text-xs font-bold text-gray-400 hover:text-gray-600 cursor-pointer"
               >
                 &times;
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto justify-end">
             <select
               value={filtroSucursal}
               onChange={(e) => setFiltroSucursal(e.target.value)}
@@ -364,9 +351,9 @@ export default function Kardex() {
         </div>
 
         {/* TABLA PRINCIPAL */}
-        <div className="max-h-[68vh] overflow-x-auto overflow-y-auto custom-scrollbar">
-          <table className="w-full text-left text-sm whitespace-nowrap">
-            <thead className="sticky top-0 z-10 bg-gray-50 text-gray-600 font-bold border-b border-gray-100">
+        <div className="flex-1 min-h-0 erp-grid-scroll">
+          <table className="w-full text-left text-xs sm:text-sm border-collapse whitespace-nowrap">
+            <thead className="bg-gray-50 text-gray-600 font-bold text-[11px] uppercase tracking-wider border-b border-gray-200">
               <tr>
                 <th className="px-3 py-3">Fecha y Hora</th>
                 <th className="px-3 py-3">Tipo Movimiento</th>
@@ -461,38 +448,38 @@ export default function Kardex() {
             </tbody>
           </table>
         </div>
-      </div>
 
-      <ModuleStatusBar
-        variant="sticky"
-        items={[
-          {
-            icon: Activity,
-            iconClass: 'text-purple-400 shrink-0',
-            label: 'Movimientos',
-            value: totalMovimientos,
-            valueClass: 'font-black text-white',
-            sub: totalMovimientos !== movimientos.length ? `de ${movimientos.length}` : null
-          },
-          {
-            icon: ArrowUpRight,
-            iconClass: 'text-rose-400 shrink-0',
-            label: 'Salidas',
-            value: totalSalidas,
-            valueClass: 'font-black text-rose-300',
-            sub: `${Number(unidadesSalidas.toFixed(2))} unid.`
-          },
-          {
-            icon: ArrowDownRight,
-            iconClass: 'text-emerald-400 shrink-0',
-            label: 'Entradas',
-            value: totalEntradas,
-            valueClass: 'font-black text-emerald-300',
-            sub: `${Number(unidadesEntradas.toFixed(2))} unid.`
-          }
-        ]}
-        rightText={scopeLabel}
-      />
+        <ModuleStatusBar
+          variant="embedded"
+          items={[
+            {
+              icon: Activity,
+              iconClass: 'text-purple-400 shrink-0',
+              label: 'Movimientos',
+              value: totalMovimientos,
+              valueClass: 'font-black text-white',
+              sub: totalMovimientos !== movimientos.length ? `de ${movimientos.length}` : null
+            },
+            {
+              icon: ArrowUpRight,
+              iconClass: 'text-rose-400 shrink-0',
+              label: 'Salidas',
+              value: totalSalidas,
+              valueClass: 'font-black text-rose-300',
+              sub: `${Number(unidadesSalidas.toFixed(2))} unid.`
+            },
+            {
+              icon: ArrowDownRight,
+              iconClass: 'text-emerald-400 shrink-0',
+              label: 'Entradas',
+              value: totalEntradas,
+              valueClass: 'font-black text-emerald-300',
+              sub: `${Number(unidadesEntradas.toFixed(2))} unid.`
+            }
+          ]}
+          rightText={scopeLabel}
+        />
+      </div>
     </div>
   );
 }

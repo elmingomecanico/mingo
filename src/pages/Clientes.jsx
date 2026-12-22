@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import { useConfirm } from '../context/ConfirmContext';
 import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 const defaultMetodosDescuento = {
   Efectivo: true,
@@ -328,7 +329,15 @@ export default function Clientes() {
     const total = unifiedClientes.length;
     const empleadosCount = unifiedClientes.filter(c => c._isEmpleadoVinculado).length;
     const externosCount = total - empleadosCount;
-    return { total, externosCount, empleadosCount };
+    const conCreditoCount = unifiedClientes.filter(
+      c => !c._isVirtualEmpleado && c.credito_habilitado && Number(c.limite_credito || 0) > 0
+    ).length;
+    const totalLimiteCredito = unifiedClientes.reduce(
+      (acc, c) => acc + (!c._isVirtualEmpleado && c.credito_habilitado ? Number(c.limite_credito || 0) : 0),
+      0
+    );
+    const conDescuentoCount = unifiedClientes.filter(c => Number(c.descuento_fijo || 0) > 0).length;
+    return { total, externosCount, empleadosCount, conCreditoCount, totalLimiteCredito, conDescuentoCount };
   }, [unifiedClientes]);
 
   const filtered = unifiedClientes.filter(c => {
@@ -345,72 +354,64 @@ export default function Clientes() {
   });
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Users className="text-blue-600" /> 
-            Cartera de Clientes y Condiciones Comerciales (Gerencia)
-          </h1>
-          <p className="text-gray-500 text-sm">Gestiona líneas de crédito, condiciones de pago para descuentos y regalías.</p>
-        </div>
-        <button 
-          onClick={() => handleOpenModal()}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-blue-200 transition-all active:scale-95"
-        >
-          <Plus size={20} />
-          Nuevo Cliente
-        </button>
-      </div>
-
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative max-w-md flex-1">
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden animate-in fade-in duration-300">
+      <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div className="shrink-0 p-2.5 sm:p-3 border-b border-gray-100 bg-gray-50/60 flex flex-wrap items-center justify-between gap-2">
+          <div className="relative flex-1 min-w-[200px] max-w-md">
             <input 
               type="text" 
               placeholder="Buscar por nombre, cédula o cargo..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm"
+              className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-xs sm:text-sm bg-white"
             />
-            <Search size={18} className="absolute left-3 top-2.5 text-gray-400" />
+            <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
           </div>
+
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               onClick={() => setFilterTipo('todos')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${filterTipo === 'todos' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}`}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${filterTipo === 'todos' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}`}
             >
               Todos ({counts.total})
             </button>
             <button
               type="button"
               onClick={() => setFilterTipo('externos')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${filterTipo === 'externos' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}`}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${filterTipo === 'externos' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}`}
             >
-              Clientes Externos ({counts.externosCount})
+              Externos ({counts.externosCount})
             </button>
             <button
               type="button"
               onClick={() => setFilterTipo('empleados')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 ${filterTipo === 'empleados' ? 'bg-purple-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-purple-700 hover:bg-purple-50'}`}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer ${filterTipo === 'empleados' ? 'bg-purple-600 text-white shadow-sm' : 'bg-white border border-gray-200 text-purple-700 hover:bg-purple-50'}`}
             >
               <UserCheck size={13} />
-              Empleados RRHH ({counts.empleadosCount})
+              Empleados ({counts.empleadosCount})
+            </button>
+            <button 
+              type="button"
+              onClick={() => handleOpenModal()}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs shrink-0 cursor-pointer"
+            >
+              <Plus size={16} />
+              Nuevo Cliente
             </button>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm whitespace-nowrap">
-            <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
+        <div className="flex-1 min-h-0 erp-grid-scroll">
+          <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead className="bg-gray-50 text-gray-600 font-bold text-[11px] uppercase tracking-wider border-b border-gray-200">
               <tr>
-                <th className="p-4">Cliente</th>
-                <th className="p-4">Tipo</th>
-                <th className="p-4">Contacto</th>
-                <th className="p-4">Condición Descuento</th>
-                <th className="p-4 text-right">Línea de Crédito</th>
-                <th className="p-4 text-center">Acciones</th>
+                <th className="px-3 py-2.5">Cliente</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">Tipo</th>
+                <th className="px-3 py-2.5">Contacto</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">Descuento</th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">Línea de Crédito</th>
+                <th className="px-3 py-2.5 text-center whitespace-nowrap">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -425,58 +426,58 @@ export default function Clientes() {
 
                   return (
                     <tr key={cliente.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="p-4">
-                        <div className="font-bold text-gray-800 flex items-center gap-2 flex-wrap">
+                      <td className="px-3 py-2.5 whitespace-normal max-w-[230px]">
+                        <div className="font-bold text-gray-800 flex items-center gap-1.5 flex-wrap leading-snug">
                           <span>{cliente.nombre}</span>
                           {cliente._isVirtualEmpleado ? (
-                            <span className="inline-flex items-center gap-1 bg-purple-100 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full text-[10px] font-black">
-                              <UserCheck size={11} /> Empleado (RRHH)
+                            <span className="inline-flex items-center gap-1 bg-purple-100 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded-full text-[10px] font-black">
+                              <UserCheck size={10} /> Empleado
                             </span>
                           ) : cliente._isEmpleadoVinculado ? (
-                            <span className="inline-flex items-center gap-1 bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full text-[10px] font-bold" title="Persona también registrada como empleado activo en RRHH">
-                              <UserCheck size={11} /> Vinculado a Empleado RRHH
+                            <span className="inline-flex items-center gap-1 bg-purple-50 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded-full text-[10px] font-bold" title="Persona también registrada como empleado activo en RRHH">
+                              <UserCheck size={10} /> Vinculado RRHH
                             </span>
                           ) : null}
                         </div>
-                        <div className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
-                          <FileText size={12} /> {cliente.cedula || 'Sin cédula'}
+                        <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
+                          <FileText size={11} /> {cliente.cedula || 'Sin cédula'}
                         </div>
                       </td>
-                      <td className="p-4">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         {cliente._isVirtualEmpleado ? (
                           <div>
-                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-700">
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-700">
                               Empleado
                             </span>
-                            <div className="text-[11px] text-gray-500 mt-0.5">{cliente._empleadoFuncion}</div>
+                            <div className="text-[10px] text-gray-500 mt-0.5">{cliente._empleadoFuncion}</div>
                           </div>
                         ) : (
-                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${cliente.tipo_cliente === 'VIP' ? 'bg-purple-100 text-purple-700' : cliente.tipo_cliente === 'Mayorista' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${cliente.tipo_cliente === 'VIP' ? 'bg-purple-100 text-purple-700' : cliente.tipo_cliente === 'Mayorista' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
                             {cliente.tipo_cliente || 'Regular'}
                           </span>
                         )}
                       </td>
-                      <td className="p-4">
+                      <td className="px-3 py-2.5 whitespace-normal max-w-[210px]">
                         <div className="flex items-center gap-1 text-gray-700 text-xs">
-                          <Phone size={13} className="text-gray-400" /> 
+                          <Phone size={12} className="text-gray-400 shrink-0" /> 
                           {cliente.telefono1 || 'Sin teléfono'}
                         </div>
-                        <div className="text-xs text-gray-400 mt-0.5 break-words max-w-[220px]">
+                        <div className="text-[11px] text-gray-400 mt-0.5 break-words leading-snug">
                           {cliente.direccion || 'Sin dirección'}
                         </div>
                       </td>
-                      <td className="p-4">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         {(cliente.descuento_fijo || 0) > 0 ? (
-                          <div className="space-y-1">
-                            <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full font-black text-xs">
-                              <Percent size={11} /> {cliente.descuento_fijo}% VIP
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full font-black text-[11px]">
+                              <Percent size={10} /> {cliente.descuento_fijo}% VIP
                             </span>
-                            <div className="text-[10px] text-gray-500 flex items-center gap-1">
-                              <span>En: {metodosActivos.join(', ')}</span>
+                            <div className="text-[10px] text-gray-500">
+                              {metodosActivos.join(', ')}
                             </div>
                             {cliente.regalia_observacion && (
                               <div className="text-[10px] text-purple-600 font-bold flex items-center gap-1">
-                                <Gift size={11} /> Regalía: {cliente.regalia_observacion}
+                                <Gift size={10} /> {cliente.regalia_observacion}
                               </div>
                             )}
                           </div>
@@ -484,15 +485,15 @@ export default function Clientes() {
                           <span className="text-xs text-gray-400">Sin descuento</span>
                         )}
                       </td>
-                      <td className="p-4 text-right">
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
                         {cliente._isVirtualEmpleado ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-full">
-                            Crédito a Empleado (RRHH)
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full">
+                            Crédito Empleado
                           </span>
                         ) : cliente.credito_habilitado && (cliente.limite_credito || 0) > 0 ? (
                           <div>
-                            <div className="font-black text-emerald-600 flex items-center justify-end gap-1">
-                              <ShieldCheck size={14} className="text-emerald-500" />
+                            <div className="font-black text-emerald-600 flex items-center justify-end gap-1 text-xs sm:text-sm">
+                              <ShieldCheck size={13} className="text-emerald-500" />
                               C$ {Number(cliente.limite_credito).toFixed(2)}
                             </div>
                             <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">Autorizado</span>
@@ -501,35 +502,35 @@ export default function Clientes() {
                           <span className="text-xs text-gray-400 italic">Sin Crédito</span>
                         )}
                       </td>
-                      <td className="p-4 text-center">
+                      <td className="px-3 py-2.5 text-center whitespace-nowrap">
                         {cliente._isVirtualEmpleado ? (
-                          <span className="text-[11px] font-semibold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-100 inline-block">
-                            Sincronizado de RRHH
+                          <span className="text-[10px] font-semibold text-purple-700 bg-purple-50 px-2 py-1 rounded-lg border border-purple-100 inline-block">
+                            Sinc. RRHH
                           </span>
                         ) : (
                           <div className="flex justify-center gap-1">
                             {canMerge && (
                               <button
                                 onClick={() => handleOpenMerge(cliente)}
-                                className="text-purple-600 hover:bg-purple-50 p-2 rounded-lg transition-colors"
+                                className="text-purple-600 hover:bg-purple-50 p-1.5 rounded-lg transition-colors cursor-pointer"
                                 title="Unificar con otro cliente / empleado (corrige duplicados)"
                               >
-                                <GitMerge size={18} />
+                                <GitMerge size={16} />
                               </button>
                             )}
                             <button 
                               onClick={() => handleOpenModal(cliente)} 
-                              className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors"
+                              className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer"
                               title="Editar privilegios y condiciones"
                             >
-                              <Edit2 size={18} />
+                              <Edit2 size={16} />
                             </button>
                             <button 
                               onClick={() => handleDelete(cliente.id, cliente.nombre)} 
-                              className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors"
+                              className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer"
                               title="Eliminar cliente"
                             >
-                              <Trash2 size={18} />
+                              <Trash2 size={16} />
                             </button>
                           </div>
                         )}
@@ -541,6 +542,49 @@ export default function Clientes() {
             </tbody>
           </table>
         </div>
+
+        <ModuleStatusBar
+          variant="embedded"
+          items={[
+            {
+              icon: Users,
+              iconClass: 'text-sky-400 shrink-0',
+              label: 'Clientes',
+              value: counts.total,
+              valueClass: 'font-black text-white',
+              sub: filtered.length !== counts.total ? `mostrando ${filtered.length}` : null
+            },
+            {
+              icon: UserCheck,
+              iconClass: 'text-sky-400 shrink-0',
+              label: 'Externos',
+              value: counts.externosCount,
+              valueClass: 'font-black text-sky-300'
+            },
+            {
+              icon: UserCheck,
+              iconClass: 'text-purple-300 shrink-0',
+              label: 'Empleados',
+              value: counts.empleadosCount,
+              valueClass: 'font-black text-purple-300'
+            },
+            {
+              icon: CreditCard,
+              iconClass: 'text-emerald-400 shrink-0',
+              label: 'Con Crédito',
+              value: counts.conCreditoCount,
+              valueClass: 'font-black text-emerald-300',
+              sub: `C$ ${counts.totalLimiteCredito.toLocaleString('es-NI', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+            },
+            {
+              icon: Percent,
+              iconClass: 'text-amber-400 shrink-0',
+              label: 'Descuento VIP',
+              value: counts.conDescuentoCount,
+              valueClass: 'font-black text-amber-300'
+            }
+          ]}
+        />
       </div>
 
       {/* MODAL UNIFICAR CLIENTE DUPLICADO */}

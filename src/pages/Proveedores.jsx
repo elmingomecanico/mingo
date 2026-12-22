@@ -5,6 +5,7 @@ import { Truck, Plus, Edit2, Trash2, Search, Phone, FileText } from 'lucide-reac
 import toast from 'react-hot-toast';
 import { validateProveedorDeletion } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function Proveedores() {
   const { confirm } = useConfirm();
@@ -124,46 +125,37 @@ export default function Proveedores() {
   );
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Truck className="text-indigo-600" /> 
-            Proveedores
-          </h1>
-          <p className="text-gray-500 text-sm">Gestiona la información de tus proveedores y distribuidores.</p>
-        </div>
-        <button 
-          onClick={() => handleOpenModal()}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-indigo-200 transition-all active:scale-95"
-        >
-          <Plus size={20} />
-          Nuevo Proveedor
-        </button>
-      </div>
-
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-4 border-b border-gray-100 bg-gray-50/50">
-          <div className="relative max-w-md">
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden animate-in fade-in duration-300">
+      <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div className="shrink-0 p-2.5 sm:p-3 border-b border-gray-100 bg-gray-50/60 flex flex-wrap items-center justify-between gap-2">
+          <div className="relative flex-1 min-w-[200px] max-w-md">
             <input 
               type="text" 
               placeholder="Buscar por nombre o RUC..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 text-xs sm:text-sm bg-white"
             />
-            <Search size={18} className="absolute left-3 top-3 text-gray-400" />
+            <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
           </div>
+          <button 
+            type="button"
+            onClick={() => handleOpenModal()}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs shrink-0 cursor-pointer"
+          >
+            <Plus size={16} />
+            Nuevo Proveedor
+          </button>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm whitespace-nowrap">
-            <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
+        <div className="flex-1 min-h-0 erp-grid-scroll">
+          <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead className="bg-gray-50 text-gray-600 font-bold text-[11px] uppercase tracking-wider border-b border-gray-200">
               <tr>
-                <th className="p-4">Proveedor</th>
-                <th className="p-4">Contacto Directo</th>
-                <th className="p-4">Información de Contacto</th>
-                <th className="p-4 text-center">Acciones</th>
+                <th className="px-3 py-2.5">Proveedor</th>
+                <th className="px-3 py-2.5">Contacto Directo</th>
+                <th className="px-3 py-2.5">Información de Contacto</th>
+                <th className="px-3 py-2.5 text-center whitespace-nowrap">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -174,33 +166,35 @@ export default function Proveedores() {
               ) : (
                 filtered.map(prov => (
                   <tr key={prov.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="p-4">
-                      <div className="font-bold text-gray-800">{prov.nombre}</div>
-                      <div className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
-                        <FileText size={12} /> {prov.ruc || 'Sin RUC'}
+                    <td className="px-3 py-2.5 whitespace-normal max-w-[260px]">
+                      <div className="font-bold text-gray-800 leading-snug">{prov.nombre}</div>
+                      <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
+                        <FileText size={11} /> {prov.ruc || 'Sin RUC'}
                       </div>
                     </td>
-                    <td className="p-4 text-gray-700">
+                    <td className="px-3 py-2.5 text-gray-700 whitespace-normal max-w-[200px]">
                       {prov.contacto || 'No especificado'}
                     </td>
-                    <td className="p-4">
-                      <div className="flex items-center gap-1 text-gray-700">
-                        <Phone size={14} className="text-gray-400" /> 
+                    <td className="px-3 py-2.5 whitespace-normal max-w-[260px]">
+                      <div className="flex items-center gap-1 text-gray-700 text-xs">
+                        <Phone size={12} className="text-gray-400 shrink-0" /> 
                         {prov.telefono || 'Sin teléfono'}
                       </div>
                       {prov.email && (
-                        <div className="text-xs text-indigo-600 mt-0.5 break-words">
+                        <div className="text-[11px] text-indigo-600 mt-0.5 break-words">
                           {prov.email}
                         </div>
                       )}
                     </td>
-                    <td className="p-4 text-center flex justify-center gap-2">
-                      <button onClick={() => handleOpenModal(prov)} className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors">
-                        <Edit2 size={18} />
-                      </button>
-                      <button onClick={() => handleDelete(prov.id, prov.nombre)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors">
-                        <Trash2 size={18} />
-                      </button>
+                    <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                      <div className="inline-flex justify-center gap-1">
+                        <button onClick={() => handleOpenModal(prov)} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer">
+                          <Edit2 size={16} />
+                        </button>
+                        <button onClick={() => handleDelete(prov.id, prov.nombre)} className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer">
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -208,6 +202,34 @@ export default function Proveedores() {
             </tbody>
           </table>
         </div>
+
+        <ModuleStatusBar
+          variant="embedded"
+          items={[
+            {
+              icon: Truck,
+              iconClass: 'text-sky-400 shrink-0',
+              label: 'Proveedores',
+              value: proveedores.length,
+              valueClass: 'font-black text-white',
+              sub: filtered.length !== proveedores.length ? `mostrando ${filtered.length}` : null
+            },
+            {
+              icon: FileText,
+              iconClass: 'text-sky-400 shrink-0',
+              label: 'Con RUC',
+              value: proveedores.filter(p => p.ruc?.trim()).length,
+              valueClass: 'font-black text-sky-300'
+            },
+            {
+              icon: Phone,
+              iconClass: 'text-emerald-400 shrink-0',
+              label: 'Con Correo',
+              value: proveedores.filter(p => p.email?.trim()).length,
+              valueClass: 'font-black text-emerald-300'
+            }
+          ]}
+        />
       </div>
 
       {isModalOpen && (
