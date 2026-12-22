@@ -1187,15 +1187,41 @@ export default function Inventario() {
                                 🔒 Requiere Stock
                               </span>
                             )}
-                            {prod.permite_descuento === false ? (
-                              <span className="bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                Sin Descuento
-                              </span>
-                            ) : (
-                              <span className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                Desc. Máx: {getMaxAllowedDiscount(prod, politicas)}%
-                              </span>
-                            )}
+                            {(() => {
+                              const discRule = resolveProductDiscountRule(prod, politicas);
+                              if (!discRule.allowed) {
+                                return (
+                                  <span className="bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold px-1.5 py-0.5 rounded" title={discRule.label}>
+                                    Sin Descuento
+                                  </span>
+                                );
+                              }
+                              if (discRule.mode === 'libre') {
+                                return (
+                                  <span className="bg-purple-50 border border-purple-200 text-purple-700 text-[10px] font-bold px-1.5 py-0.5 rounded" title={discRule.label}>
+                                    Desc. Libre
+                                  </span>
+                                );
+                              }
+                              if (discRule.mode === 'cordobas') {
+                                return (
+                                  <span
+                                    className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                    title={discRule.isInherited ? 'Hereda política global' : 'Regla personalizada del producto'}
+                                  >
+                                    Desc. Máx: C$ {Number(discRule.maxCordobas).toFixed(2)}/ud
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span
+                                  className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                  title={discRule.isInherited ? 'Hereda política global' : 'Regla personalizada del producto'}
+                                >
+                                  Desc. Máx: {discRule.maxPct}%
+                                </span>
+                              );
+                            })()}
                             {prod.aplica_mano_obra && (
                               <span className="bg-blue-50 border border-blue-200 text-blue-800 text-[10px] font-black px-1.5 py-0.5 rounded flex items-center gap-1" title={prod.nombre_mano_obra || 'Instalación en taller disponible'}>
                                 <Wrench size={10} className="text-blue-600" />
