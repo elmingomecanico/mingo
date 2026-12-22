@@ -128,7 +128,7 @@ export default function Compras() {
   const [proveedores, setProveedores] = useState([]);
   const [cuentasBancarias, setCuentasBancarias] = useState([]);
   const [turnosAbiertos, setTurnosAbiertos] = useState([]);
-  const [origenPagoContado, setOrigenPagoContado] = useState('caja_gerencia'); // 'caja_gerencia' | 'caja_pos' | 'banco'
+  const [origenPagoContado, setOrigenPagoContado] = useState(''); // '' (obligatorio) | 'caja_gerencia' | 'caja_pos' | 'banco'
   const [cuentaBancariaId, setCuentaBancariaId] = useState('');
   const [turnoCajaId, setTurnoCajaId] = useState('');
   const [rawProductos, setRawProductos] = useState([]);
@@ -731,6 +731,9 @@ export default function Compras() {
     if (cart.length === 0) return toast.error("Agregue al menos un producto a la compra");
     if (!selectedProveedor) return toast.error("Seleccione un proveedor");
     if (!numeroFactura.trim()) return toast.error("Ingrese el número de factura física del proveedor");
+    if (metodoPago === 'Contado' && !origenPagoContado) {
+      return toast.error('Selecciona obligatoriamente el origen del dinero antes de guardar la compra.');
+    }
     if (metodoPago === 'Contado' && origenPagoContado === 'caja_pos' && !turnoCajaId) {
       return toast.error('Selecciona el turno de Caja POS abierto de donde sale el efectivo.');
     }
@@ -994,7 +997,7 @@ export default function Compras() {
       setNumeroFactura('');
       setDescuentoGlobalValor(0);
       setFleteTransporte(0);
-      setOrigenPagoContado('caja_gerencia');
+      setOrigenPagoContado('');
       setCuentaBancariaId('');
       setTurnoCajaId('');
       setActiveTab('historial');
@@ -2006,12 +2009,18 @@ export default function Compras() {
                       Origen del Dinero *
                     </label>
                     <select
+                      required
                       value={origenPagoContado}
-                      onChange={e => setOrigenPagoContado(e.target.value)}
-                      className="w-full border border-emerald-200 bg-white p-2 rounded-lg text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-400"
+                      onChange={e => {
+                        setOrigenPagoContado(e.target.value);
+                        if (e.target.value !== 'caja_pos') setTurnoCajaId('');
+                        if (e.target.value !== 'banco') setCuentaBancariaId('');
+                      }}
+                      className={`w-full border bg-white p-2 rounded-lg text-xs font-bold text-gray-800 outline-none focus:ring-2 ${!origenPagoContado ? 'border-amber-400 ring-1 ring-amber-300 focus:ring-amber-400' : 'border-emerald-200 focus:ring-emerald-400'}`}
                     >
-                      <option value="caja_gerencia">💵 Efectivo — Caja General / Gerencia</option>
-                      <option value="caja_pos">🧾 Efectivo — Turno Caja POS Abierta</option>
+                      <option value="">— Seleccione de dónde sale el dinero —</option>
+                      <option value="caja_gerencia">💵 Efectivo — Caja General / Gerencia (No descuenta de POS)</option>
+                      <option value="caja_pos">🧾 Efectivo — Turno Caja POS Abierta (Descuenta de gaveta)</option>
                       <option value="banco">🏦 Transferencia / Cheque — Cuenta Bancaria</option>
                     </select>
 

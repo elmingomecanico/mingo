@@ -93,6 +93,8 @@ export default function Contabilidad() {
     concepto: '',
     monto: '',
     metodo_pago: 'Efectivo',
+    origen_efectivo: 'caja_gerencia',
+    id_turno: '',
     sucursal: 'SUC-01',
     beneficiario: '',
     numero_comprobante: '',
@@ -102,6 +104,8 @@ export default function Contabilidad() {
   const [editVentaModal, setEditVentaModal] = useState(null);
   const [editVentaForm, setEditVentaForm] = useState({
     metodo_pago: 'Efectivo',
+    origen_efectivo: 'caja_gerencia',
+    id_turno: '',
     sucursal: 'SUC-01',
     nombre_cliente: '',
     empleado_deudor: '',
@@ -127,6 +131,8 @@ export default function Contabilidad() {
     concepto: '',
     monto: '',
     metodo_pago: 'Efectivo',
+    origen_efectivo: '',
+    id_turno: '',
     id_cuenta_bancaria: '',
     referencia_bancaria: '',
     numero_comprobante: '',
@@ -140,6 +146,8 @@ export default function Contabilidad() {
   const [abonoForm, setAbonoForm] = useState({
     monto: '',
     metodo_pago: 'Efectivo',
+    origen_efectivo: '',
+    id_turno: '',
     id_cuenta_bancaria: '',
     comprobante: '',
     observacion: ''
@@ -642,8 +650,18 @@ export default function Contabilidad() {
 
   const toLocalDateTimeInput = (iso) => toNicaraguaDateTimeInput(iso || new Date());
 
+  const turnosAbiertos = turnosCaja.filter(t => t && t.estado === 'Abierta');
+
   const handleOpenEditMov = (tx) => {
     const m = tx.rawMov || {};
+    const linkedMc = movimientosCaja.find((mc) =>
+      mc && (
+        (m.id_movimiento_caja && mc.id === m.id_movimiento_caja) ||
+        (m.id_referencia && mc.id === m.id_referencia) ||
+        (m.id_referencia && mc.id_deuda_empleado === m.id_referencia && (!m.id_turno || mc.id_turno === m.id_turno))
+      )
+    );
+    const existingTurnoId = linkedMc?.id_turno || m.id_turno || '';
     setEditMovModal(tx);
     setEditMovForm({
       tipo: m.tipo || tx.tipo || 'Egreso',
@@ -651,6 +669,8 @@ export default function Contabilidad() {
       concepto: m.concepto || m.descripcion || tx.concepto || '',
       monto: String(m.monto ?? tx.monto ?? ''),
       metodo_pago: m.metodo_pago || tx.metodo_pago || 'Efectivo',
+      origen_efectivo: existingTurnoId ? 'caja_pos' : 'caja_gerencia',
+      id_turno: existingTurnoId,
       sucursal: m.sucursal || tx.sucursal || 'SUC-01',
       beneficiario: m.beneficiario || tx.beneficiario || '',
       numero_comprobante: m.numero_comprobante || tx.comprobante || '',
@@ -665,6 +685,11 @@ export default function Contabilidad() {
     const newMonto = Number(editMovForm.monto);
     if (!newMonto || newMonto <= 0) return toast.error('El monto debe ser mayor a 0');
 
+    const wantsCajaPos = editMovForm.tipo === 'Egreso' && editMovForm.metodo_pago === 'Efectivo' && editMovForm.origen_efectivo === 'caja_pos';
+    if (wantsCajaPos && !editMovForm.id_turno) {
+      return toast.error('Selecciona el turno de Caja POS de donde salió el efectivo.');
+    }
+
     try {
       const m = editMovModal.rawMov || {};
       const oldMonto = Number(m.monto ?? editMovModal.monto ?? 0);
@@ -673,7 +698,24 @@ export default function Contabilidad() {
         ? new Date(editMovForm.fechaLocal).toISOString()
         : (m.fecha || new Date().toISOString());
 
-      await update(ref(rtdb, `movimientos_contables/${editMovModal.id}`), {
+      // Identificar vínculo previo con movimientos_caja / turnos_caja
+      const linkedMc = movimientosCaja.find((mc) =>
+        mc && (
+          (m.id_movimiento_caja && mc.id === m.id_movimiento_caja) ||
+          (m.id_referencia && mc.id === m.id_referencia) ||
+          (m.id_referencia && mc.id_deuda_empleado === m.id_referencia && (!m.id_turno || mc.id_turno === m.id_turno))
+        )
+      );
+      const oldMcId = linkedMc?.id || m.id_movimiento_caja || (m.id_turno && m.id_referencia ? m.id_referencia : null);
+      const oldTurnoId = linkedMc?.id_turno || m.id_turno || '';
+      const targetTurnoId = wantsCajaPos ? editMovForm.id_turno : '';
+      const targetTurnoObj = targetTurnoId ? turnosCaja.find(t => t.id === targetTurnoId) : null;
+
+      let finalMcId = oldMcId || null;
+      let finalTurnoId = targetTurnoId || null;
+      let finalCajaId = targetTurnoObj?.id_caja || (targetTurnoId === oldTurnoId ? (m.id_caja || null) : null);
+
+      const movContUpdate = {
         tipo: editMovForm.tipo,
         categoria: editMovForm.categoria.trim() || 'General',
         concepto: editMovForm.concepto.trim(),
@@ -685,43 +727,113 @@ export default function Contabilidad() {
         fecha: newFechaIso,
         editado_por: user?.nombre_completo || 'SuperAdmin',
         fecha_edicion: new Date().toISOString(),
-        motivo_edicion: editMovForm.motivo_edicion.trim() || 'Corrección administrativa'
-      });
+        motivo_edicion: editMovForm.motivo_edicion.trim() || 'Corrección administrativa',
+        origen_efectivo: wantsCajaPos ? 'caja_pos' : (editMovForm.tipo === 'Egreso' && editMovForm.metodo_pago === 'Efectivo' ? 'caja_gerencia' : (m.origen_efectivo || null))
+      };
 
-      // Sincronizar si proviene de un turno POS (movimientos_caja)
-      const linkedMc = movimientosCaja.find((mc) =>
-        mc && (
-          (m.id_movimiento_caja && mc.id === m.id_movimiento_caja) ||
-          (m.id_referencia && mc.id === m.id_referencia) ||
-          (m.id_referencia && mc.id_deuda_empleado === m.id_referencia && (!m.id_turno || mc.id_turno === m.id_turno))
-        )
-      );
-      const mcId = linkedMc?.id || (m.id_turno && m.id_referencia ? m.id_referencia : null);
-      const turnoId = linkedMc?.id_turno || m.id_turno || null;
-
-      if (mcId) {
-        const mcPayload = {
+      // Manejar los 4 casos de vínculo con turno POS sin duplicar asientos contables
+      if (!oldTurnoId && targetTurnoId) {
+        // Caso 1: Nuevo vínculo (antes Caja General -> ahora Turno POS)
+        const mcKey = push(ref(rtdb, `turnos_caja/${targetTurnoId}/movimientos`)).key;
+        const mcData = {
+          id: mcKey,
+          id_turno: targetTurnoId,
+          numero_turno: targetTurnoObj?.numero_turno || '',
+          sucursal: targetTurnoObj?.sucursal || editMovForm.sucursal,
+          fecha: newFechaIso,
+          tipo: editMovForm.categoria.trim() || 'Gasto / Salida de Caja',
+          moneda: 'NIO',
           monto: newMonto,
+          tipo_cambio: 1,
           monto_cordobas: newMonto,
-          sucursal: editMovForm.sucursal,
-          motivo: editMovForm.concepto.trim(),
+          cajero: m.usuario || user?.nombre_completo || 'SuperAdmin',
+          autorizado_por: user?.nombre_completo || 'SuperAdmin',
           recibido_por: editMovForm.beneficiario.trim() || 'N/A',
-          fecha: newFechaIso
+          motivo: editMovForm.concepto.trim(),
+          id_movimiento_contable: editMovModal.id
         };
-        await update(ref(rtdb, `movimientos_caja/${mcId}`), mcPayload).catch(() => {});
-        if (turnoId) {
-          await update(ref(rtdb, `turnos_caja/${turnoId}/movimientos/${mcId}`), mcPayload).catch(() => {});
+        await set(ref(rtdb, `turnos_caja/${targetTurnoId}/movimientos/${mcKey}`), mcData);
+        await set(ref(rtdb, `movimientos_caja/${mcKey}`), mcData);
+        await runTransaction(ref(rtdb, `turnos_caja/${targetTurnoId}/total_salidas_efectivo`), (cur) => {
+          return Number(((Number(cur) || 0) + newMonto).toFixed(2));
+        });
+        finalMcId = mcKey;
+        finalTurnoId = targetTurnoId;
+        finalCajaId = targetTurnoObj?.id_caja || null;
+      } else if (oldTurnoId && !targetTurnoId) {
+        // Caso 2: Desvincular del turno POS
+        if (oldMcId) {
+          await set(ref(rtdb, `movimientos_caja/${oldMcId}`), null).catch(() => {});
+          await set(ref(rtdb, `turnos_caja/${oldTurnoId}/movimientos/${oldMcId}`), null).catch(() => {});
         }
-      }
-
-      if (turnoId) {
+        await runTransaction(ref(rtdb, `turnos_caja/${oldTurnoId}/total_salidas_efectivo`), (cur) => {
+          return Math.max(0, Number(((Number(cur) || 0) - oldMonto).toFixed(2)));
+        });
+        finalMcId = null;
+        finalTurnoId = null;
+        finalCajaId = null;
+      } else if (oldTurnoId && targetTurnoId && oldTurnoId !== targetTurnoId) {
+        // Caso 3: Mover de un turno POS a otro
+        if (oldMcId) {
+          await set(ref(rtdb, `movimientos_caja/${oldMcId}`), null).catch(() => {});
+          await set(ref(rtdb, `turnos_caja/${oldTurnoId}/movimientos/${oldMcId}`), null).catch(() => {});
+        }
+        await runTransaction(ref(rtdb, `turnos_caja/${oldTurnoId}/total_salidas_efectivo`), (cur) => {
+          return Math.max(0, Number(((Number(cur) || 0) - oldMonto).toFixed(2)));
+        });
+        const mcKey = push(ref(rtdb, `turnos_caja/${targetTurnoId}/movimientos`)).key;
+        const mcData = {
+          id: mcKey,
+          id_turno: targetTurnoId,
+          numero_turno: targetTurnoObj?.numero_turno || '',
+          sucursal: targetTurnoObj?.sucursal || editMovForm.sucursal,
+          fecha: newFechaIso,
+          tipo: editMovForm.categoria.trim() || 'Gasto / Salida de Caja',
+          moneda: 'NIO',
+          monto: newMonto,
+          tipo_cambio: 1,
+          monto_cordobas: newMonto,
+          cajero: m.usuario || user?.nombre_completo || 'SuperAdmin',
+          autorizado_por: user?.nombre_completo || 'SuperAdmin',
+          recibido_por: editMovForm.beneficiario.trim() || 'N/A',
+          motivo: editMovForm.concepto.trim(),
+          id_movimiento_contable: editMovModal.id
+        };
+        await set(ref(rtdb, `turnos_caja/${targetTurnoId}/movimientos/${mcKey}`), mcData);
+        await set(ref(rtdb, `movimientos_caja/${mcKey}`), mcData);
+        await runTransaction(ref(rtdb, `turnos_caja/${targetTurnoId}/total_salidas_efectivo`), (cur) => {
+          return Number(((Number(cur) || 0) + newMonto).toFixed(2));
+        });
+        finalMcId = mcKey;
+        finalTurnoId = targetTurnoId;
+        finalCajaId = targetTurnoObj?.id_caja || null;
+      } else if (oldTurnoId && targetTurnoId && oldTurnoId === targetTurnoId) {
+        // Caso 4: Mismo turno, actualizar datos y diferencia de monto
+        if (oldMcId) {
+          const mcPayload = {
+            monto: newMonto,
+            monto_cordobas: newMonto,
+            sucursal: editMovForm.sucursal,
+            motivo: editMovForm.concepto.trim(),
+            recibido_por: editMovForm.beneficiario.trim() || 'N/A',
+            fecha: newFechaIso
+          };
+          await update(ref(rtdb, `movimientos_caja/${oldMcId}`), mcPayload).catch(() => {});
+          await update(ref(rtdb, `turnos_caja/${oldTurnoId}/movimientos/${oldMcId}`), mcPayload).catch(() => {});
+        }
         const deltaMonto = newMonto - oldMonto;
         if (Math.abs(deltaMonto) > 0.001) {
-          await runTransaction(ref(rtdb, `turnos_caja/${turnoId}/total_salidas_efectivo`), (cur) => {
+          await runTransaction(ref(rtdb, `turnos_caja/${oldTurnoId}/total_salidas_efectivo`), (cur) => {
             return Math.max(0, Number(((Number(cur) || 0) + deltaMonto).toFixed(2)));
           });
         }
       }
+
+      movContUpdate.id_movimiento_caja = finalMcId;
+      movContUpdate.id_turno = finalTurnoId;
+      movContUpdate.id_caja = finalCajaId;
+
+      await update(ref(rtdb, `movimientos_contables/${editMovModal.id}`), movContUpdate);
 
       // Sincronizar si afectó saldo bancario directamente
       if (m.id_cuenta_bancaria) {
@@ -735,7 +847,11 @@ export default function Contabilidad() {
         }
       }
 
-      toast.success('Movimiento contable corregido y sincronizado');
+      toast.success(
+        !oldTurnoId && targetTurnoId
+          ? `Movimiento vinculado al turno ${targetTurnoObj?.numero_turno || targetTurnoId} (descontado de caja)`
+          : 'Movimiento contable corregido y sincronizado'
+      );
       setEditMovModal(null);
     } catch (err) {
       toast.error('Error al corregir movimiento: ' + err.message);
@@ -925,9 +1041,20 @@ export default function Contabilidad() {
       return toast.error('Seleccione la cuenta bancaria afectada para este pago');
     }
 
+    const esEgresoEfectivo = movTipo === 'Egreso' && movForm.metodo_pago === 'Efectivo';
+    if (esEgresoEfectivo && !movForm.origen_efectivo) {
+      return toast.error('Selecciona obligatoriamente el origen del efectivo antes de guardar.');
+    }
+    if (esEgresoEfectivo && movForm.origen_efectivo === 'caja_pos' && !movForm.id_turno) {
+      return toast.error('Selecciona el turno de Caja POS abierto de donde sale el efectivo.');
+    }
+
     try {
       const nowIso = new Date().toISOString();
       const cuentaAfectada = cuentasBancarias.find(c => c.id === movForm.id_cuenta_bancaria);
+      const turnoAfectado = esEgresoEfectivo && movForm.origen_efectivo === 'caja_pos'
+        ? turnosAbiertos.find(t => t.id === movForm.id_turno)
+        : null;
 
       // Si afecta banco, actualizar saldo bancario y registrar movimiento bancario
       if (cuentaAfectada && esMetodoBancario) {
@@ -962,6 +1089,34 @@ export default function Contabilidad() {
 
       // Registrar en el Libro Diario
       const movRef = push(ref(rtdb, 'movimientos_contables'));
+      let movCajaKey = null;
+
+      if (turnoAfectado) {
+        movCajaKey = push(ref(rtdb, `turnos_caja/${turnoAfectado.id}/movimientos`)).key;
+        const mcData = {
+          id: movCajaKey,
+          id_turno: turnoAfectado.id,
+          numero_turno: turnoAfectado.numero_turno || '',
+          sucursal: turnoAfectado.sucursal || movForm.sucursal,
+          fecha: nowIso,
+          tipo: movForm.categoria || 'Gasto / Salida de Caja',
+          moneda: 'NIO',
+          monto: montoNum,
+          tipo_cambio: 1,
+          monto_cordobas: montoNum,
+          cajero: user?.nombre_completo || 'Administración',
+          autorizado_por: user?.nombre_completo || 'Administración',
+          recibido_por: movForm.beneficiario.trim() || 'N/A',
+          motivo: movForm.concepto.trim(),
+          id_movimiento_contable: movRef.key
+        };
+        await set(ref(rtdb, `turnos_caja/${turnoAfectado.id}/movimientos/${movCajaKey}`), mcData);
+        await set(ref(rtdb, `movimientos_caja/${movCajaKey}`), mcData);
+        await runTransaction(ref(rtdb, `turnos_caja/${turnoAfectado.id}/total_salidas_efectivo`), (cur) => {
+          return Number(((Number(cur) || 0) + montoNum).toFixed(2));
+        });
+      }
+
       await set(movRef, {
         fecha: nowIso,
         tipo: movTipo,
@@ -969,6 +1124,10 @@ export default function Contabilidad() {
         concepto: movForm.concepto.trim(),
         monto: montoNum,
         metodo_pago: movForm.metodo_pago,
+        origen_efectivo: esEgresoEfectivo ? movForm.origen_efectivo : null,
+        id_turno: turnoAfectado ? turnoAfectado.id : null,
+        id_caja: turnoAfectado ? (turnoAfectado.id_caja || null) : null,
+        id_movimiento_caja: movCajaKey,
         id_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.id : null,
         nombre_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.alias : null,
         referencia_bancaria: movForm.referencia_bancaria?.trim() || null,
@@ -979,13 +1138,19 @@ export default function Contabilidad() {
         usuario: user?.nombre_completo || 'Administración'
       });
 
-      toast.success(`${movTipo === 'Ingreso' ? '✅ Ingreso' : '💸 Egreso'} registrado exitosamente`);
+      toast.success(
+        turnoAfectado
+          ? `💸 Egreso registrado y descontado de ${turnoAfectado.numero_turno || turnoAfectado.codigo_caja}`
+          : `${movTipo === 'Ingreso' ? '✅ Ingreso' : '💸 Egreso'} registrado exitosamente`
+      );
       setIsMovModalOpen(false);
       setMovForm({
         categoria: movTipo === 'Ingreso' ? CATEGORIAS_INGRESOS_DEFAULT[0] : CATEGORIAS_GASTOS_DEFAULT[0],
         concepto: '',
         monto: '',
         metodo_pago: 'Efectivo',
+        origen_efectivo: '',
+        id_turno: '',
         id_cuenta_bancaria: '',
         referencia_bancaria: '',
         numero_comprobante: '',
@@ -1098,10 +1263,20 @@ export default function Contabilidad() {
     if (esMetodoBancario && !abonoForm.id_cuenta_bancaria && cuentasBancarias.length > 0) {
       return toast.error('Seleccione la cuenta bancaria de origen para el pago');
     }
+    const esEfectivo = abonoForm.metodo_pago === 'Efectivo';
+    if (esEfectivo && !abonoForm.origen_efectivo) {
+      return toast.error('Selecciona obligatoriamente el origen del efectivo antes de registrar el abono.');
+    }
+    if (esEfectivo && abonoForm.origen_efectivo === 'caja_pos' && !abonoForm.id_turno) {
+      return toast.error('Selecciona el turno de Caja POS abierto de donde sale el efectivo.');
+    }
 
     try {
       const nowIso = new Date().toISOString();
       const cuentaAfectada = cuentasBancarias.find(c => c.id === abonoForm.id_cuenta_bancaria);
+      const turnoAfectado = esEfectivo && abonoForm.origen_efectivo === 'caja_pos'
+        ? turnosAbiertos.find(t => t.id === abonoForm.id_turno)
+        : null;
 
       // Si sale de banco, descontar saldo bancario y registrar movimiento bancario
       if (cuentaAfectada && esMetodoBancario) {
@@ -1155,8 +1330,35 @@ export default function Contabilidad() {
         return currentData;
       });
 
-      // Registrar Egreso en el Libro Contable
+      // Registrar Egreso en el Libro Contable (y descontar de Caja POS si corresponde)
       const movRef = push(ref(rtdb, 'movimientos_contables'));
+      let movCajaKey = null;
+      if (turnoAfectado) {
+        movCajaKey = push(ref(rtdb, `turnos_caja/${turnoAfectado.id}/movimientos`)).key;
+        const mcData = {
+          id: movCajaKey,
+          id_turno: turnoAfectado.id,
+          numero_turno: turnoAfectado.numero_turno || '',
+          sucursal: turnoAfectado.sucursal || abonoModal.sucursal || 'SUC-01',
+          fecha: nowIso,
+          tipo: 'Pago a Proveedor (CxP)',
+          moneda: 'NIO',
+          monto: monto,
+          tipo_cambio: 1,
+          monto_cordobas: monto,
+          cajero: user?.nombre_completo || 'Administración',
+          autorizado_por: user?.nombre_completo || 'Administración',
+          recibido_por: proveedoresMap[abonoModal.id_proveedor] || 'Proveedor',
+          motivo: `Abono CxP Factura ${abonoModal.numero_factura || ''} (${proveedoresMap[abonoModal.id_proveedor] || 'Proveedor'})`,
+          id_movimiento_contable: movRef.key
+        };
+        await set(ref(rtdb, `turnos_caja/${turnoAfectado.id}/movimientos/${movCajaKey}`), mcData);
+        await set(ref(rtdb, `movimientos_caja/${movCajaKey}`), mcData);
+        await runTransaction(ref(rtdb, `turnos_caja/${turnoAfectado.id}/total_salidas_efectivo`), (cur) => {
+          return Number(((Number(cur) || 0) + monto).toFixed(2));
+        });
+      }
+
       await set(movRef, {
         fecha: nowIso,
         tipo: 'Egreso',
@@ -1164,6 +1366,10 @@ export default function Contabilidad() {
         concepto: `Abono a Factura ${abonoModal.numero_factura || ''} (${proveedoresMap[abonoModal.id_proveedor] || 'Proveedor'})`,
         monto: monto,
         metodo_pago: abonoForm.metodo_pago,
+        origen_efectivo: esEfectivo ? abonoForm.origen_efectivo : null,
+        id_turno: turnoAfectado ? turnoAfectado.id : null,
+        id_caja: turnoAfectado ? (turnoAfectado.id_caja || null) : null,
+        id_movimiento_caja: movCajaKey,
         id_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.id : null,
         nombre_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.alias : null,
         numero_comprobante: abonoForm.comprobante.trim() || abonoModal.numero_factura || 'N/A',
@@ -1173,9 +1379,13 @@ export default function Contabilidad() {
         usuario: user?.nombre_completo || 'Administración'
       });
 
-      toast.success('Pago a proveedor registrado y asentado en contabilidad');
+      toast.success(
+        turnoAfectado
+          ? `Pago registrado y descontado de ${turnoAfectado.numero_turno || turnoAfectado.codigo_caja}`
+          : 'Pago a proveedor registrado y asentado en contabilidad'
+      );
       setAbonoModal(null);
-      setAbonoForm({ monto: '', metodo_pago: 'Efectivo', comprobante: '', observacion: '' });
+      setAbonoForm({ monto: '', metodo_pago: 'Efectivo', origen_efectivo: '', id_turno: '', id_cuenta_bancaria: '', comprobante: '', observacion: '' });
     } catch (err) {
       toast.error('Error al registrar pago: ' + err.message);
     }
@@ -1363,7 +1573,7 @@ export default function Contabilidad() {
           <button
             onClick={() => {
               setMovTipo('Ingreso');
-              setMovForm(prev => ({ ...prev, categoria: CATEGORIAS_INGRESOS_DEFAULT[0] }));
+              setMovForm(prev => ({ ...prev, categoria: CATEGORIAS_INGRESOS_DEFAULT[0], origen_efectivo: '', id_turno: '' }));
               setIsMovModalOpen(true);
             }}
             className="flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md shadow-emerald-100 flex items-center justify-center gap-1.5 transition-all active:scale-95"
@@ -1375,7 +1585,7 @@ export default function Contabilidad() {
           <button
             onClick={() => {
               setMovTipo('Egreso');
-              setMovForm(prev => ({ ...prev, categoria: CATEGORIAS_GASTOS_DEFAULT[0] }));
+              setMovForm(prev => ({ ...prev, categoria: CATEGORIAS_GASTOS_DEFAULT[0], origen_efectivo: '', id_turno: '' }));
               setIsMovModalOpen(true);
             }}
             className="flex-1 sm:flex-none bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md shadow-rose-100 flex items-center justify-center gap-1.5 transition-all active:scale-95"
@@ -1990,6 +2200,9 @@ export default function Contabilidad() {
                                     setAbonoForm({
                                       monto: item.saldo_pendiente,
                                       metodo_pago: 'Efectivo',
+                                      origen_efectivo: '',
+                                      id_turno: '',
+                                      id_cuenta_bancaria: '',
                                       comprobante: '',
                                       observacion: ''
                                     });
@@ -2434,6 +2647,45 @@ export default function Contabilidad() {
                   </div>
                 )}
 
+                {movTipo === 'Egreso' && movForm.metodo_pago === 'Efectivo' && (
+                  <div className="p-3 bg-amber-50/80 rounded-xl border border-amber-300 space-y-2 animate-in fade-in">
+                    <label className="block text-[10px] font-black text-amber-900 uppercase">
+                      Origen del Efectivo (Obligatorio) *
+                    </label>
+                    <select
+                      required
+                      value={movForm.origen_efectivo}
+                      onChange={e => setMovForm({ ...movForm, origen_efectivo: e.target.value, id_turno: e.target.value === 'caja_pos' ? movForm.id_turno : '' })}
+                      className={`w-full border p-2 rounded-lg bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 ${!movForm.origen_efectivo ? 'border-amber-400 ring-1 ring-amber-300 focus:ring-amber-400' : 'border-emerald-300 focus:ring-emerald-400'}`}
+                    >
+                      <option value="">— Seleccione de dónde sale el efectivo —</option>
+                      <option value="caja_pos">🧾 Turno Caja POS Abierta (Descuenta de gaveta)</option>
+                      <option value="caja_gerencia">💵 Caja General / Gerencia (No descuenta de POS)</option>
+                    </select>
+                    {movForm.origen_efectivo === 'caja_pos' && (
+                      turnosAbiertos.length === 0 ? (
+                        <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1.5 font-medium">
+                          No hay turnos de Caja POS abiertos en este momento.
+                        </p>
+                      ) : (
+                        <select
+                          required
+                          value={movForm.id_turno}
+                          onChange={e => setMovForm({ ...movForm, id_turno: e.target.value })}
+                          className="w-full border border-emerald-300 p-2 rounded-lg bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-400"
+                        >
+                          <option value="">— Seleccione turno abierto —</option>
+                          {turnosAbiertos.map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.codigo_caja || t.id_caja} ({t.numero_turno || t.id}) — {t.cajero_nombre || 'Cajero'} [{t.sucursal || 'SUC-01'}]
+                            </option>
+                          ))}
+                        </select>
+                      )
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Comprobante / Recibo #</label>
@@ -2476,25 +2728,6 @@ export default function Contabilidad() {
                     onChange={e => setMovForm({ ...movForm, beneficiario: e.target.value })}
                     className="w-full border border-gray-200 p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                  <div>
-                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Sucursal</label>
-                    <select
-                      value={newCxpForm.sucursal}
-                      onChange={e => setNewCxpForm({ ...newCxpForm, sucursal: e.target.value })}
-                      className="w-full border border-gray-200 p-2 rounded-xl bg-gray-50 text-xs font-bold outline-none"
-                    >
-                      {sucursalesList.length > 0 ? (
-                        sucursalesList.map(s => (
-                          <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
-                        ))
-                      ) : (
-                        <>
-                          <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
-                          <option value="SUC-02">Repuestos El Mingo (SUR)</option>
-                        </>
-                      )}
-                    </select>
-                  </div>
                 </div>
               </div>
 
@@ -2595,6 +2828,45 @@ export default function Contabilidad() {
                   </div>
                 )}
 
+                {abonoForm.metodo_pago === 'Efectivo' && (
+                  <div className="p-3 bg-amber-50/80 rounded-xl border border-amber-300 space-y-2 animate-in fade-in">
+                    <label className="block text-[10px] font-black text-amber-900 uppercase">
+                      Origen del Efectivo (Obligatorio) *
+                    </label>
+                    <select
+                      required
+                      value={abonoForm.origen_efectivo}
+                      onChange={e => setAbonoForm({ ...abonoForm, origen_efectivo: e.target.value, id_turno: e.target.value === 'caja_pos' ? abonoForm.id_turno : '' })}
+                      className={`w-full border p-2 rounded-lg bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 ${!abonoForm.origen_efectivo ? 'border-amber-400 ring-1 ring-amber-300 focus:ring-amber-400' : 'border-emerald-300 focus:ring-emerald-400'}`}
+                    >
+                      <option value="">— Seleccione de dónde sale el efectivo —</option>
+                      <option value="caja_pos">🧾 Turno Caja POS Abierta (Descuenta de gaveta)</option>
+                      <option value="caja_gerencia">💵 Caja General / Gerencia (No descuenta de POS)</option>
+                    </select>
+                    {abonoForm.origen_efectivo === 'caja_pos' && (
+                      turnosAbiertos.length === 0 ? (
+                        <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1.5 font-medium">
+                          No hay turnos de Caja POS abiertos en este momento.
+                        </p>
+                      ) : (
+                        <select
+                          required
+                          value={abonoForm.id_turno}
+                          onChange={e => setAbonoForm({ ...abonoForm, id_turno: e.target.value })}
+                          className="w-full border border-emerald-300 p-2 rounded-lg bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-400"
+                        >
+                          <option value="">— Seleccione turno abierto —</option>
+                          {turnosAbiertos.map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.codigo_caja || t.id_caja} ({t.numero_turno || t.id}) — {t.cajero_nombre || 'Cajero'} [{t.sucursal || 'SUC-01'}]
+                            </option>
+                          ))}
+                        </select>
+                      )
+                    )}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Recibo de Caja / Minuta #</label>
                   <input
@@ -2604,25 +2876,6 @@ export default function Contabilidad() {
                     onChange={e => setAbonoForm({ ...abonoForm, comprobante: e.target.value })}
                     className="w-full border p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-rose-500 font-mono"
                   />
-                  <div>
-                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Sucursal</label>
-                    <select
-                      value={newCxpForm.sucursal}
-                      onChange={e => setNewCxpForm({ ...newCxpForm, sucursal: e.target.value })}
-                      className="w-full border border-gray-200 p-2 rounded-xl bg-gray-50 text-xs font-bold outline-none"
-                    >
-                      {sucursalesList.length > 0 ? (
-                        sucursalesList.map(s => (
-                          <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
-                        ))
-                      ) : (
-                        <>
-                          <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
-                          <option value="SUC-02">Repuestos El Mingo (SUR)</option>
-                        </>
-                      )}
-                    </select>
-                  </div>
                 </div>
               </div>
 
@@ -2978,6 +3231,38 @@ export default function Contabilidad() {
                     </select>
                   </div>
                 </div>
+                {editMovForm.tipo === 'Egreso' && editMovForm.metodo_pago === 'Efectivo' && (
+                  <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-200 space-y-2">
+                    <label className="block text-[10px] font-black text-emerald-900 uppercase">
+                      Descontar de Turno Caja POS (sin duplicar asiento)
+                    </label>
+                    <select
+                      value={editMovForm.origen_efectivo}
+                      onChange={e => setEditMovForm(p => ({ ...p, origen_efectivo: e.target.value, id_turno: e.target.value === 'caja_pos' ? p.id_turno : '' }))}
+                      className="w-full border border-emerald-300 p-2 rounded-lg text-xs font-bold bg-white"
+                    >
+                      <option value="caja_gerencia">💵 Caja General / Gerencia (No afecta gaveta POS)</option>
+                      <option value="caja_pos">🧾 Turno Caja POS Abierta (Descuenta del cierre)</option>
+                    </select>
+                    {editMovForm.origen_efectivo === 'caja_pos' && (
+                      <select
+                        required
+                        value={editMovForm.id_turno}
+                        onChange={e => setEditMovForm(p => ({ ...p, id_turno: e.target.value }))}
+                        className="w-full border border-emerald-300 p-2 rounded-lg text-xs font-bold bg-white"
+                      >
+                        <option value="">— Seleccione turno POS —</option>
+                        {turnosCaja
+                          .filter(t => t && (t.estado === 'Abierta' || t.id === editMovForm.id_turno))
+                          .map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.codigo_caja || t.id_caja} ({t.numero_turno || t.id}) — {t.cajero_nombre || 'Cajero'} [{t.sucursal || 'SUC-01'}] {t.estado !== 'Abierta' ? `(${t.estado})` : ''}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Beneficiario</label>
