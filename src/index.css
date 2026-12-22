@@ -51,8 +51,8 @@ html, body, #root {
 }
 .custom-scrollbar::-webkit-scrollbar,
 .overflow-x-auto::-webkit-scrollbar {
-  height: 12px;
-  width: 10px;
+  height: 14px;
+  width: 14px;
 }
 .custom-scrollbar::-webkit-scrollbar-track,
 .overflow-x-auto::-webkit-scrollbar-track {
@@ -68,6 +68,39 @@ html, body, #root {
 .custom-scrollbar::-webkit-scrollbar-thumb:hover,
 .overflow-x-auto::-webkit-scrollbar-thumb:hover {
   background-color: #334155;
+}
+
+/* Contenedor de tabla a pantalla completa: una sola barra vertical y una horizontal gruesas */
+.erp-grid-scroll {
+  overflow: auto;
+  max-height: none !important;
+  scrollbar-width: auto;
+  scrollbar-color: #475569 #e2e8f0;
+  -webkit-overflow-scrolling: touch;
+}
+.erp-grid-scroll::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+}
+.erp-grid-scroll::-webkit-scrollbar-track {
+  background: #e2e8f0;
+}
+.erp-grid-scroll::-webkit-scrollbar-thumb {
+  background-color: #475569;
+  border-radius: 8px;
+  border: 3px solid #e2e8f0;
+}
+.erp-grid-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #1e293b;
+}
+.erp-grid-scroll::-webkit-scrollbar-corner {
+  background: #e2e8f0;
+}
+.erp-grid-scroll > table > thead {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  box-shadow: 0 1px 0 #e5e7eb;
 }
 
 /* Limitar altura de contenedores de tabla para que su barra horizontal inferior sea visible dentro de pantalla */

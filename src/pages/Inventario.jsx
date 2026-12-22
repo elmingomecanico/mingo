@@ -1002,111 +1002,48 @@ export default function Inventario() {
     return <Navigate to="/compras?tipo=traspaso" replace />;
   }
 
-  return (
-    <div className="space-y-4 animate-in fade-in duration-500">
-      
-      {/* Barra superior compacta (el título ya vive en el Topbar) */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
-        <p className="text-gray-500 text-xs sm:text-sm">
-          {activeTab === 'politicas'
-            ? 'Configuración de descuentos, límites por producto y autorización de venta en negativo.'
-            : 'Catálogo de productos, ajustes de existencias y clasificaciones.'}
-        </p>
-        
-        {!isDedicatedView && (
-          <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-            <select 
-              value={sucursal}
-              onChange={(e) => setSucursal(e.target.value)}
-              className="border-gray-200 bg-white border px-3 py-2 rounded-xl text-xs sm:text-sm font-bold text-gray-700 shadow-xs outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              {sucursalesList.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.nombre || s.name} ({s.codigo_visible || s.id})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
+  const isCatalogView = activeTab === 'catalogo';
 
-      {/* Tabs propios de Productos (Traspasos y Reglas Comerciales tienen acceso directo en el menú lateral) */}
+  return (
+    <div className={isCatalogView ? 'h-full min-h-0 flex flex-col gap-2 overflow-hidden animate-in fade-in duration-300' : 'space-y-4 animate-in fade-in duration-500'}>
+      
+      {/* Fila compacta: Pestañas propias de Productos + Selector de Sucursal */}
       {!isDedicatedView && (
-        <div className="flex gap-2 overflow-x-auto scrollbar-hide border-b border-gray-200">
-          <button onClick={() => handleTabChange('catalogo')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'catalogo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Catálogo de Productos</button>
-          <button onClick={() => handleTabChange('ajustes')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'ajustes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Ajustes de Inventario</button>
-          <button onClick={() => handleTabChange('tablas_catalogos')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-            <Layers size={16} /> Categorías, Unidades, Marcas y Ubicaciones
-          </button>
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-0.5">
+          <div className="flex gap-1.5 overflow-x-auto scrollbar-hide min-w-0">
+            <button onClick={() => handleTabChange('catalogo')} className={`px-3.5 py-2 font-bold text-xs sm:text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'catalogo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Catálogo de Productos</button>
+            <button onClick={() => handleTabChange('ajustes')} className={`px-3.5 py-2 font-bold text-xs sm:text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'ajustes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Ajustes de Inventario</button>
+            <button onClick={() => handleTabChange('tablas_catalogos')} className={`px-3.5 py-2 font-bold text-xs sm:text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+              <Layers size={15} /> Categorías, Unidades, Marcas y Ubicaciones
+            </button>
+          </div>
+          <select 
+            value={sucursal}
+            onChange={(e) => setSucursal(e.target.value)}
+            className="border-gray-200 bg-white border px-2.5 py-1.5 mb-1 rounded-lg text-xs font-bold text-gray-700 shadow-xs outline-none focus:ring-2 focus:ring-blue-500 shrink-0 cursor-pointer"
+          >
+            {sucursalesList.map(s => (
+              <option key={s.id} value={s.id}>
+                {s.nombre || s.name} ({s.codigo_visible || s.id})
+              </option>
+            ))}
+          </select>
         </div>
       )}
 
+      {isDedicatedView && (
+        <p className="text-gray-500 text-xs sm:text-sm shrink-0">
+          Configuración de descuentos, límites por producto y autorización de venta en negativo.
+        </p>
+      )}
+
       {activeTab === 'catalogo' && (
-        <div className="space-y-4">
-          {/* BANNER DE MÉTRICAS RÁPIDAS: EXISTENCIAS FÍSICAS Y MERCANCÍA EN CUSTODIA */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white p-3.5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
-              <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
-                <Package size={20} />
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-gray-400 block">Total en Catálogo</span>
-                <span className="text-base sm:text-lg font-black text-gray-800 block leading-tight">
-                  {products.length} productos
-                </span>
-                <span className="text-[10px] text-gray-500">En todas las categorías</span>
-              </div>
-            </div>
-
-            <div className="bg-white p-3.5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
-              <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl">
-                <Store size={20} />
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-gray-400 block">Stock Físico (Bodega)</span>
-                <span className="text-base sm:text-lg font-black text-emerald-700 block leading-tight">
-                  {stockMetrics.totalFisicoEstimado} unid.
-                </span>
-                <span className="text-[10px] text-emerald-600 font-medium">Contadas en sucursal</span>
-              </div>
-            </div>
-
-            <div className="bg-white p-3.5 rounded-2xl border border-purple-100 shadow-sm flex items-center gap-3 bg-gradient-to-br from-white to-purple-50/40">
-              <div className="p-2.5 bg-purple-100 text-purple-700 rounded-xl">
-                <Layers size={20} />
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-purple-700 block">Mercancía en Custodia</span>
-                <span className="text-base sm:text-lg font-black text-purple-900 block leading-tight">
-                  {totalUnidadesCustodia} unid.
-                </span>
-                <span className="text-[10px] text-purple-600 font-medium">
-                  {totalOrdenesCustodia} pedidos pendientes de retiro
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-white p-3.5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
-              <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
-                <AlertTriangle size={20} />
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-gray-400 block">Alertas de Stock</span>
-                <span className="text-base sm:text-lg font-black text-amber-800 block leading-tight">
-                  {stockMetrics.articulosConBajoStock + stockMetrics.articulosConDeficit} arts.
-                </span>
-                <span className="text-[10px] text-amber-700 font-medium">
-                  {stockMetrics.articulosConDeficit > 0 ? `${stockMetrics.articulosConDeficit} en déficit de compra` : 'Bajo stock mínimo'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
           
-          <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row justify-between gap-4">
-            <div className="flex gap-2 flex-1 max-w-lg">
-              <div className="relative flex-1">
+          {/* Barra compacta de búsqueda y acciones */}
+          <div className="shrink-0 p-2.5 sm:p-3 border-b border-gray-100 bg-gray-50/60 flex flex-col sm:flex-row justify-between gap-2.5">
+            <div className="flex gap-2 flex-1 max-w-2xl min-w-0">
+              <div className="relative flex-1 min-w-0">
                 <input 
                   type="text" 
                   autoComplete="off"
@@ -1122,13 +1059,13 @@ export default function Inventario() {
                       if (cleaned) handleBarcodeInput(cleaned);
                     }
                   }}
-                  className="w-full pl-10 pr-10 py-2 border border-gray-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm"
+                  className="w-full pl-9 pr-8 py-1.5 border border-gray-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-xs sm:text-sm bg-white"
                 />
-                <Search size={18} className="absolute left-3 top-2.5 text-gray-400" />
+                <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
                 {search && (
                   <button 
                     onClick={() => setSearch('')} 
-                    className="absolute right-3 top-2 text-gray-400 hover:text-gray-600 text-sm font-bold"
+                    className="absolute right-2.5 top-1.5 text-gray-400 hover:text-gray-600 text-sm font-bold cursor-pointer"
                   >
                     &times;
                   </button>
@@ -1137,34 +1074,35 @@ export default function Inventario() {
               <button 
                 type="button"
                 onClick={() => setIsScannerOpen(true)}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 whitespace-nowrap"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
                 title="Escanear código de barras con la cámara"
               >
-                <ScanBarcode size={16} />
+                <ScanBarcode size={15} />
                 <span className="hidden sm:inline">Cámara</span>
               </button>
               {inactivosCount > 0 && (
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-2 rounded-lg cursor-pointer select-none whitespace-nowrap">
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-lg cursor-pointer select-none whitespace-nowrap shrink-0">
                   <input
                     type="checkbox"
                     checked={showInactivos}
                     onChange={(e) => setShowInactivos(e.target.checked)}
                     className="accent-rose-600 cursor-pointer"
                   />
-                  Ver archivados ({inactivosCount})
+                  Archivados ({inactivosCount})
                 </label>
               )}
             </div>
             <button 
               onClick={() => handleOpenModal()}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-bold flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"
+              className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Plus size={18} /> Nuevo Producto
+              <Plus size={16} /> Nuevo Producto
             </button>
           </div>
 
-          <div className="max-h-[68vh] overflow-x-auto overflow-y-auto custom-scrollbar relative border-t border-gray-100">
-            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+          {/* ÚNICA ÁREA CON SCROLL (vertical y horizontal gruesos) */}
+          <div className="flex-1 min-h-0 erp-grid-scroll relative" data-no-table-dock="true">
+            <table className="w-full min-w-[980px] text-left text-xs sm:text-sm border-collapse">
               <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 sticky top-0 z-10 text-xs">
                 <tr>
                   <th className="px-2.5 py-3 sm:px-3">Img / Cód</th>
@@ -1353,8 +1291,49 @@ export default function Inventario() {
               </tbody>
             </table>
           </div>
+
+          {/* BARRA DE ESTADO INFERIOR DEL CATÁLOGO */}
+          <div className="shrink-0 bg-slate-900 text-slate-100 px-3 py-2 border-t border-slate-700 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] sm:text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Package size={13} className="text-sky-400" />
+                <span className="text-slate-400">Catálogo:</span>
+                <strong className="font-black text-white">{products.length}</strong>
+                {search.trim() && (
+                  <span className="text-sky-300 font-semibold">(mostrando {filtered.length})</span>
+                )}
+              </span>
+
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Store size={13} className="text-emerald-400" />
+                <span className="text-slate-400">Físico:</span>
+                <strong className="font-black text-emerald-300">{stockMetrics.totalFisicoEstimado} unid.</strong>
+              </span>
+
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <Layers size={13} className="text-purple-300" />
+                <span className="text-slate-400">Custodia:</span>
+                <strong className="font-black text-purple-200">{totalUnidadesCustodia} unid.</strong>
+                <span className="text-slate-400 hidden sm:inline">({totalOrdenesCustodia} pedidos)</span>
+              </span>
+
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <AlertTriangle size={13} className="text-amber-400" />
+                <span className="text-slate-400">Alertas:</span>
+                <strong className="font-black text-amber-300">
+                  {stockMetrics.articulosConBajoStock + stockMetrics.articulosConDeficit} arts.
+                </strong>
+                {stockMetrics.articulosConDeficit > 0 && (
+                  <span className="text-rose-300 font-bold">({stockMetrics.articulosConDeficit} en déficit)</span>
+                )}
+              </span>
+            </div>
+
+            <span className="hidden xl:inline text-[10px] text-slate-400 font-mono">
+              Sucursal: {sucursal}
+            </span>
+          </div>
         </div>
-      </div>
       )}
 
       {activeTab === 'ajustes' && (

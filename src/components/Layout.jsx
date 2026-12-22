@@ -412,18 +412,31 @@ export default function Layout({ children }) {
           </div>
         </header>
 
-        <main
-          ref={mainScrollRef}
-          className="flex-1 overflow-y-auto bg-gray-50/60 p-2.5 sm:p-4 lg:p-5 pb-20 md:pb-16"
-        >
-          <FirebaseHealthBanner />
-          {children}
-        </main>
-        <TableScrollDock
-          containerRef={mainScrollRef}
-          pathname={`${location.pathname}${location.search}`}
-          sidebarCollapsed={sidebarCollapsed}
-        />
+        {(() => {
+          const isFullViewportGrid = location.pathname === '/inventario' && (!currentTab || currentTab === 'catalogo');
+          return (
+            <>
+              <main
+                ref={mainScrollRef}
+                className={
+                  isFullViewportGrid
+                    ? 'flex-1 overflow-hidden flex flex-col bg-gray-50/60 p-2 sm:p-3 min-h-0'
+                    : 'flex-1 overflow-y-auto bg-gray-50/60 p-2.5 sm:p-4 lg:p-5 pb-20 md:pb-16'
+                }
+              >
+                <FirebaseHealthBanner />
+                {children}
+              </main>
+              {!isFullViewportGrid && (
+                <TableScrollDock
+                  containerRef={mainScrollRef}
+                  pathname={`${location.pathname}${location.search}`}
+                  sidebarCollapsed={sidebarCollapsed}
+                />
+              )}
+            </>
+          );
+        })()}
       </div>
     </div>
   );
