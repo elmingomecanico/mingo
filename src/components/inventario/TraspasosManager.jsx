@@ -14,6 +14,7 @@ import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../..
 import { DEFAULT_CONSECUTIVOS, formatConsecutive } from '../catalogos/ConsecutivosManager';
 import { notifyMovementByEmail } from '../../utils/emailNotificationService';
 import { formatDateNI, formatTimeNI, formatDateTimeNI } from '../../utils/dateUtils';
+import ModuleStatusBar from '../ui/ModuleStatusBar';
 
 export default function TraspasosManager({ user, sucursalesProp = null, productsProp = null, inventoryProp = null, compactHeader = false }) {
   // Datos principales
@@ -507,39 +508,6 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
         </div>
       )}
 
-      {/* TARJETAS RESUMEN DE ACTIVIDAD */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total de Traspasos</p>
-            <h3 className="text-2xl font-black text-gray-800 mt-0.5">{traspasos.length}</h3>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <ArrowRightLeft size={22} />
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Piezas Trasladadas</p>
-            <h3 className="text-2xl font-black text-blue-900 mt-0.5">{statsTotalPiezas}</h3>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-            <Package size={22} />
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Sedes Habilitadas</p>
-            <h3 className="text-2xl font-black text-purple-900 mt-0.5">{sucursales.length}</h3>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-            <Building2 size={22} />
-          </div>
-        </div>
-      </div>
-
       {/* CONTENEDOR CON BARRA DE FILTROS E HISTORIAL */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
         
@@ -707,6 +675,33 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
           </table>
         </div>
       </div>
+
+      <ModuleStatusBar
+        variant="sticky"
+        items={[
+          {
+            icon: ArrowRightLeft,
+            iconClass: 'text-emerald-400 shrink-0',
+            label: 'Traspasos',
+            value: traspasos.length,
+            valueClass: 'font-black text-emerald-300'
+          },
+          {
+            icon: Package,
+            iconClass: 'text-sky-400 shrink-0',
+            label: 'Piezas Trasladadas',
+            value: statsTotalPiezas,
+            valueClass: 'font-black text-sky-300'
+          },
+          {
+            icon: Building2,
+            iconClass: 'text-purple-400 shrink-0',
+            label: 'Sedes Habilitadas',
+            value: sucursales.length,
+            valueClass: 'font-black text-purple-300'
+          }
+        ]}
+      />
 
       {/* ========================================================================= */}
       {/* MODAL NUEVO TRASPASO ENTRE SUCURSALES */}

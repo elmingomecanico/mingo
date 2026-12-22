@@ -12,6 +12,7 @@ import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatDateNI
 } from '../utils/dateUtils';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 const toLocalNoonIso = (dateStr) => {
   if (!dateStr) return new Date().toISOString();
@@ -395,41 +396,20 @@ export default function CxC() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Wallet className="text-amber-500" />
-            Cuentas por Cobrar (CxC)
-          </h1>
-          <p className="text-gray-500 text-sm">Gestiona créditos de facturas POS y saldos iniciales de cuaderno por sucursal y período.</p>
-        </div>
+    <div className="space-y-4 animate-in fade-in duration-500">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <p className="text-gray-500 text-xs sm:text-sm">
+          Gestiona créditos de facturas POS y saldos iniciales de cuaderno por sucursal y período.
+        </p>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="bg-amber-100 px-4 py-2.5 rounded-xl flex items-center gap-3 shadow-sm border border-amber-200">
-            <div className="bg-amber-500 p-2 rounded-lg text-white shrink-0">
-              <DollarSign size={20} />
-            </div>
-            <div>
-              <p className="text-xs text-amber-700 font-bold uppercase">
-                Total por Cobrar ({pendientesFiltrados.length})
-              </p>
-              <p className="text-lg sm:text-xl font-black text-amber-900 break-words">
-                C$ {totalPendienteFiltrado.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </p>
-              <p className="text-[11px] text-amber-800/80 font-medium">{scopeLabel}</p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={openCreateManualModal}
-            className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-3 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-amber-200 transition-all active:scale-95 text-xs sm:text-sm cursor-pointer"
-          >
-            <BookOpen size={18} />
-            + Registrar Cuenta / Cuaderno
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={openCreateManualModal}
+          className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 shadow-sm shadow-amber-200 transition-all active:scale-95 text-xs sm:text-sm cursor-pointer shrink-0"
+        >
+          <BookOpen size={16} />
+          + Registrar Cuenta / Cuaderno
+        </button>
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -650,6 +630,27 @@ export default function CxC() {
           </table>
         </div>
       </div>
+
+      <ModuleStatusBar
+        variant="sticky"
+        items={[
+          {
+            icon: Wallet,
+            iconClass: 'text-sky-400 shrink-0',
+            label: 'Cuentas Pendientes',
+            value: pendientesFiltrados.length,
+            valueClass: 'font-black text-sky-300'
+          },
+          {
+            icon: DollarSign,
+            iconClass: 'text-amber-400 shrink-0',
+            label: 'Total por Cobrar',
+            value: `C$ ${totalPendienteFiltrado.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-amber-300'
+          }
+        ]}
+        rightText={scopeLabel}
+      />
 
       {/* Modal Crear / Editar Cuenta o Saldo Inicial (Cuaderno) */}
       {isManualModalOpen && (

@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, MoveHorizontal } from 'lucide-react';
 
 export default function TableScrollDock({ containerRef, pathname, sidebarCollapsed }) {
   const activeTargetRef = useRef(null);
+  const [hasStickyStatusBar, setHasStickyStatusBar] = useState(false);
   const [scrollState, setScrollState] = useState({
     visible: false,
     scrollLeft: 0,
@@ -74,6 +75,8 @@ export default function TableScrollDock({ containerRef, pathname, sidebarCollaps
     const reevaluate = () => {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
+        const stickyBar = Boolean(root.querySelector('[data-module-status-bar="sticky"]'));
+        setHasStickyStatusBar((prev) => (prev === stickyBar ? prev : stickyBar));
         const nextEl = findBestOverflowContainer();
         if (nextEl !== currentEl) {
           if (currentEl) currentEl.removeEventListener('scroll', onTargetScroll);
@@ -143,7 +146,7 @@ export default function TableScrollDock({ containerRef, pathname, sidebarCollaps
 
   return (
     <div
-      className={`fixed bottom-3 left-2 right-2 ${sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'} lg:right-6 z-40 flex justify-center pointer-events-none no-print`}
+      className={`fixed ${hasStickyStatusBar ? 'bottom-14' : 'bottom-3'} left-2 right-2 ${sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'} lg:right-6 z-40 flex justify-center pointer-events-none no-print`}
       data-no-table-dock="true"
     >
       <div className="pointer-events-auto bg-slate-900/92 backdrop-blur-md text-white border border-slate-700/80 shadow-2xl rounded-2xl px-3 py-1.5 flex items-center gap-2.5 max-w-md w-full">

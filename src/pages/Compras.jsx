@@ -19,6 +19,7 @@ import TraspasosManager from '../components/inventario/TraspasosManager';
 import SalidasManager from '../components/inventario/SalidasManager';
 import AjusteCruceManager from '../components/inventario/AjusteCruceManager';
 import UnificacionCodigosManager from '../components/inventario/UnificacionCodigosManager';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { subscribeProductImages, resolveProductImage } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
@@ -2230,24 +2231,6 @@ export default function Compras() {
               </div>
             </div>
 
-            {/* Resumen del filtro */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="bg-white px-4 py-3 rounded-xl border border-gray-100 shadow-xs flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-500 uppercase">Facturas</span>
-                <span className="text-lg font-black text-gray-800">{totalFacturasHist}</span>
-              </div>
-              <div className="bg-white px-4 py-3 rounded-xl border border-gray-100 shadow-xs flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-500 uppercase">Unidades Ingresadas</span>
-                <span className="text-lg font-black text-blue-700">{totalUnidadesHist} unid.</span>
-              </div>
-              <div className="bg-white px-4 py-3 rounded-xl border border-gray-100 shadow-xs flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-500 uppercase">Total Comprado</span>
-                <span className="text-lg font-black text-emerald-700">
-                  C$ {totalMontoHist.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
-
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
               <div className="overflow-x-auto custom-scrollbar">
                 <table className="w-full text-left text-sm whitespace-nowrap">
@@ -2323,6 +2306,33 @@ export default function Compras() {
                 </table>
               </div>
             </div>
+
+            <ModuleStatusBar
+              variant="sticky"
+              items={[
+                {
+                  icon: FileText,
+                  iconClass: 'text-slate-300 shrink-0',
+                  label: 'Facturas',
+                  value: totalFacturasHist,
+                  valueClass: 'font-black text-white'
+                },
+                {
+                  icon: Package,
+                  iconClass: 'text-sky-400 shrink-0',
+                  label: 'Unidades Ingresadas',
+                  value: `${totalUnidadesHist} unid.`,
+                  valueClass: 'font-black text-sky-300'
+                },
+                {
+                  icon: DollarSign,
+                  iconClass: 'text-emerald-400 shrink-0',
+                  label: 'Total Comprado',
+                  value: `C$ ${totalMontoHist.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+                  valueClass: 'font-black text-emerald-300'
+                }
+              ]}
+            />
           </div>
         );
       })()}

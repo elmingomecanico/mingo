@@ -11,6 +11,7 @@ import { reverseAndDeleteEmployeeDebt } from '../../utils/integrityService';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatSucursalShort, formatDateNI
 } from '../../utils/dateUtils';
+import ModuleStatusBar from '../ui/ModuleStatusBar';
 
 export default function ReporteEmpleadosDeudas({
   user,
@@ -457,61 +458,6 @@ export default function ReporteEmpleadosDeudas({
         </div>
       </div>
 
-      {/* 4 KPI CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold text-gray-400 uppercase">Cartera Pendiente Total</p>
-            <h3 className="text-xl sm:text-2xl font-black text-rose-600 mt-1">
-              C$ {kpis.totalPendiente.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </h3>
-            <p className="text-[11px] text-gray-500 mt-0.5">{kpis.empleadosCount} colaborador(es) con saldo</p>
-          </div>
-          <div className="p-3 bg-rose-50 text-rose-600 rounded-xl shrink-0">
-            <DollarSign size={22} />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold text-gray-400 uppercase">Créditos de Repuestos</p>
-            <h3 className="text-xl sm:text-2xl font-black text-blue-700 mt-1">
-              C$ {kpis.creditoPend.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </h3>
-            <p className="text-[11px] text-gray-500 mt-0.5">{kpis.creditoCount} registro(s)</p>
-          </div>
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl shrink-0">
-            <CreditCard size={22} />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold text-gray-400 uppercase">Adelantos de Salario</p>
-            <h3 className="text-xl sm:text-2xl font-black text-orange-600 mt-1">
-              C$ {kpis.adelantoPend.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </h3>
-            <p className="text-[11px] text-gray-500 mt-0.5">{kpis.adelantoCount} registro(s)</p>
-          </div>
-          <div className="p-3 bg-orange-50 text-orange-600 rounded-xl shrink-0">
-            <Wallet size={22} />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold text-gray-400 uppercase">Préstamos en Efectivo</p>
-            <h3 className="text-xl sm:text-2xl font-black text-purple-700 mt-1">
-              C$ {kpis.prestamoPend.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </h3>
-            <p className="text-[11px] text-gray-500 mt-0.5">{kpis.prestamoCount} registro(s)</p>
-          </div>
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl shrink-0">
-            <HandCoins size={22} />
-          </div>
-        </div>
-      </div>
-
       {/* TABLA 1: RESUMEN CONSOLIDADO POR EMPLEADO */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <div className="p-4 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between">
@@ -721,6 +667,44 @@ export default function ReporteEmpleadosDeudas({
           </table>
         </div>
       </div>
+
+      <ModuleStatusBar
+        variant="sticky"
+        items={[
+          {
+            icon: DollarSign,
+            iconClass: 'text-rose-400 shrink-0',
+            label: 'Cartera Total',
+            value: `C$ ${kpis.totalPendiente.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-rose-300',
+            sub: `${kpis.empleadosCount} colab.`
+          },
+          {
+            icon: CreditCard,
+            iconClass: 'text-sky-400 shrink-0',
+            label: 'Créditos Rep.',
+            value: `C$ ${kpis.creditoPend.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-sky-300',
+            sub: `${kpis.creditoCount}`
+          },
+          {
+            icon: Wallet,
+            iconClass: 'text-amber-400 shrink-0',
+            label: 'Adelantos',
+            value: `C$ ${kpis.adelantoPend.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-amber-300',
+            sub: `${kpis.adelantoCount}`
+          },
+          {
+            icon: HandCoins,
+            iconClass: 'text-purple-400 shrink-0',
+            label: 'Préstamos',
+            value: `C$ ${kpis.prestamoPend.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-purple-300',
+            sub: `${kpis.prestamoCount}`
+          }
+        ]}
+      />
 
       {/* MODAL EDICIÓN SUPERADMIN */}
       {editingDeuda && isSuperAdmin && (

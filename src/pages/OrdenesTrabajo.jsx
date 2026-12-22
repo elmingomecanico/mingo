@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { ref, onValue, update } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Wrench, Clock, CheckCircle2, User, FileText, DollarSign, Award, Trash2, Package, Building2 } from 'lucide-react';
+import { Wrench, Clock, CheckCircle2, User, FileText, DollarSign, Award, Trash2, Package, Building2, Lock, RotateCcw, ShieldAlert } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
 import { logSystemAudit } from '../utils/integrityService';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel, formatDateNI
 } from '../utils/dateUtils';
@@ -84,9 +85,19 @@ export default function OrdenesTrabajo() {
   const changeEstado = async (id, nuevoEstado) => {
     try {
       const targetOt = ordenes.find(o => o.id === id);
+      if (!targetOt) return;
+
+      if (targetOt.estado === 'Cancelada') {
+        toast.error('Esta orden está cancelada y no puede reactivarse.');
+        return;
+      }
+
       const comisionPorc = targetOt?.comision_mecanico_porcentaje || 50;
       const totalServ = Number(targetOt?.total_servicios || 0);
       const comisionMonto = Number(targetOt?.comision_mecanico_monto) || (totalServ * (comisionPorc / 100));
+
+      const wasFinalizada = targetOt.estado === 'Listo' || targetOt.estado === 'Completado';
+      const willBeFinalizada = nuevoEstado === 'Listo' || nuevoEstado === 'Completado';
 
       const updatePayload = { 
         estado: nuevoEstado,
@@ -94,7 +105,44 @@ export default function OrdenesTrabajo() {
         comision_mecanico_monto: comisionMonto
       };
 
-      if (nuevoEstado === 'Listo' || nuevoEstado === 'Completado') {
+      if (wasFinalizada && !willBeFinalizada) {
+        if (!isAdminOrSuper) {
+          toast.error('Solo un Administrador o SuperAdmin puede reactivar una orden ya finalizada.');
+          return;
+        }
+        const num = targetOt.numero_factura || id;
+        const motivo = await confirmWithReason({
+          title: `¿Reactivar orden finalizada ${num}?`,
+          message: `Esta orden ya fue marcada como finalizada y contabilizó una comisión de C$ ${comisionMonto.toFixed(2)} para ${targetOt.nombre_mecanico || 'el mecánico'}. Al reactivarla a "${nuevoEstado}", dejará de contar como completada en nómina hasta que se finalice nuevamente.`,
+          confirmText: 'Sí, Reactivar Orden',
+          cancelText: 'Mantener Finalizada',
+          isDanger: true,
+          reasonLabel: 'Motivo de reactivación obligatorio (ej. finalizada por error)'
+        });
+        if (!motivo) return;
+
+        updatePayload.fecha_finalizacion = null;
+        updatePayload.reactivada_por = user?.nombre_completo || user?.usuario || 'Administrador';
+        updatePayload.fecha_reactivacion = new Date().toISOString();
+        updatePayload.motivo_reactivacion = motivo;
+
+        await update(ref(rtdb, `ordenes_trabajo/${id}`), updatePayload);
+        await logSystemAudit({
+          modulo: 'Taller',
+          accion: 'REACTIVAR_OT',
+          entidadId: id,
+          referencia: num,
+          sucursal: getDocBranch(targetOt),
+          usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+          motivo,
+          monto: comisionMonto,
+          resumen: `Orden finalizada ${num} reactivada a ${nuevoEstado} (Mecánico: ${targetOt.nombre_mecanico || 'N/A'}).`
+        });
+        toast.success(`Orden reactivada a ${nuevoEstado} y registrada en auditoría`);
+        return;
+      }
+
+      if (willBeFinalizada) {
         updatePayload.fecha_finalizacion = new Date().toISOString();
       }
 
@@ -191,66 +239,7 @@ export default function OrdenesTrabajo() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Wrench className="text-blue-600" /> 
-            Órdenes de Trabajo (Taller)
-          </h1>
-          <p className="text-gray-500 text-sm">Gestiona los servicios de reparación y mantenimiento en curso.</p>
-        </div>
-      </div>
-
-      {/* RESUMEN DE INDICADORES (KPIS) Y COMISIONES */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Pendientes</span>
-          <div className="flex items-center justify-between mt-2">
-            <span className="text-2xl font-black text-amber-600">{kpiPendientes}</span>
-            <div className="p-2 bg-amber-50 rounded-xl text-amber-600"><Clock size={18} /></div>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">En Proceso</span>
-          <div className="flex items-center justify-between mt-2">
-            <span className="text-2xl font-black text-blue-600">{kpiEnProceso}</span>
-            <div className="p-2 bg-blue-50 rounded-xl text-blue-600"><Wrench size={18} /></div>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Listas / Completadas</span>
-          <div className="flex items-center justify-between mt-2">
-            <span className="text-2xl font-black text-emerald-600">{kpiListas}</span>
-            <div className="p-2 bg-emerald-50 rounded-xl text-emerald-600"><CheckCircle2 size={18} /></div>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Mano de Obra Facturada</span>
-          <div className="flex items-center justify-between mt-2 gap-2">
-            <span className="text-base sm:text-lg font-black text-gray-800 break-words leading-tight">
-              C$ {kpiTotalManoObra.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <div className="p-2 bg-gray-100 rounded-xl text-gray-600 shrink-0"><DollarSign size={18} /></div>
-          </div>
-        </div>
-
-        <div className="col-span-2 lg:col-span-1 bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-4 rounded-2xl shadow-md flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-emerald-100 uppercase tracking-wider flex items-center gap-1">
-            <Award size={14} /> Comisiones Ganadas
-          </span>
-          <div className="mt-2">
-            <span className="text-lg sm:text-xl font-black text-white break-words leading-tight block">
-              C$ {kpiTotalComisiones.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <span className="text-[10px] text-emerald-200 block mt-0.5">Listas para pago en nómina</span>
-          </div>
-        </div>
-      </div>
-
+    <div className="space-y-4 animate-in fade-in duration-500">
       {/* Filtros */}
       <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-wrap gap-3 items-end">
         <div className="flex-1 min-w-[150px]">
@@ -362,7 +351,7 @@ export default function OrdenesTrabajo() {
           <p className="text-gray-400 text-sm">No se encontraron servicios que coincidan con los filtros.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        <div className="columns-1 md:columns-2 xl:columns-3 gap-4">
           {ordenesFiltradas.map(ot => {
             const isFinalizada = ot.estado === 'Listo' || ot.estado === 'Completado';
             const totalServicios = Number(ot.total_servicios || 0);
@@ -370,7 +359,7 @@ export default function OrdenesTrabajo() {
             const comisionMonto = Number(ot.comision_mecanico_monto) || (totalServicios * (comisionPorc / 100));
 
             return (
-              <div key={ot.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 flex flex-col transition-shadow hover:shadow-md">
+              <div key={ot.id} className="break-inside-avoid mb-4 bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 transition-shadow hover:shadow-md">
                 <div className="flex justify-between items-start mb-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -411,7 +400,7 @@ export default function OrdenesTrabajo() {
                   </p>
                 )}
                 
-                <div className="space-y-3 flex-1 mb-4">
+                <div className="space-y-3 mb-3.5">
                   <div>
                     <p className="text-xs font-bold text-gray-400 uppercase mb-1">Mecánico Asignado</p>
                     <p className="font-semibold text-gray-800 flex items-center gap-1.5 text-sm">
@@ -514,39 +503,123 @@ export default function OrdenesTrabajo() {
                   </div>
                 </div>
 
-                <div className="pt-4 border-t border-gray-100 grid grid-cols-3 gap-2">
-                  {ot.estado !== 'Pendiente' && (
-                    <button 
-                      onClick={() => changeEstado(ot.id, 'Pendiente')}
-                      className="py-2 px-3 bg-gray-100 hover:bg-yellow-100 hover:text-yellow-800 text-gray-600 text-xs font-bold rounded-xl transition-colors"
-                    >
-                      Pendiente
-                    </button>
-                  )}
-                  
-                  {ot.estado !== 'En Proceso' && (
-                    <button 
-                      onClick={() => changeEstado(ot.id, 'En Proceso')}
-                      className="py-2 px-3 bg-gray-100 hover:bg-blue-100 hover:text-blue-800 text-gray-600 text-xs font-bold rounded-xl transition-colors"
-                    >
-                      Iniciar
-                    </button>
-                  )}
-                  
-                  {!isFinalizada && (
-                    <button 
+                {ot.motivo_reactivacion && !isFinalizada && ot.estado !== 'Cancelada' && (
+                  <div className="mb-3 px-2.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-1.5 leading-snug">
+                    <ShieldAlert size={13} className="shrink-0 mt-0.5 text-amber-600" />
+                    <span>
+                      <strong>Reactivada</strong> por {ot.reactivada_por || 'Admin'}: {ot.motivo_reactivacion}
+                    </span>
+                  </div>
+                )}
+
+                {ot.estado === 'Cancelada' ? (
+                  <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-rose-600 font-bold gap-2">
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      <Lock size={13} /> Orden cancelada
+                    </span>
+                    <span className="text-gray-400 font-normal truncate max-w-[60%]" title={ot.motivo_cancelacion || ''}>
+                      {ot.motivo_cancelacion || ''}
+                    </span>
+                  </div>
+                ) : isFinalizada ? (
+                  !isAdminOrSuper ? (
+                    <div className="pt-3 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50/70 py-2 px-3 rounded-xl border border-emerald-200/70">
+                      <Lock size={13} /> Finalizada y bloqueada · Solo Admin
+                    </div>
+                  ) : (
+                    <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                        <Lock size={13} /> Finalizada
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => changeEstado(ot.id, 'En Proceso')}
+                        className="py-1.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                        title="Requiere motivo obligatorio y queda en auditoría"
+                      >
+                        <RotateCcw size={13} /> Reactivar (Admin)
+                      </button>
+                    </div>
+                  )
+                ) : (
+                  <div className="pt-3 border-t border-gray-100 flex items-center gap-2">
+                    {ot.estado === 'En Proceso' && (
+                      <button
+                        type="button"
+                        onClick={() => changeEstado(ot.id, 'Pendiente')}
+                        className="flex-1 py-2 px-3 bg-gray-100 hover:bg-yellow-100 hover:text-yellow-800 text-gray-600 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                      >
+                        Pendiente
+                      </button>
+                    )}
+
+                    {ot.estado === 'Pendiente' && (
+                      <button
+                        type="button"
+                        onClick={() => changeEstado(ot.id, 'En Proceso')}
+                        className="flex-1 py-2 px-3 bg-gray-100 hover:bg-blue-100 hover:text-blue-800 text-gray-600 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                      >
+                        Iniciar
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
                       onClick={() => changeEstado(ot.id, 'Listo')}
-                      className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95 col-span-2 flex items-center justify-center gap-1.5"
+                      className="flex-[2] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <CheckCircle2 size={15} /> Marcar como Listo
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       )}
+
+      <ModuleStatusBar
+        variant="sticky"
+        items={[
+          {
+            icon: Clock,
+            iconClass: 'text-amber-400 shrink-0',
+            label: 'Pendientes',
+            value: kpiPendientes,
+            valueClass: 'font-black text-amber-300'
+          },
+          {
+            icon: Wrench,
+            iconClass: 'text-sky-400 shrink-0',
+            label: 'En Proceso',
+            value: kpiEnProceso,
+            valueClass: 'font-black text-sky-300'
+          },
+          {
+            icon: CheckCircle2,
+            iconClass: 'text-emerald-400 shrink-0',
+            label: 'Listas',
+            value: kpiListas,
+            valueClass: 'font-black text-emerald-300'
+          },
+          {
+            icon: DollarSign,
+            iconClass: 'text-slate-300 shrink-0',
+            label: 'Mano de Obra',
+            value: `C$ ${kpiTotalManoObra.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-white'
+          },
+          {
+            icon: Award,
+            iconClass: 'text-emerald-400 shrink-0',
+            label: 'Comisiones',
+            value: `C$ ${kpiTotalComisiones.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-emerald-300',
+            sub: 'listas p/ nómina'
+          }
+        ]}
+        rightText={`${ordenesFiltradas.length} órdenes`}
+      />
     </div>
   );
 }

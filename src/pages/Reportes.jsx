@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { reverseAndDeleteSale, validateTurnoDeletion, logSystemAudit } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, formatDateTimeNI } from '../utils/dateUtils';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 const VALID_REPORTES_TABS = ['gerencial', 'ventas', 'cierres', 'empleados'];
 
@@ -315,55 +316,6 @@ export default function Reportes() {
             setFiltroCajero('Todos');
           }}
         />
-      )}
-
-      {/* Tarjetas de Métricas para Historial de Ventas y Cierres */}
-      {(activeTab === 'ventas' || activeTab === 'cierres') && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
-          <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-gray-100 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
-              <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Ingresos de Hoy</p>
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center bg-emerald-50 text-emerald-600 shrink-0">
-                <DollarSign size={22} />
-              </div>
-            </div>
-            <div className="mt-1">
-              <h3 className="text-xl sm:text-2xl font-black text-gray-800 break-words leading-tight">
-                C$ {ingresosHoy.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </h3>
-            </div>
-          </div>
-          
-          <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-gray-100 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
-              <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Facturas Emitidas Hoy</p>
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center bg-blue-50 text-blue-600 shrink-0">
-                <ShoppingBag size={22} />
-              </div>
-            </div>
-            <div className="mt-1">
-              <h3 className="text-xl sm:text-2xl font-black text-gray-800 break-words leading-tight">
-                {ventasHoy.length}
-              </h3>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-gray-100 flex flex-col justify-between gap-3 hover:shadow-md transition-shadow sm:col-span-2 md:col-span-1">
-            <div className="flex items-center justify-between">
-              <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">
-                Total Facturado ({getPeriodLabel(dateFilterParams)})
-              </p>
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center bg-amber-50 text-amber-600 shrink-0">
-                <FileText size={22} />
-              </div>
-            </div>
-            <div className="mt-1">
-              <h3 className="text-xl sm:text-2xl font-black text-gray-800 break-words leading-tight">
-                C$ {totalIngresos.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </h3>
-            </div>
-          </div>
-        </div>
       )}
 
       {activeTab === 'ventas' && (
@@ -812,6 +764,37 @@ export default function Reportes() {
             </table>
           </div>
         </div>
+      )}
+
+      {(activeTab === 'ventas' || activeTab === 'cierres') && (
+        <ModuleStatusBar
+          variant="sticky"
+          items={[
+            {
+              icon: DollarSign,
+              iconClass: 'text-emerald-400 shrink-0',
+              label: 'Ingresos Hoy',
+              value: `C$ ${ingresosHoy.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+              valueClass: 'font-black text-emerald-300'
+            },
+            {
+              icon: ShoppingBag,
+              iconClass: 'text-sky-400 shrink-0',
+              label: 'Facturas Hoy',
+              value: ventasHoy.length,
+              valueClass: 'font-black text-sky-300'
+            },
+            {
+              icon: FileText,
+              iconClass: 'text-amber-400 shrink-0',
+              label: 'Total Facturado',
+              value: `C$ ${totalIngresos.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+              valueClass: 'font-black text-amber-300',
+              sub: getPeriodLabel(dateFilterParams)
+            }
+          ]}
+          rightText={formatSucursalLabel(filtroSucursal, sucursalesList)}
+        />
       )}
 
       {/* MODAL PARA REIMPRIMIR ACTA DE CIERRE */}

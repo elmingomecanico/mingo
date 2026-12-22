@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { registrarPendienteEntrega, procesarDespachoEntrega } from '../utils/entregasService';
 import DeliveryOrderPrinter from '../components/inventario/DeliveryOrderPrinter';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function PendientesEntrega() {
   const { user } = useAuth();
@@ -306,78 +307,19 @@ export default function PendientesEntrega() {
   };
 
   return (
-    <div className="w-full space-y-6">
-      {/* HEADER PRINCIPAL */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="bg-amber-100 text-amber-900 text-xs font-black px-2.5 py-0.5 rounded-full flex items-center gap-1">
-              <Clock size={13} /> Control de Custodia & Despachos
-            </span>
-            <span className="text-xs text-slate-400 font-mono font-bold">
-              {filteredRegistros.length}
-              {filteredRegistros.length !== registros.length ? ` de ${registros.length}` : ''} expedientes
-            </span>
-          </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Pendientes de Entrega & Despacho
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Repositorio oficial de repuestos pagados o apartados en espera de retiro o montaje. Garantiza que la mercancía vendida no sea extraviada ni re-vendida.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setNewModalOpen(true)}
-            className="bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-black px-4 py-2.5 rounded-2xl text-xs flex items-center gap-2 shadow-md shadow-blue-600/20 transition-all cursor-pointer"
-          >
-            <Plus size={16} /> Registrar Mercancía Pendiente
-          </button>
-        </div>
-      </div>
-
-      {/* MÉTRICAS RÁPIDAS */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold shrink-0">
-            <Package size={20} />
-          </div>
-          <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase">Piezas por Entregar</p>
-            <p className="text-xl font-black text-amber-700">{metrics.piezasPendientesTotal} uds</p>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0">
-            <Clock size={20} />
-          </div>
-          <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase">Totalmente Pendientes</p>
-            <p className="text-xl font-black text-rose-700">{metrics.pendientesTotal}</p>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
-            <Truck size={20} />
-          </div>
-          <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase">Retiros Parciales</p>
-            <p className="text-xl font-black text-blue-700">{metrics.parcialesTotal}</p>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-            <CheckCircle2 size={20} />
-          </div>
-          <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase">Entregas Liquidadas</p>
-            <p className="text-xl font-black text-emerald-700">{metrics.completadosTotal}</p>
-          </div>
-        </div>
+    <div className="w-full space-y-4">
+      {/* BARRA SUPERIOR COMPACTA */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <p className="text-xs sm:text-sm text-slate-500">
+          Repositorio de repuestos pagados o apartados en espera de retiro o montaje.
+        </p>
+        <button
+          type="button"
+          onClick={() => setNewModalOpen(true)}
+          className="bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-black px-4 py-2 rounded-xl text-xs flex items-center gap-2 shadow-sm shadow-blue-600/20 transition-all cursor-pointer shrink-0"
+        >
+          <Plus size={16} /> Registrar Mercancía Pendiente
+        </button>
       </div>
 
       {/* BARRA DE BÚSQUEDA Y FILTROS */}
@@ -721,6 +663,41 @@ export default function PendientesEntrega() {
           })}
         </div>
       )}
+
+      <ModuleStatusBar
+        variant="sticky"
+        items={[
+          {
+            icon: Package,
+            iconClass: 'text-amber-400 shrink-0',
+            label: 'Piezas por Entregar',
+            value: `${metrics.piezasPendientesTotal} uds`,
+            valueClass: 'font-black text-amber-300'
+          },
+          {
+            icon: Clock,
+            iconClass: 'text-rose-400 shrink-0',
+            label: 'Por Retirar',
+            value: metrics.pendientesTotal,
+            valueClass: 'font-black text-rose-300'
+          },
+          {
+            icon: Truck,
+            iconClass: 'text-sky-400 shrink-0',
+            label: 'Parciales',
+            value: metrics.parcialesTotal,
+            valueClass: 'font-black text-sky-300'
+          },
+          {
+            icon: CheckCircle2,
+            iconClass: 'text-emerald-400 shrink-0',
+            label: 'Liquidadas',
+            value: metrics.completadosTotal,
+            valueClass: 'font-black text-emerald-300'
+          }
+        ]}
+        rightText={`${filteredRegistros.length} expedientes`}
+      />
 
       {/* MODAL PARA PROCESAR DESPACHO / ENTREGA */}
       {despachoModal.isOpen && despachoModal.record && (

@@ -5,6 +5,7 @@ import {
   Activity, ArrowDownRight, ArrowUpRight, Search, ArrowRightLeft
 } from 'lucide-react';
 import { getLocalDateKey, getOffsetDateKey, matchesDateFilter, getPeriodLabel, formatDateNI, formatTimeNI } from '../utils/dateUtils';
+import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function Kardex() {
   const [movimientos, setMovimientos] = useState([]);
@@ -251,64 +252,18 @@ export default function Kardex() {
   const scopeLabel = `${branchScopeLabel} • ${getPeriodLabel(dateFilterParams)}`;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 w-full pb-12">
-      
-      {/* HEADER */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-800 flex items-center gap-2">
-            <Activity className="text-purple-600" /> 
-            Kardex de Inventario (Movimientos)
-          </h1>
-          <p className="text-gray-500 text-sm">
-            Auditoría en tiempo real de entradas por compras, salidas por facturación en caja y ajustes de inventario.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-gray-500 bg-white border border-gray-200 px-3 py-1.5 rounded-xl shadow-xs">
-            Mostrando: <strong className="text-purple-700">{totalMovimientos}</strong>
-            {totalMovimientos !== movimientos.length && (
-              <span className="text-gray-400 font-medium"> de {movimientos.length}</span>
-            )}
-          </span>
-        </div>
-      </div>
-
-      {/* TARJETAS RESUMEN DE ACTIVIDAD */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-gray-400 uppercase">Movimientos Totales</p>
-            <h3 className="text-2xl font-black text-gray-800 mt-1">{totalMovimientos}</h3>
-            <p className="text-[11px] text-gray-400 mt-0.5 truncate" title={scopeLabel}>{scopeLabel}</p>
-          </div>
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl shrink-0">
-            <Activity size={22} />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-gray-400 uppercase">Salidas (Ventas / Despachos)</p>
-            <h3 className="text-2xl font-black text-red-600 mt-1">{totalSalidas}</h3>
-            <p className="text-[11px] text-gray-400 mt-0.5 truncate">{Number(unidadesSalidas.toFixed(2))} unid. salidas</p>
-          </div>
-          <div className="p-3 bg-red-50 text-red-600 rounded-xl shrink-0">
-            <ArrowUpRight size={22} />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-gray-400 uppercase">Entradas (Compras / Ingresos)</p>
-            <h3 className="text-2xl font-black text-green-600 mt-1">{totalEntradas}</h3>
-            <p className="text-[11px] text-gray-400 mt-0.5 truncate">{Number(unidadesEntradas.toFixed(2))} unid. ingresadas</p>
-          </div>
-          <div className="p-3 bg-green-50 text-green-600 rounded-xl shrink-0">
-            <ArrowDownRight size={22} />
-          </div>
-        </div>
+    <div className="space-y-4 animate-in fade-in duration-500 w-full">
+      {/* SUBHEADER COMPACTO */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-gray-500 text-xs sm:text-sm">
+          Auditoría en tiempo real de entradas por compras, salidas por facturación en caja y ajustes de inventario.
+        </p>
+        <span className="text-xs font-bold text-gray-500 bg-white border border-gray-200 px-3 py-1 rounded-xl shadow-xs shrink-0">
+          Mostrando: <strong className="text-purple-700">{totalMovimientos}</strong>
+          {totalMovimientos !== movimientos.length && (
+            <span className="text-gray-400 font-medium"> de {movimientos.length}</span>
+          )}
+        </span>
       </div>
 
       {/* CONTENEDOR DE TABLA CON FILTROS */}
@@ -507,6 +462,37 @@ export default function Kardex() {
           </table>
         </div>
       </div>
+
+      <ModuleStatusBar
+        variant="sticky"
+        items={[
+          {
+            icon: Activity,
+            iconClass: 'text-purple-400 shrink-0',
+            label: 'Movimientos',
+            value: totalMovimientos,
+            valueClass: 'font-black text-white',
+            sub: totalMovimientos !== movimientos.length ? `de ${movimientos.length}` : null
+          },
+          {
+            icon: ArrowUpRight,
+            iconClass: 'text-rose-400 shrink-0',
+            label: 'Salidas',
+            value: totalSalidas,
+            valueClass: 'font-black text-rose-300',
+            sub: `${Number(unidadesSalidas.toFixed(2))} unid.`
+          },
+          {
+            icon: ArrowDownRight,
+            iconClass: 'text-emerald-400 shrink-0',
+            label: 'Entradas',
+            value: totalEntradas,
+            valueClass: 'font-black text-emerald-300',
+            sub: `${Number(unidadesEntradas.toFixed(2))} unid.`
+          }
+        ]}
+        rightText={scopeLabel}
+      />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   Building2, Users, Eye, FileText, ArrowDownRight
 } from 'lucide-react';
 import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel, formatDateNI, formatTimeNI } from '../../utils/dateUtils';
+import ModuleStatusBar from '../ui/ModuleStatusBar';
 
 export default function ReporteGerencialCajas({
   user,
@@ -496,92 +497,6 @@ export default function ReporteGerencialCajas({
           >
             <RefreshCw size={14} /> Hoy
           </button>
-        </div>
-      </div>
-
-      {/* METRICAS CONSOLIDADAS DEL DÍA */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Turnos del Día</span>
-            <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-xl"><Store size={16} /></span>
-          </div>
-          <div className="mt-2">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-black text-emerald-600">{totalCajasActivas}</span>
-              <span className="text-xs text-gray-400 font-bold">abiertas / {turnosReportData.length}</span>
-            </div>
-            <span className="text-[10px] text-gray-500 font-medium block mt-0.5">
-              {turnosReportData.length - totalCajasActivas} cerradas en {formatDateNI(fechaSeleccionada)}
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Fondo Inicial Total</span>
-            <span className="p-1.5 bg-blue-50 text-blue-600 rounded-xl"><DollarSign size={16} /></span>
-          </div>
-          <div className="mt-2">
-            <span className="text-base sm:text-lg font-black text-gray-800 block break-words leading-tight">
-              C$ {granTotalAperturas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <span className="text-[10px] text-gray-400 font-medium block mt-0.5">Base de apertura (no es venta)</span>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Ventas Repuestos</span>
-            <span className="p-1.5 bg-amber-50 text-amber-600 rounded-xl"><Package size={16} /></span>
-          </div>
-          <div className="mt-2">
-            <span className="text-base sm:text-lg font-black text-amber-700 block break-words leading-tight">
-              C$ {granTotalProductos.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <span className="text-[10px] text-gray-400 font-medium block mt-0.5">Productos físicos POS</span>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Servicios POS</span>
-            <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-xl"><Wrench size={16} /></span>
-          </div>
-          <div className="mt-2">
-            <span className="text-base sm:text-lg font-black text-indigo-700 block break-words leading-tight">
-              C$ {granTotalServicios.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <span className="text-[10px] text-gray-500 font-medium block mt-0.5">
-              Taller: C$ {granTotalServiciosTaller.toFixed(0)} • Otros: C$ {granTotalServiciosGenerales.toFixed(0)}
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Gastos / Salidas</span>
-            <span className="p-1.5 bg-rose-50 text-rose-600 rounded-xl"><ArrowUpRight size={16} /></span>
-          </div>
-          <div className="mt-2">
-            <span className="text-base sm:text-lg font-black text-rose-600 block break-words leading-tight">
-              C$ {granTotalGastosSalidas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <span className="text-[10px] text-gray-400 font-medium block mt-0.5">Retiros de gaveta POS</span>
-          </div>
-        </div>
-
-        <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-4 rounded-2xl shadow-md flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-emerald-100 uppercase tracking-wider">Efectivo en Cajas</span>
-            <span className="p-1.5 bg-white/20 text-white rounded-xl"><TrendingUp size={16} /></span>
-          </div>
-          <div className="mt-2">
-            <span className="text-lg sm:text-xl font-black text-white block break-words leading-tight">
-              C$ {granTotalEfectivoEnCajas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <span className="text-[10px] text-emerald-200 block mt-0.5">Fondo + Efectivo - Salidas</span>
-          </div>
         </div>
       </div>
 
@@ -1098,6 +1013,56 @@ export default function ReporteGerencialCajas({
           </div>
         )}
       </div>
+
+      <ModuleStatusBar
+        variant="sticky"
+        items={[
+          {
+            icon: Store,
+            iconClass: 'text-emerald-400 shrink-0',
+            label: 'Turnos',
+            value: `${totalCajasActivas} ab. / ${turnosReportData.length}`,
+            valueClass: 'font-black text-emerald-300'
+          },
+          {
+            icon: DollarSign,
+            iconClass: 'text-sky-400 shrink-0',
+            label: 'Fondo',
+            value: `C$ ${granTotalAperturas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-sky-300'
+          },
+          {
+            icon: Package,
+            iconClass: 'text-amber-400 shrink-0',
+            label: 'Repuestos',
+            value: `C$ ${granTotalProductos.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-amber-300'
+          },
+          {
+            icon: Wrench,
+            iconClass: 'text-indigo-400 shrink-0',
+            label: 'Servicios',
+            value: `C$ ${granTotalServicios.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-indigo-300',
+            title: `Taller: C$ ${granTotalServiciosTaller.toFixed(0)} • Otros: C$ ${granTotalServiciosGenerales.toFixed(0)}`
+          },
+          {
+            icon: ArrowUpRight,
+            iconClass: 'text-rose-400 shrink-0',
+            label: 'Salidas',
+            value: `C$ ${granTotalGastosSalidas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-rose-300'
+          },
+          {
+            icon: TrendingUp,
+            iconClass: 'text-emerald-400 shrink-0',
+            label: 'Efectivo Cajas',
+            value: `C$ ${granTotalEfectivoEnCajas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+            valueClass: 'font-black text-emerald-300'
+          }
+        ]}
+        rightText={formatDateNI(fechaSeleccionada)}
+      />
 
       {/* MODAL DETALLE DE MOVIMIENTOS POR TRABAJADOR */}
       {selectedWorkerDetalle && (

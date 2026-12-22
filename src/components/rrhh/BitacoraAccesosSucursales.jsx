@@ -8,6 +8,7 @@ import {
 import {
   getLocalDateKey, getOffsetDateKey, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatDateNI, formatTimeNI
 } from '../../utils/dateUtils';
+import ModuleStatusBar from '../ui/ModuleStatusBar';
 
 export default function BitacoraAccesosSucursales() {
   const [accesos, setAccesos] = useState([]);
@@ -115,58 +116,7 @@ export default function BitacoraAccesosSucursales() {
   const activeScopeText = `${formatSucursalLabel(filtroSucursal, sucursales)} • ${getPeriodLabel(dateFilterParams)}`;
 
   return (
-    <div className="space-y-6">
-      {/* TARJETAS DE CONTROL */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-gradient-to-br from-blue-600 to-blue-800 text-white p-5 rounded-2xl shadow-sm border border-blue-500/20">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-blue-200 uppercase tracking-wider">Colaboradores Activos</span>
-            <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center">
-              <User size={18} />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black">{estadisticasScope.colaboradoresUnicos}</span>
-            <span className="text-xs text-blue-200 font-medium">en el alcance</span>
-          </div>
-          <p className="text-[11px] text-blue-200/80 mt-1 truncate" title={activeScopeText}>
-            {activeScopeText}
-          </p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Accesos en Período</span>
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 size={18} />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-gray-800">{estadisticasScope.totalFiltrado}</span>
-            <span className="text-xs text-emerald-600 font-bold">registros</span>
-          </div>
-          <p className="text-[11px] text-gray-400 mt-1">
-            Inicios de sesión y cambios de sede filtrados.
-          </p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Historial Total</span>
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Building2 size={18} />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-gray-800">{accesos.length}</span>
-            <span className="text-xs text-indigo-600 font-bold">en bitácora</span>
-          </div>
-          <p className="text-[11px] text-gray-400 mt-1">
-            Auditoría permanente de sedes de trabajo.
-          </p>
-        </div>
-      </div>
-
+    <div className="space-y-4">
       {/* BARRA DE FILTROS */}
       <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-100 space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2 border-b border-gray-100 pb-3">
@@ -401,6 +351,34 @@ export default function BitacoraAccesosSucursales() {
           </div>
         )}
       </div>
+
+      <ModuleStatusBar
+        variant="sticky"
+        items={[
+          {
+            icon: User,
+            iconClass: 'text-sky-400 shrink-0',
+            label: 'Colaboradores',
+            value: estadisticasScope.colaboradoresUnicos,
+            valueClass: 'font-black text-sky-300'
+          },
+          {
+            icon: CheckCircle2,
+            iconClass: 'text-emerald-400 shrink-0',
+            label: 'Accesos Período',
+            value: estadisticasScope.totalFiltrado,
+            valueClass: 'font-black text-emerald-300'
+          },
+          {
+            icon: Building2,
+            iconClass: 'text-indigo-400 shrink-0',
+            label: 'Historial Total',
+            value: accesos.length,
+            valueClass: 'font-black text-indigo-300'
+          }
+        ]}
+        rightText={activeScopeText}
+      />
     </div>
   );
 }
