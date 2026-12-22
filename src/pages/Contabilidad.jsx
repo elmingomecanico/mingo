@@ -405,21 +405,50 @@ export default function Contabilidad() {
           registeredMovsByRef.set(m.id_referencia, []);
         }
         registeredMovsByRef.get(m.id_referencia).push({
+          id: m.id,
+          fecha: m.fecha || '',
           fechaMs: new Date(m.fecha || 0).getTime(),
-          monto: Number(m.monto || 0)
+          monto: Number(m.monto || 0),
+          editado: Boolean(m.fecha_edicion)
         });
       }
       if (m.id_movimiento_caja) registeredRefs.add(m.id_movimiento_caja);
     });
 
+    const matchedMovIdsForAbonos = new Set();
+
     const isAbonoAlreadyInContables = (parentId, abFecha, abMonto) => {
       const entries = registeredMovsByRef.get(parentId);
       if (!entries || entries.length === 0) return false;
       const tMs = new Date(abFecha || 0).getTime();
+      const abDay = getLocalDateKey(abFecha);
       const mVal = Number(abMonto || 0);
-      return entries.some(
-        (en) => Math.abs(en.monto - mVal) < 0.01 && Math.abs(en.fechaMs - tMs) < 15000
+
+      // Prioridad 1: mismo monto y diferencia <= 5 min (tolera truncado de segundos de datetime-local)
+      const byTime = entries.find(
+        (en) =>
+          !matchedMovIdsForAbonos.has(en.id) &&
+          Math.abs(en.monto - mVal) < 0.01 &&
+          Math.abs(en.fechaMs - tMs) <= 300000
       );
+      if (byTime) {
+        matchedMovIdsForAbonos.add(byTime.id);
+        return true;
+      }
+
+      // Prioridad 2: mismo monto y mismo día local o asiento editado (emparejamiento 1-a-1)
+      const byDayOrEdited = entries.find(
+        (en) =>
+          !matchedMovIdsForAbonos.has(en.id) &&
+          Math.abs(en.monto - mVal) < 0.01 &&
+          (en.editado || (abDay && getLocalDateKey(en.fecha) === abDay))
+      );
+      if (byDayOrEdited) {
+        matchedMovIdsForAbonos.add(byDayOrEdited.id);
+        return true;
+      }
+
+      return false;
     };
 
     // 1b. Respaldo de movimientos_caja si alguno no tuviera asiento en movimientos_contables
@@ -694,7 +723,8 @@ export default function Contabilidad() {
       const m = editMovModal.rawMov || {};
       const oldMonto = Number(m.monto ?? editMovModal.monto ?? 0);
       const oldTipo = m.tipo || editMovModal.tipo;
-      const newFechaIso = editMovForm.fechaLocal
+      const origLocal = toLocalDateTimeInput(m.fecha || editMovModal.fecha);
+      const newFechaIso = (editMovForm.fechaLocal && editMovForm.fechaLocal !== origLocal)
         ? new Date(editMovForm.fechaLocal).toISOString()
         : (m.fecha || new Date().toISOString());
 
