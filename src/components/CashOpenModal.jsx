@@ -117,8 +117,12 @@ export default function CashOpenModal({
         observaciones_apertura: observaciones.trim(),
         estado: 'Abierta',
         total_ventas_efectivo: 0,
+        total_ventas_tarjeta: 0,
+        total_ventas_transferencia: 0,
+        total_ventas_credito: 0,
         total_ventas_productos: 0,
         total_ventas_servicios: 0,
+        total_ingresos_efectivo: 0,
         total_salidas_efectivo: 0
       };
 

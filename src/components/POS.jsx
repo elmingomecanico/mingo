@@ -26,6 +26,7 @@ import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 import { findMatchingEmployeeForClient, resolveEmployeeForClientSelection } from '../utils/clientEmployeeMatch';
 import { formatTimeNI } from '../utils/dateUtils';
+import { normalizePaymentMethod } from '../utils/cashTurnoService';
 import {
   resolveProductDiscountRule,
   calculateMaxDiscountAmount,
@@ -98,6 +99,8 @@ export default function POS() {
     cart: [],
     selectedCliente: { value: 'MOSTRADOR', label: 'CLIENTE DE MOSTRADOR' },
     metodoPago: 'Efectivo',
+    cuentaBancariaId: '',
+    referenciaBancaria: '',
     selectedMecanico: null,
     mercanciaQuedaPendiente: false,
     custodiaModalidad: 'todo',
@@ -143,6 +146,10 @@ export default function POS() {
   const selectedCliente = activeTab.selectedCliente || { value: 'MOSTRADOR', label: 'CLIENTE DE MOSTRADOR' };
   const metodoPago = activeTab.metodoPago || 'Efectivo';
   const setMetodoPago = (val) => updateActiveTab({ metodoPago: val });
+  const cuentaBancariaId = activeTab.cuentaBancariaId || '';
+  const setCuentaBancariaId = (val) => updateActiveTab({ cuentaBancariaId: val });
+  const referenciaBancaria = activeTab.referenciaBancaria || '';
+  const setReferenciaBancaria = (val) => updateActiveTab({ referenciaBancaria: val });
 
   const selectedMecanico = activeTab.selectedMecanico;
   const setSelectedMecanico = (val) => updateActiveTab({ selectedMecanico: val });
@@ -732,7 +739,24 @@ export default function POS() {
       }));
     }
 
-    updateActiveTab({ metodoPago: newMetodo, cart: updatedCart });
+    const getDefaultBankForMethod = (mp) => {
+      if (mp !== 'Tarjeta' && mp !== 'Transferencia') return '';
+      const activeBanks = cuentasBancarias.filter(c => c.estado !== 'Inactiva');
+      const matched = activeBanks.find(c =>
+        (mp === 'Tarjeta' ? c.recibir_tarjetas_pos : c.recibir_transferencias_pos) &&
+        (c.sucursal === 'Todas' || c.sucursal === sucursal)
+      ) || activeBanks.find(c =>
+        mp === 'Tarjeta' ? c.recibir_tarjetas_pos : c.recibir_transferencias_pos
+      ) || activeBanks[0];
+      return matched?.id || '';
+    };
+
+    updateActiveTab({
+      metodoPago: newMetodo,
+      cuentaBancariaId: getDefaultBankForMethod(newMetodo),
+      referenciaBancaria: (newMetodo === 'Tarjeta' || newMetodo === 'Transferencia') ? referenciaBancaria : '',
+      cart: updatedCart
+    });
   };
 
   const handleSelectCliente = (val) => {
@@ -1592,6 +1616,22 @@ export default function POS() {
           ? empleadoDeudorFinal.nombre_completo
           : nombreFinalCliente;
 
+        const selectedBankObj = (metodoPago === 'Tarjeta' || metodoPago === 'Transferencia')
+          ? (cuentasBancarias.find(c => c.estado !== 'Inactiva' && c.id === cuentaBancariaId) ||
+              cuentasBancarias.find(c =>
+                c.estado !== 'Inactiva' && (
+                  (metodoPago === 'Tarjeta' && c.recibir_tarjetas_pos) ||
+                  (metodoPago === 'Transferencia' && c.recibir_transferencias_pos)
+                ) && (c.sucursal === 'Todas' || c.sucursal === branchId)
+              ) ||
+              cuentasBancarias.find(c =>
+                c.estado !== 'Inactiva' && (
+                  (metodoPago === 'Tarjeta' && c.recibir_tarjetas_pos) ||
+                  (metodoPago === 'Transferencia' && c.recibir_transferencias_pos)
+                )
+              ) || null)
+          : null;
+
         const newSale = {
           id: saleId,
           numero_factura: humanId,
@@ -1609,6 +1649,9 @@ export default function POS() {
           nombre_cliente: resolvedNombreCliente,
           cajero: cajeroResponsable,
           metodo_pago: metodoPago,
+          id_cuenta_bancaria: selectedBankObj ? selectedBankObj.id : null,
+          nombre_cuenta_bancaria: selectedBankObj ? selectedBankObj.alias : null,
+          referencia_bancaria: (metodoPago === 'Tarjeta' || metodoPago === 'Transferencia') ? (referenciaBancaria.trim() || null) : null,
           moneda: monedaFactura || 'NIO',
           tasa_cambio: tipoCambio,
           total_usd: Number((branchTotal / tipoCambio).toFixed(2)),
@@ -1743,19 +1786,9 @@ export default function POS() {
           atomicBatch[`pendientes_entrega/${pendingKey}`] = createdPendingPayload;
         }
 
-        // PASO 3: Si el cobro es con Tarjeta o Transferencia, acreditar en la cuenta bancaria vinculada
+        // PASO 3: Si el cobro es con Tarjeta o Transferencia, acreditar en la cuenta bancaria seleccionada o vinculada
         if (metodoPago === 'Tarjeta' || metodoPago === 'Transferencia') {
-          const cuentaDestino = cuentasBancarias.find(c => 
-            c.estado !== 'Inactiva' && (
-              (metodoPago === 'Tarjeta' && c.recibir_tarjetas_pos) ||
-              (metodoPago === 'Transferencia' && c.recibir_transferencias_pos)
-            ) && (c.sucursal === 'Todas' || c.sucursal === branchId)
-          ) || cuentasBancarias.find(c => 
-            c.estado !== 'Inactiva' && (
-              (metodoPago === 'Tarjeta' && c.recibir_tarjetas_pos) ||
-              (metodoPago === 'Transferencia' && c.recibir_transferencias_pos)
-            )
-          );
+          const cuentaDestino = selectedBankObj;
 
           if (cuentaDestino) {
             const txBank = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaDestino.id}/saldo_actual`), (cur) => {
@@ -1776,7 +1809,7 @@ export default function POS() {
               razon_movimiento: metodoPago === 'Tarjeta' ? 'Venta POS (Tarjeta)' : 'Venta POS (Transferencia)',
               concepto: `Factura ${humanId} - ${nombreFinalCliente}`,
               monto: branchTotal,
-              referencia_bancaria: humanId,
+              referencia_bancaria: referenciaBancaria.trim() || humanId,
               comprobante_relacionado: humanId,
               saldo_anterior: saldoAnt,
               saldo_posterior: saldoPost,
@@ -1922,10 +1955,17 @@ export default function POS() {
 
         // PASO 8: Actualizar atómicamente los acumuladores del turno de caja activo
         if (activeTurno?.id) {
+          const mpNorm = normalizePaymentMethod(metodoPago);
           await runTransaction(ref(rtdb, `turnos_caja/${activeTurno.id}`), (turnoData) => {
             if (!turnoData) return turnoData;
-            if (metodoPago === 'Efectivo') {
+            if (mpNorm === 'Efectivo') {
               turnoData.total_ventas_efectivo = (Number(turnoData.total_ventas_efectivo) || 0) + branchTotal;
+            } else if (mpNorm === 'Tarjeta') {
+              turnoData.total_ventas_tarjeta = (Number(turnoData.total_ventas_tarjeta) || 0) + branchTotal;
+            } else if (mpNorm === 'Transferencia') {
+              turnoData.total_ventas_transferencia = (Number(turnoData.total_ventas_transferencia) || 0) + branchTotal;
+            } else if (mpNorm === 'Crédito' || mpNorm === 'Crédito Empleado') {
+              turnoData.total_ventas_credito = (Number(turnoData.total_ventas_credito) || 0) + branchTotal;
             }
             turnoData.total_ventas_productos = (Number(turnoData.total_ventas_productos) || 0) + branchSubtotalProductos;
             turnoData.total_ventas_servicios = (Number(turnoData.total_ventas_servicios) || 0) + branchSubtotalServicios;
@@ -2591,6 +2631,58 @@ export default function POS() {
                 </select>
               </div>
 
+              {(metodoPago === 'Transferencia' || metodoPago === 'Tarjeta') && (() => {
+                const activeBanks = cuentasBancarias.filter(c => c.estado !== 'Inactiva');
+                const autoBank = activeBanks.find(c =>
+                  (metodoPago === 'Tarjeta' ? c.recibir_tarjetas_pos : c.recibir_transferencias_pos) &&
+                  (c.sucursal === 'Todas' || c.sucursal === sucursal)
+                ) || activeBanks.find(c =>
+                  metodoPago === 'Tarjeta' ? c.recibir_tarjetas_pos : c.recibir_transferencias_pos
+                ) || activeBanks[0];
+                const effectiveBankId = cuentaBancariaId || autoBank?.id || '';
+                return (
+                  <div className="col-span-1 md:col-span-2 p-3 rounded-xl bg-blue-50/80 border border-blue-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div>
+                      <label className="block text-[10px] font-black text-blue-900 uppercase mb-1">
+                        Cuenta Bancaria Destino ({metodoPago})
+                      </label>
+                      {activeBanks.length === 0 ? (
+                        <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1.5 font-semibold">
+                          ⚠️ No hay cuentas bancarias activas en Contabilidad → Bancos.
+                        </p>
+                      ) : (
+                        <select
+                          value={effectiveBankId}
+                          onChange={e => setCuentaBancariaId(e.target.value)}
+                          className="w-full border border-blue-300 bg-white p-2 rounded-lg text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-blue-400"
+                        >
+                          {activeBanks.map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.alias} ({c.banco} - {c.moneda})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black text-blue-900 uppercase mb-1">
+                        Ref. / Minuta / Voucher (Opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={referenciaBancaria}
+                        onChange={e => setReferenciaBancaria(e.target.value)}
+                        placeholder={metodoPago === 'Transferencia' ? 'Ej: # de transferencia' : 'Ej: # de voucher POS'}
+                        className="w-full border border-blue-200 bg-white p-2 rounded-lg text-xs font-mono outline-none focus:ring-2 focus:ring-blue-400"
+                      />
+                    </div>
+                    <p className="sm:col-span-2 text-[11px] text-blue-800 font-medium">
+                      ✓ Este cobro se registrará como <strong>{metodoPago}</strong> y <strong>NO</strong> sumará al efectivo físico de gaveta.
+                    </p>
+                  </div>
+                );
+              })()}
+
               {metodoPago === 'Crédito' && isClienteRegistrado && (
                 <div className="col-span-1 md:col-span-2">
                   <div className={`p-3 rounded-xl border text-xs flex items-center justify-between ${clienteActualObj?.credito_habilitado && (clienteActualObj?.limite_credito || 0) > 0 ? 'bg-green-50 border-green-200 text-green-800' : 'bg-red-50 border-red-200 text-red-800'}`}>
@@ -3129,9 +3221,21 @@ export default function POS() {
                   {clienteActualObj?.nombre || selectedCliente?.label || 'CLIENTE DE MOSTRADOR'}
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between items-center">
                 <span>Método:</span>
-                <span className="font-bold text-gray-800">{metodoPago}</span>
+                <span className={`font-black text-xs px-2.5 py-0.5 rounded-full border ${
+                  metodoPago === 'Efectivo'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : metodoPago === 'Transferencia'
+                      ? 'bg-blue-50 text-blue-800 border-blue-200'
+                      : metodoPago === 'Tarjeta'
+                        ? 'bg-purple-50 text-purple-800 border-purple-200'
+                        : metodoPago === 'Crédito Empleado'
+                          ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}>
+                  {metodoPago}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span>Total Artículos:</span>

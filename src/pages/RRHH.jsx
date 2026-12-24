@@ -18,6 +18,7 @@ import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
 import { formatSucursalLabel, getDocBranch, getLocalDateKey, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
 import { provisionUserInSecondaryAuth } from '../utils/authBridge';
+import { recalculateTurnoTotals } from '../utils/cashTurnoService';
 
 const PERMISOS_CATEGORIAS = {
   'Ventas y Facturación': [
@@ -844,6 +845,7 @@ export default function RRHH() {
         numero_turno: turno.numero_turno || 'N/A',
         sucursal: finalBranch,
         fecha: nowIso,
+        sentido: 'egreso',
         tipo: tipoMovCaja,
         moneda: 'NIO',
         monto: numMonto,
@@ -858,9 +860,7 @@ export default function RRHH() {
 
       await set(ref(rtdb, `turnos_caja/${turno.id}/movimientos/${movKey}`), movData);
       await set(ref(rtdb, `movimientos_caja/${movKey}`), movData);
-      await runTransaction(ref(rtdb, `turnos_caja/${turno.id}/total_salidas_efectivo`), (cur) => {
-        return (Number(cur) || 0) + numMonto;
-      });
+      await recalculateTurnoTotals(turno.id);
 
       const contRef = push(ref(rtdb, 'movimientos_contables'));
       idMovimientoContable = contRef.key;

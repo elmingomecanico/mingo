@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import { rtdb } from '../firebase';
 import { useConfirm } from '../context/ConfirmContext';
 import { reverseAndDeleteSale, processProductReturn, logPosSupervisorAudit } from '../utils/integrityService';
+import { recalculateTurnoTotals } from '../utils/cashTurnoService';
 import { getLocalDateKey, getOffsetDateKey, formatSucursalShort, formatSucursalLabel, formatDateTimeNI } from '../utils/dateUtils';
 import SupervisorAuthModal from './SupervisorAuthModal';
 
@@ -298,6 +299,7 @@ export default function POSOperationsModal({
               numero_turno: activeTurno.numero_turno || 'N/A',
               sucursal: activeTurno.sucursal || sucursal,
               fecha: nowIso,
+              sentido: 'egreso',
               tipo: tipoMovCaja,
               moneda: 'NIO',
               monto,
@@ -331,10 +333,6 @@ export default function POSOperationsModal({
               autorizado_por: authorizer.nombre_completo,
               usuario: cajeroNombre
             };
-
-            await runTransaction(ref(rtdb, `turnos_caja/${activeTurno.id}/total_salidas_efectivo`), (cur) => {
-              return Math.round(((Number(cur) || 0) + monto) * 100) / 100;
-            });
           }
 
           updates[`deudas_empleados/${deudaKey}`] = {
@@ -359,6 +357,9 @@ export default function POSOperationsModal({
           };
 
           await update(ref(rtdb), updates);
+          if (isCajaSalida && activeTurno?.id) {
+            await recalculateTurnoTotals(activeTurno.id);
+          }
           await logPosSupervisorAudit({
             accion: `DEUDA_EMPLEADO_${empDeudaForm.tipo.toUpperCase()}`,
             detalle: `${empName}: ${cleanMotivo} (${isCajaSalida ? 'Descontado de Caja POS' : 'Sin salida'})`,

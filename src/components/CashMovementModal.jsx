@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { useReactToPrint } from 'react-to-print';
 import CashTicketPrinter from './CashTicketPrinter';
 import { formatTimeNI } from '../utils/dateUtils';
+import { isCashInflowMovement, recalculateTurnoTotals } from '../utils/cashTurnoService';
 
 export default function CashMovementModal({
   isOpen,
@@ -72,7 +73,8 @@ export default function CashMovementModal({
   const tc = parseFloat(tipoCambio) || 36.62;
   const montoCordobas = moneda === 'USD' ? (numMonto * tc) : numMonto;
 
-  const totalRetiradoTurno = movimientosList.reduce((sum, m) => sum + (parseFloat(m.monto_cordobas) || parseFloat(m.monto) || 0), 0);
+  const salidasOnly = movimientosList.filter((m) => !isCashInflowMovement(m));
+  const totalRetiradoTurno = salidasOnly.reduce((sum, m) => sum + (parseFloat(m.monto_cordobas) || parseFloat(m.monto) || 0), 0);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -98,6 +100,7 @@ export default function CashMovementModal({
         numero_turno: activeTurno.numero_turno || 'N/A',
         sucursal: activeTurno.sucursal || 'SUC-01',
         fecha: new Date().toISOString(),
+        sentido: 'egreso',
         tipo,
         moneda,
         monto: numMonto,
@@ -115,11 +118,8 @@ export default function CashMovementModal({
       // 2. Guardar en auditoría global de movimientos de caja
       await set(ref(rtdb, `movimientos_caja/${movKey}`), movData);
 
-      // 3. Actualizar total de salidas acumuladas en el turno
-      const totalSalidasRef = ref(rtdb, `turnos_caja/${activeTurno.id}/total_salidas_efectivo`);
-      await runTransaction(totalSalidasRef, (currentVal) => {
-        return (currentVal || 0) + montoCordobas;
-      });
+      // 3. Recalcular totales reales del turno de caja
+      await recalculateTurnoTotals(activeTurno.id);
 
       // 4. Registrar en contabilidad para mantener libros cuadrados
       const contabilidadRef = push(ref(rtdb, 'movimientos_contables'));
@@ -235,6 +235,11 @@ export default function CashMovementModal({
                     <option value="Pago a Proveedor">Pago a Proveedor en Efectivo</option>
                     <option value="Otro Egreso Justificado">Otro Egreso Justificado</option>
                   </select>
+                  {tipo === 'Pago a Proveedor' && (
+                    <p className="mt-1.5 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-2 leading-snug">
+                      💡 <strong>¿Es abono a una factura ya registrada en CxP?</strong> Para rebajar la deuda del proveedor <em>y</em> la gaveta en un solo paso sin duplicar, regístralo desde <strong>Contabilidad → CxP</strong> eligiendo <strong>Turno Caja POS</strong>.
+                    </p>
+                  )}
                 </div>
 
                 {/* Moneda y Monto */}
@@ -379,38 +384,43 @@ export default function CashMovementModal({
                   </div>
                 ) : (
                   <div className="divide-y divide-gray-100 border rounded-2xl overflow-hidden bg-white">
-                    {movimientosList.map((m) => (
-                      <div key={m.id} className="p-3.5 hover:bg-gray-50 transition-colors space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black text-gray-800 bg-gray-100 px-2 py-0.5 rounded">
-                            {m.tipo}
-                          </span>
-                          <span className="text-sm font-black text-rose-700 font-mono">
-                            - C$ {Number(m.monto_cordobas || m.monto).toFixed(2)}
-                            {m.moneda === 'USD' && (
-                              <span className="text-xs text-gray-500 font-normal ml-1">(${m.monto} USD)</span>
-                            )}
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-600 italic">"{m.motivo}"</p>
-                        <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1">
-                          <span>
-                            Recibió: <strong className="text-gray-700">{m.recibido_por}</strong> (Aut: {m.autorizado_por})
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span>{formatTimeNI(m.fecha)}</span>
-                            <button
-                              type="button"
-                              onClick={() => setPrintedMovement(m)}
-                              className="text-blue-600 hover:text-blue-800 font-bold p-1 hover:bg-blue-50 rounded"
-                              title="Reimprimir Vale de Entrega"
-                            >
-                              <Printer size={14} />
-                            </button>
+                    {movimientosList.map((m) => {
+                      const isInflow = isCashInflowMovement(m);
+                      return (
+                        <div key={m.id} className="p-3.5 hover:bg-gray-50 transition-colors space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className={`text-xs font-black px-2 py-0.5 rounded ${isInflow ? 'bg-emerald-50 text-emerald-800' : 'bg-gray-100 text-gray-800'}`}>
+                              {isInflow ? 'Entrada: ' : ''}{m.tipo}
+                            </span>
+                            <span className={`text-sm font-black font-mono ${isInflow ? 'text-emerald-700' : 'text-rose-700'}`}>
+                              {isInflow ? '+ ' : '- '}C$ {Number(m.monto_cordobas ?? m.monto ?? 0).toFixed(2)}
+                              {m.moneda === 'USD' && (
+                                <span className="text-xs text-gray-500 font-normal ml-1">(${m.monto} USD)</span>
+                              )}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-600 italic">"{m.motivo}"</p>
+                          <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1">
+                            <span>
+                              {isInflow ? 'Cobró:' : 'Recibió:'} <strong className="text-gray-700">{m.recibido_por}</strong> (Aut: {m.autorizado_por})
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span>{formatTimeNI(m.fecha)}</span>
+                              {!isInflow && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPrintedMovement(m)}
+                                  className="text-blue-600 hover:text-blue-800 font-bold p-1 hover:bg-blue-50 rounded"
+                                  title="Reimprimir Vale de Entrega"
+                                >
+                                  <Printer size={14} />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

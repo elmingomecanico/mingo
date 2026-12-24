@@ -8,6 +8,7 @@ import MoneyCounterModal from './MoneyCounterModal';
 import CashTicketPrinter from './CashTicketPrinter';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { getSaleBreakdown, formatTimeNI } from '../utils/dateUtils';
+import { normalizePaymentMethod, mergeTurnoMovements } from '../utils/cashTurnoService';
 
 export default function CashCloseModal({
   isOpen,
@@ -37,7 +38,8 @@ export default function CashCloseModal({
     return () => unsub();
   }, []);
 
-  const [movimientosList, setMovimientosList] = useState([]);
+  const [turnoMovsObj, setTurnoMovsObj] = useState({});
+  const [globalMovsList, setGlobalMovsList] = useState([]);
   const [isCounterOpen, setIsCounterOpen] = useState(false);
 
   // Para modal de ticket final tras cerrar
@@ -49,23 +51,24 @@ export default function CashCloseModal({
     pageStyle: `@page { size: 80mm auto; margin: 0; } @media print { body { -webkit-print-color-adjust: exact; } .no-print, button { display: none !important; } }`
   });
 
-  // Cargar movimientos de salida del turno actual
+  // Cargar movimientos de entrada y salida del turno actual (subnodo + global deduplicado)
   useEffect(() => {
     if (!activeTurno?.id) return;
-    const movRef = ref(rtdb, `turnos_caja/${activeTurno.id}/movimientos`);
-    const unsub = onValue(movRef, (snapshot) => {
+    const unsubSub = onValue(ref(rtdb, `turnos_caja/${activeTurno.id}/movimientos`), (snapshot) => {
+      setTurnoMovsObj(snapshot.exists() ? (snapshot.val() || {}) : {});
+    });
+    const unsubGlobal = onValue(ref(rtdb, 'movimientos_caja'), (snapshot) => {
       if (snapshot.exists()) {
-        const val = snapshot.val();
-        const list = Object.keys(val).map(key => ({
-          id: key,
-          ...val[key]
-        }));
-        setMovimientosList(list);
+        setGlobalMovsList(
+          Object.entries(snapshot.val())
+            .map(([id, m]) => ({ id, ...m }))
+            .filter(m => m && m.id_turno === activeTurno.id)
+        );
       } else {
-        setMovimientosList([]);
+        setGlobalMovsList([]);
       }
     });
-    return () => unsub();
+    return () => { unsubSub(); unsubGlobal(); };
   }, [activeTurno?.id]);
 
   if (!isOpen || !activeTurno) return null;
@@ -93,34 +96,40 @@ export default function CashCloseModal({
   );
 
   const totalVentasEfectivo = turnoSales
-    .filter(s => s.metodo_pago === 'Efectivo')
+    .filter(s => normalizePaymentMethod(s.metodo_pago) === 'Efectivo')
     .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
 
   const totalVentasTarjeta = turnoSales
-    .filter(s => s.metodo_pago?.includes('Tarjeta'))
+    .filter(s => normalizePaymentMethod(s.metodo_pago) === 'Tarjeta')
     .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
 
   const totalVentasTransferencia = turnoSales
-    .filter(s => s.metodo_pago === 'Transferencia')
+    .filter(s => normalizePaymentMethod(s.metodo_pago) === 'Transferencia')
     .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
 
   const totalVentasCredito = turnoSales
-    .filter(s => s.metodo_pago?.includes('Crédito'))
+    .filter(s => {
+      const mp = normalizePaymentMethod(s.metodo_pago);
+      return mp === 'Crédito' || mp === 'Crédito Empleado';
+    })
     .reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0);
 
   const granTotalVendido = totalVentasEfectivo + totalVentasTarjeta + totalVentasTransferencia + totalVentasCredito;
 
-  // Salidas a gerencia / gastos
-  const totalSalidasEfectivo = movimientosList.reduce(
-    (sum, m) => sum + (parseFloat(m.monto_cordobas) || parseFloat(m.monto) || 0),
-    0
-  );
+  // Entradas (abonos CxC / ingresos manuales) y salidas (gastos, retiros, pagos a proveedores) deduplicadas
+  const {
+    allList: movimientosList,
+    ingresosList,
+    salidasList,
+    totalIngresosEfectivo,
+    totalSalidasEfectivo
+  } = mergeTurnoMovements(turnoMovsObj, globalMovsList, activeTurno.id);
 
   // Fondo Inicial
   const fondoInicial = parseFloat(activeTurno.total_inicial_cordobas) || 0;
 
   // Efectivo Teórico Esperado
-  const efectivoTeoricoEsperado = fondoInicial + totalVentasEfectivo - totalSalidasEfectivo;
+  const efectivoTeoricoEsperado = fondoInicial + totalVentasEfectivo + totalIngresosEfectivo - totalSalidasEfectivo;
 
   // Conteo Físico Real del Cajero
   const contadoNio = parseFloat(montoContadoNio) || 0;
@@ -166,6 +175,7 @@ export default function CashCloseModal({
         total_ventas_servicios: breakdownTotals.servicios,
         total_ventas_servicios_taller: breakdownTotals.serviciosTaller,
         total_ventas_servicios_generales: breakdownTotals.serviciosGenerales,
+        total_ingresos_efectivo: totalIngresosEfectivo,
         total_salidas_efectivo: totalSalidasEfectivo,
         efectivo_esperado_cordobas: efectivoTeoricoEsperado,
         diferencia_cordobas: diferencia,
@@ -279,9 +289,37 @@ export default function CashCloseModal({
                   <span>(+) Ventas Facturadas en Efectivo:</span>
                   <span className="font-bold font-mono">+ C$ {totalVentasEfectivo.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between items-center text-rose-700 font-semibold">
-                  <span>(-) Entregas a Gerencia / Gastos:</span>
-                  <span className="font-bold font-mono">- C$ {totalSalidasEfectivo.toFixed(2)}</span>
+                {totalIngresosEfectivo > 0 && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between items-center text-teal-800 font-semibold">
+                      <span>(+) Abonos CxC / Entradas en Efectivo ({ingresosList.length}):</span>
+                      <span className="font-bold font-mono">+ C$ {totalIngresosEfectivo.toFixed(2)}</span>
+                    </div>
+                    <div className="pl-3 space-y-0.5 text-[10px] text-teal-700">
+                      {ingresosList.map((m) => (
+                        <div key={m.id} className="flex justify-between gap-2">
+                          <span className="truncate">{m.motivo || m.tipo}</span>
+                          <span className="font-mono shrink-0">+C$ {Number(m.monto_cordobas ?? m.monto ?? 0).toFixed(2)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <div className="flex justify-between items-center text-rose-700 font-semibold">
+                    <span>(-) Entregas, Pagos a Proveedores y Gastos ({salidasList.length}):</span>
+                    <span className="font-bold font-mono">- C$ {totalSalidasEfectivo.toFixed(2)}</span>
+                  </div>
+                  {salidasList.length > 0 && (
+                    <div className="pl-3 space-y-0.5 text-[10px] text-rose-600">
+                      {salidasList.map((m) => (
+                        <div key={m.id} className="flex justify-between gap-2">
+                          <span className="truncate">{m.motivo || m.tipo}</span>
+                          <span className="font-mono shrink-0">-C$ {Number(m.monto_cordobas ?? m.monto ?? 0).toFixed(2)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 

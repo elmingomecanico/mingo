@@ -24,6 +24,7 @@ import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { subscribeProductImages, resolveProductImage } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
 import { reverseAndDeletePurchase } from '../utils/integrityService';
+import { recalculateTurnoTotals } from '../utils/cashTurnoService';
 import { useConfirm } from '../context/ConfirmContext';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
@@ -903,6 +904,7 @@ export default function Compras() {
             numero_turno: turnoObj.numero_turno || '',
             sucursal: turnoObj.sucursal || sucursal,
             fecha: nowIso,
+            sentido: 'egreso',
             tipo: 'Pago a Proveedor (Compra)',
             moneda: 'NIO',
             monto: totalFacturaAPagar,
@@ -914,9 +916,6 @@ export default function Compras() {
           };
           atomicBatch[`turnos_caja/${turnoObj.id}/movimientos/${movCajaKey}`] = movCajaData;
           atomicBatch[`movimientos_caja/${movCajaKey}`] = movCajaData;
-          await runTransaction(ref(rtdb, `turnos_caja/${turnoObj.id}/total_salidas_efectivo`), (cur) => {
-            return Number(((Number(cur) || 0) + totalFacturaAPagar).toFixed(2));
-          });
           extraMovFields = {
             id_movimiento_caja: movCajaKey,
             id_turno: turnoObj.id,
@@ -972,6 +971,10 @@ export default function Compras() {
 
       // 5. Commit atómico multi-ruta
       await update(ref(rtdb), atomicBatch);
+
+      if (metodoPago === 'Contado' && origenPagoContado === 'caja_pos' && turnoCajaId) {
+        await recalculateTurnoTotals(turnoCajaId);
+      }
 
       // Notificación por correo (no bloqueante)
       notifyMovementByEmail({
@@ -2009,6 +2012,11 @@ export default function Compras() {
                     <label className="block text-[10px] font-black text-emerald-900 uppercase">
                       Origen del Dinero *
                     </label>
+                    {!origenPagoContado && turnosAbiertos.some(t => (t.sucursal || 'SUC-01') === sucursal) && (
+                      <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-snug">
+                        Hay un turno POS abierto en esta sede. Si pagaste con dinero de la gaveta, elige <strong>Turno Caja POS Abierta</strong>.
+                      </p>
+                    )}
                     <select
                       required
                       value={origenPagoContado}

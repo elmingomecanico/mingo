@@ -1,6 +1,7 @@
 import { ref, get, push, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { formatDateNI } from './dateUtils';
+import { recalculateTurnoTotals } from './cashTurnoService';
 
 /**
  * Construye un registro normalizado para la bitácora inmutable `auditoria_sistema`.
@@ -113,25 +114,8 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', 
     }
   }
 
-  // 2. Si la venta estuvo asociada a un turno de caja, ajustar los acumuladores del turno (descontando lo ya devuelto)
-  if (venta.id_turno) {
-    const turnoRef = ref(rtdb, `turnos_caja/${venta.id_turno}`);
-    const turnoSnap = await get(turnoRef);
-    if (turnoSnap.exists()) {
-      await runTransaction(turnoRef, (t) => {
-        if (!t) return t;
-        const montoTotalNeto = Math.max(0, Number(venta.total || 0) - Number(venta.total_devuelto || 0));
-        const montoProd = Number(venta.total_productos || 0);
-        const montoServ = Number(venta.total_servicios || 0);
-        if (venta.metodo_pago === 'Efectivo') {
-          t.total_ventas_efectivo = Math.max(0, (Number(t.total_ventas_efectivo) || 0) - montoTotalNeto);
-        }
-        t.total_ventas_productos = Math.max(0, (Number(t.total_ventas_productos) || 0) - montoProd);
-        t.total_ventas_servicios = Math.max(0, (Number(t.total_ventas_servicios) || 0) - montoServ);
-        return t;
-      });
-    }
-  }
+  // 2. Recalcular turno de caja (si estuvo vinculada) se ejecutará tras el commit atómico
+  const turnoIdToRecalcAfterSaleDelete = venta.id_turno || null;
 
   // 3. Si fue cobrada por Tarjeta o Transferencia, revertir saldo bancario y borrar movimiento bancario
   if (venta.metodo_pago === 'Tarjeta' || venta.metodo_pago === 'Transferencia') {
@@ -254,6 +238,9 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', 
 
   // Ejecutar reversión y anulación en un único paquete atómico
   await update(ref(rtdb), multiUpdates);
+  if (turnoIdToRecalcAfterSaleDelete) {
+    await recalculateTurnoTotals(turnoIdToRecalcAfterSaleDelete);
+  }
 };
 
 /**
@@ -363,19 +350,15 @@ export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdm
 
   // 4b. Si hubo salida de Caja POS vinculada a esta compra, revertir turno y borrar movimiento de caja
   const movCajaSnap = await get(ref(rtdb, 'movimientos_caja'));
+  const turnosToRecalcCompra = new Set();
   if (movCajaSnap.exists()) {
     const movCajaData = movCajaSnap.val();
     for (const [mcId, mc] of Object.entries(movCajaData)) {
       if (mc && mc.id_compra === compraId) {
-        const montoMc = Number(mc.monto_cordobas ?? mc.monto ?? compra.total ?? 0);
         multiUpdates[`movimientos_caja/${mcId}`] = null;
         if (mc.id_turno) {
           multiUpdates[`turnos_caja/${mc.id_turno}/movimientos/${mcId}`] = null;
-          if (montoMc > 0) {
-            await runTransaction(ref(rtdb, `turnos_caja/${mc.id_turno}/total_salidas_efectivo`), (cur) => {
-              return Math.max(0, Number(((Number(cur) || 0) - montoMc).toFixed(2)));
-            });
-          }
+          turnosToRecalcCompra.add(mc.id_turno);
         }
       }
     }
@@ -410,6 +393,9 @@ export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdm
   multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
 
   await update(ref(rtdb), multiUpdates);
+  for (const tid of turnosToRecalcCompra) {
+    await recalculateTurnoTotals(tid);
+  }
 };
 
 /**
@@ -791,6 +777,7 @@ export const reverseAndDeleteEmployeeDebt = async (deuda, usuarioNombre = 'Super
   let reversedBank = 0;
   let removedMovCont = 0;
 
+  const turnosToRecalcDeuda = new Set();
   if (movCajaSnap.exists()) {
     for (const [mcId, mc] of Object.entries(movCajaSnap.val())) {
       if (mc && mc.id_deuda_empleado === deuda.id) {
@@ -798,11 +785,7 @@ export const reverseAndDeleteEmployeeDebt = async (deuda, usuarioNombre = 'Super
         multiUpdates[`movimientos_caja/${mcId}`] = null;
         if (mc.id_turno) {
           multiUpdates[`turnos_caja/${mc.id_turno}/movimientos/${mcId}`] = null;
-          if (montoMc > 0) {
-            await runTransaction(ref(rtdb, `turnos_caja/${mc.id_turno}/total_salidas_efectivo`), (cur) => {
-              return Math.max(0, Number(((Number(cur) || 0) - montoMc).toFixed(2)));
-            });
-          }
+          turnosToRecalcDeuda.add(mc.id_turno);
         }
         reversedCash += montoMc;
       }
@@ -862,6 +845,9 @@ export const reverseAndDeleteEmployeeDebt = async (deuda, usuarioNombre = 'Super
   multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
 
   await update(ref(rtdb), multiUpdates);
+  for (const tid of turnosToRecalcDeuda) {
+    await recalculateTurnoTotals(tid);
+  }
   return { reversedCash, reversedBank, removedMovCont };
 };
 
@@ -889,19 +875,12 @@ export const reverseAndDeleteContableMov = async (rawMov = {}, movId, movCajaLis
 
   const mcIdToRemove = linkedMc?.id || rawMov.id_movimiento_caja || null;
   const turnoIdToAdjust = linkedMc?.id_turno || rawMov.id_turno || null;
-  const montoCaja = Number(linkedMc?.monto_cordobas ?? linkedMc?.monto ?? rawMov.monto ?? 0);
 
   if (mcIdToRemove) {
     multiUpdates[`movimientos_caja/${mcIdToRemove}`] = null;
     if (turnoIdToAdjust) {
       multiUpdates[`turnos_caja/${turnoIdToAdjust}/movimientos/${mcIdToRemove}`] = null;
     }
-  }
-
-  if (turnoIdToAdjust && (linkedMc || rawMov.id_movimiento_caja || rawMov.id_referencia) && montoCaja > 0) {
-    await runTransaction(ref(rtdb, `turnos_caja/${turnoIdToAdjust}/total_salidas_efectivo`), (cur) => {
-      return Math.max(0, Number(((Number(cur) || 0) - montoCaja).toFixed(2)));
-    });
   }
 
   if (rawMov.id_cuenta_bancaria) {
@@ -964,11 +943,14 @@ export const reverseAndDeleteContableMov = async (rawMov = {}, movId, movCajaLis
   multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
 
   await update(ref(rtdb), multiUpdates);
+  if (turnoIdToAdjust) {
+    await recalculateTurnoTotals(turnoIdToAdjust);
+  }
 };
 
 /**
  * Elimina un movimiento huérfano de `movimientos_caja` (y del turno correspondiente)
- * descontando su monto de `total_salidas_efectivo` y registrando auditoría.
+ * recalculando los totales del turno y registrando auditoría.
  */
 export const reverseAndDeleteCashMov = async (mc, usuarioNombre = 'SuperAdmin', motivo = '') => {
   if (!mc || !mc.id) throw new Error('Movimiento de caja inválido');
@@ -979,12 +961,6 @@ export const reverseAndDeleteCashMov = async (mc, usuarioNombre = 'SuperAdmin', 
 
   if (mc.id_turno) {
     multiUpdates[`turnos_caja/${mc.id_turno}/movimientos/${mc.id}`] = null;
-    const montoRev = Number(mc.monto_cordobas ?? mc.monto ?? 0);
-    if (montoRev > 0) {
-      await runTransaction(ref(rtdb, `turnos_caja/${mc.id_turno}/total_salidas_efectivo`), (cur) => {
-        return Math.max(0, Number(((Number(cur) || 0) - montoRev).toFixed(2)));
-      });
-    }
   }
 
   if (mc.id_deuda_empleado) {
@@ -1016,6 +992,9 @@ export const reverseAndDeleteCashMov = async (mc, usuarioNombre = 'SuperAdmin', 
   multiUpdates[`auditoria_sistema/${audit.key}`] = audit.record;
 
   await update(ref(rtdb), multiUpdates);
+  if (mc.id_turno) {
+    await recalculateTurnoTotals(mc.id_turno);
+  }
 };
 
 /**
@@ -1209,6 +1188,7 @@ export const processProductReturn = async ({
       numero_turno: activeTurno.numero_turno || 'N/A',
       sucursal: activeTurno.sucursal || branchId,
       fecha: nowIso,
+      sentido: 'egreso',
       tipo: 'Devolución Cliente',
       moneda: 'NIO',
       monto: montoDevolucion,
@@ -1242,10 +1222,6 @@ export const processProductReturn = async ({
       autorizado_por: authName,
       usuario: cajeroNombre
     };
-
-    await runTransaction(ref(rtdb, `turnos_caja/${activeTurno.id}/total_salidas_efectivo`), (cur) => {
-      return Math.round(((Number(cur) || 0) + montoDevolucion) * 100) / 100;
-    });
   }
 
   // Descontar de deuda existente (Crédito Empleado o CxC)
@@ -1282,6 +1258,9 @@ export const processProductReturn = async ({
   }
 
   await update(ref(rtdb), multiUpdates);
+  if (metodoReembolso === 'caja_pos' && activeTurno?.id && montoDevolucion > 0) {
+    await recalculateTurnoTotals(activeTurno.id);
+  }
 
   await logPosSupervisorAudit({
     accion: 'DEVOLUCION_PRODUCTO',

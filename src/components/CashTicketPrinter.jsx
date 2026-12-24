@@ -1,5 +1,6 @@
 import React, { forwardRef } from 'react';
 import { formatDateTimeNI } from '../utils/dateUtils';
+import { isCashInflowMovement } from '../utils/cashTurnoService';
 
 const CashTicketPrinter = forwardRef(({ data, type = 'cierre', isPreview = false }, ref) => {
   if (!data) return null;
@@ -125,8 +126,14 @@ const CashTicketPrinter = forwardRef(({ data, type = 'cierre', isPreview = false
           <span>(+) Ventas en Efectivo:</span>
           <span className="font-bold font-mono">+ C$ {Number(turno.total_ventas_efectivo || 0).toFixed(2)}</span>
         </div>
+        {Number(turno.total_ingresos_efectivo || 0) > 0 && (
+          <div className="flex justify-between text-teal-800">
+            <span>(+) Abonos CxC / Entradas Ef.:</span>
+            <span className="font-bold font-mono">+ C$ {Number(turno.total_ingresos_efectivo || 0).toFixed(2)}</span>
+          </div>
+        )}
         <div className="flex justify-between text-red-700">
-          <span>(-) Salidas / Entregas a Gerencia:</span>
+          <span>(-) Salidas / Prov. / Gerencia:</span>
           <span className="font-bold font-mono">- C$ {Number(turno.total_salidas_efectivo || 0).toFixed(2)}</span>
         </div>
 
@@ -186,16 +193,21 @@ const CashTicketPrinter = forwardRef(({ data, type = 'cierre', isPreview = false
         </div>
       </div>
 
-      {/* HISTORIAL DE SALIDAS A GERENCIA SI HUBIERON */}
+      {/* HISTORIAL DE ENTRADAS Y SALIDAS DEL TURNO SI HUBIERON */}
       {Array.isArray(turno.movimientos) && turno.movimientos.length > 0 && (
         <div className="py-2 border-b border-black border-dashed text-[11px] space-y-1">
-          <div className="font-bold uppercase text-[10px]">DETALLE ENTREGAS / RETIROS ({turno.movimientos.length})</div>
-          {turno.movimientos.map((m, idx) => (
-            <div key={idx} className="flex justify-between text-[10px] border-b border-gray-200 pb-0.5">
-              <span>{m.recibido_por || 'Gerencia'} ({m.tipo}):</span>
-              <span className="font-bold">-C$ {Number(m.monto_cordobas || m.monto).toFixed(2)}</span>
-            </div>
-          ))}
+          <div className="font-bold uppercase text-[10px]">DETALLE MOVIMIENTOS DE CAJA ({turno.movimientos.length})</div>
+          {turno.movimientos.map((m, idx) => {
+            const isInflow = isCashInflowMovement(m);
+            return (
+              <div key={idx} className="flex justify-between gap-2 text-[10px] border-b border-gray-200 pb-0.5">
+                <span className="truncate">{isInflow ? '[+] ' : '[-] '}{m.recibido_por || m.pagado_por || 'Gerencia'} ({m.tipo}):</span>
+                <span className={`font-bold shrink-0 ${isInflow ? 'text-emerald-800' : 'text-red-700'}`}>
+                  {isInflow ? '+' : '-'}C$ {Number(m.monto_cordobas ?? m.monto ?? 0).toFixed(2)}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
 

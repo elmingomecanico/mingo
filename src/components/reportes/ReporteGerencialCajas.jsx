@@ -7,6 +7,7 @@ import {
   Building2, Users, Eye, FileText, ArrowDownRight
 } from 'lucide-react';
 import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel, formatDateNI, formatTimeNI } from '../../utils/dateUtils';
+import { normalizePaymentMethod, mergeTurnoMovements } from '../../utils/cashTurnoService';
 import ModuleStatusBar from '../ui/ModuleStatusBar';
 
 export default function ReporteGerencialCajas({
@@ -189,31 +190,22 @@ export default function ReporteGerencialCajas({
         totalServiciosTaller += b.serviciosTaller;
         totalServiciosGenerales += b.serviciosGenerales;
 
-        const mp = (v.metodo_pago || '').toLowerCase();
-        if (mp === 'efectivo') efectivoCobrado += b.total;
-        else if (mp.includes('tarjeta')) tarjetaCobrado += b.total;
-        else if (mp.includes('transferencia')) transferenciaCobrado += b.total;
-        else if (mp.includes('crédito') || mp.includes('credito')) creditoCobrado += b.total;
-        else efectivoCobrado += b.total;
+        const mp = normalizePaymentMethod(v.metodo_pago);
+        if (mp === 'Efectivo') efectivoCobrado += b.total;
+        else if (mp === 'Tarjeta') tarjetaCobrado += b.total;
+        else if (mp === 'Transferencia') transferenciaCobrado += b.total;
+        else if (mp === 'Crédito' || mp === 'Crédito Empleado') creditoCobrado += b.total;
       });
 
-      // Combinar salidas desde movimientos_caja y nodo turno.movimientos sin duplicar
-      const salidasMap = new Map();
-      movimientos
-        .filter((m) => m.id_turno === turno.id)
-        .forEach((m) => salidasMap.set(m.id, m));
-      if (turno.movimientos && typeof turno.movimientos === 'object') {
-        Object.entries(turno.movimientos).forEach(([k, m]) => {
-          if (!salidasMap.has(k)) salidasMap.set(k, { id: k, ...m });
-        });
-      }
-      const salidasList = Array.from(salidasMap.values());
-      const totalGastosSalidas = salidasList.reduce(
-        (sum, m) => sum + Number(m.monto_cordobas || m.monto || 0),
-        0
-      );
+      // Combinar entradas (abonos CxC / ingresos) y salidas desde movimientos_caja y nodo turno.movimientos sin duplicar
+      const {
+        ingresosList,
+        salidasList,
+        totalIngresosEfectivo: totalIngresosCaja,
+        totalSalidasEfectivo: totalGastosSalidas
+      } = mergeTurnoMovements(turno.movimientos, movimientos, turno.id);
 
-      const efectivoTeoricoEnCaja = montoApertura + efectivoCobrado - totalGastosSalidas;
+      const efectivoTeoricoEnCaja = montoApertura + efectivoCobrado + totalIngresosCaja - totalGastosSalidas;
       const isLive = turno.estado === 'Abierta';
 
       return {
@@ -236,6 +228,8 @@ export default function ReporteGerencialCajas({
         tarjetaCobrado,
         transferenciaCobrado,
         creditoCobrado,
+        ingresosList,
+        totalIngresosCaja,
         totalGastosSalidas,
         salidasList,
         efectivoTeoricoEnCaja,
@@ -298,10 +292,11 @@ export default function ReporteGerencialCajas({
           productos += b.productos;
           serviciosTaller += b.serviciosTaller;
           serviciosGenerales += b.serviciosGenerales;
-          if ((v.metodo_pago || '').toLowerCase() === 'efectivo') efectivoPOS += b.total;
+          if (normalizePaymentMethod(v.metodo_pago) === 'Efectivo') efectivoPOS += b.total;
         });
 
         const fondosIniciales = sucTurnos.reduce((s, t) => s + t.montoApertura, 0);
+        const ingresosCaja = sucTurnos.reduce((s, t) => s + (t.totalIngresosCaja || 0), 0);
         const salidasCaja = sucTurnos.reduce((s, t) => s + t.totalGastosSalidas, 0);
         const ingresosManuales = sucMovCont
           .filter((m) => m.tipo === 'Ingreso')
@@ -322,10 +317,11 @@ export default function ReporteGerencialCajas({
           serviciosGenerales,
           totalPOS,
           efectivoPOS,
+          ingresosCaja,
           salidasCaja,
           ingresosManuales,
           egresosContables,
-          efectivoTeoricoGaveta: fondosIniciales + efectivoPOS - salidasCaja,
+          efectivoTeoricoGaveta: fondosIniciales + efectivoPOS + ingresosCaja - salidasCaja,
           movimientosContablesList: sucMovCont
         };
       });
@@ -352,6 +348,7 @@ export default function ReporteGerencialCajas({
           serviciosGenerales: 0,
           totalVendido: 0,
           efectivoVendido: 0,
+          totalIngresosCaja: 0,
           totalSalidas: 0
         });
       }
@@ -362,6 +359,7 @@ export default function ReporteGerencialCajas({
       const row = getOrCreate(tr.cajero, tr.sucursalId);
       row.turnos.push(tr);
       row.fondoInicial += tr.montoApertura;
+      row.totalIngresosCaja += tr.totalIngresosCaja || 0;
       row.totalSalidas += tr.totalGastosSalidas;
       row.salidas.push(...tr.salidasList);
       tr.ventasList.forEach((v) => {
@@ -371,7 +369,7 @@ export default function ReporteGerencialCajas({
         row.serviciosTaller += b.serviciosTaller;
         row.serviciosGenerales += b.serviciosGenerales;
         row.totalVendido += b.total;
-        if ((v.metodo_pago || '').toLowerCase() === 'efectivo') {
+        if (normalizePaymentMethod(v.metodo_pago) === 'Efectivo') {
           row.efectivoVendido += b.total;
         }
       });
@@ -385,7 +383,7 @@ export default function ReporteGerencialCajas({
       row.serviciosTaller += b.serviciosTaller;
       row.serviciosGenerales += b.serviciosGenerales;
       row.totalVendido += b.total;
-      if ((v.metodo_pago || '').toLowerCase() === 'efectivo') {
+      if (normalizePaymentMethod(v.metodo_pago) === 'Efectivo') {
         row.efectivoVendido += b.total;
       }
     });
@@ -393,7 +391,7 @@ export default function ReporteGerencialCajas({
     return Array.from(map.values())
       .map((r) => ({
         ...r,
-        efectivoGaveta: r.fondoInicial + r.efectivoVendido - r.totalSalidas
+        efectivoGaveta: r.fondoInicial + r.efectivoVendido + r.totalIngresosCaja - r.totalSalidas
       }))
       .sort((a, b) => b.totalVendido - a.totalVendido);
   }, [turnosReportData, ventasSinTurnoEnFecha, sucursales]);
@@ -731,7 +729,7 @@ export default function ReporteGerencialCajas({
               caja, turno, sucursalId, isLive, cajero, montoApertura, aperturaNio, aperturaUsd,
               ventasCount, totalFacturado, totalProductos, totalServiciosTaller, totalServiciosGenerales,
               efectivoCobrado, tarjetaCobrado, transferenciaCobrado, creditoCobrado,
-              totalGastosSalidas, salidasList, efectivoTeoricoEnCaja, totalContado, diferencia
+              totalIngresosCaja, totalGastosSalidas, salidasList, efectivoTeoricoEnCaja, totalContado, diferencia
             }) => (
               <div
                 key={turno.id}
@@ -852,6 +850,13 @@ export default function ReporteGerencialCajas({
                     </div>
                   </div>
 
+                  {totalIngresosCaja > 0 && (
+                    <div className="bg-teal-50/80 px-3 py-2 rounded-xl border border-teal-200 mb-2 flex justify-between items-center text-xs">
+                      <span className="text-[10px] font-bold uppercase text-teal-800">+ Abonos CxC / Entradas Ef.</span>
+                      <span className="font-black text-teal-700 font-mono">+ C$ {totalIngresosCaja.toFixed(2)}</span>
+                    </div>
+                  )}
+
                   <div className="bg-rose-50/70 p-3 rounded-xl border border-rose-100 mb-4">
                     <div className="flex justify-between items-center text-xs">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800 flex items-center gap-1">
@@ -878,7 +883,7 @@ export default function ReporteGerencialCajas({
                   <div className="flex justify-between items-center flex-wrap gap-2">
                     <div>
                       <span className="text-[10px] font-bold uppercase text-gray-400 block">Efectivo Teórico en Gaveta</span>
-                      <span className="text-xs text-gray-500">(Fondo + Efectivo - Gastos)</span>
+                      <span className="text-xs text-gray-500">(Fondo + Ef. + Abonos - Salidas)</span>
                     </div>
                     <span className="text-base sm:text-lg font-black text-emerald-700">
                       C$ {efectivoTeoricoEnCaja.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

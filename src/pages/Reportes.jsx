@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ref, onValue, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search, Users } from 'lucide-react';
+import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search, Users, RefreshCw } from 'lucide-react';
 import { useReactToPrint } from 'react-to-print';
 import toast from 'react-hot-toast';
 import CashTicketPrinter from '../components/CashTicketPrinter';
@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { reverseAndDeleteSale, validateTurnoDeletion, logSystemAudit } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, formatDateTimeNI } from '../utils/dateUtils';
+import { normalizePaymentMethod, recalculateTurnoTotals } from '../utils/cashTurnoService';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 const VALID_REPORTES_TABS = ['gerencial', 'ventas', 'cierres', 'empleados'];
@@ -660,11 +661,12 @@ export default function Reportes() {
                     const liveVentasEf = isClosed
                       ? Number(turno.total_ventas_efectivo || 0)
                       : ventas
-                          .filter(v => v.id_turno === turno.id && (v.metodo_pago || '').toLowerCase() === 'efectivo')
+                          .filter(v => v.id_turno === turno.id && normalizePaymentMethod(v.metodo_pago) === 'Efectivo')
                           .reduce((s, v) => s + Number(v.total || 0), 0);
+                    const totalIngEf = Number(turno.total_ingresos_efectivo || 0);
                     const esperadoFinal = isClosed && turno.efectivo_esperado_cordobas !== undefined
                       ? Number(turno.efectivo_esperado_cordobas)
-                      : (Number(turno.total_inicial_cordobas || 0) + liveVentasEf - Number(turno.total_salidas_efectivo || 0));
+                      : (Number(turno.total_inicial_cordobas || 0) + liveVentasEf + totalIngEf - Number(turno.total_salidas_efectivo || 0));
 
                     return (
                       <tr key={turno.id} className="hover:bg-gray-50 transition-colors">
@@ -696,7 +698,10 @@ export default function Reportes() {
                           C$ {Number(turno.total_inicial_cordobas || 0).toFixed(2)}
                         </td>
                         <td className="p-4 text-right font-mono text-xs font-bold text-emerald-700">
-                          + C$ {liveVentasEf.toFixed(2)}
+                          <div>+ C$ {liveVentasEf.toFixed(2)}</div>
+                          {totalIngEf > 0 && (
+                            <div className="text-[10px] text-teal-700 font-semibold">+ C$ {totalIngEf.toFixed(2)} abonos</div>
+                          )}
                         </td>
                         <td className="p-4 text-right font-mono text-xs font-bold text-rose-700">
                           - C$ {Number(turno.total_salidas_efectivo || 0).toFixed(2)}
@@ -742,6 +747,31 @@ export default function Reportes() {
                               >
                                 <Printer size={13} />
                                 Acta
+                              </button>
+                            )}
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const tId = toast.loading('Recalculando turno...');
+                                  try {
+                                    const res = await recalculateTurnoTotals(turno.id);
+                                    if (res) {
+                                      toast.success(
+                                        `Recalculado: Teórico C$ ${Number(res.efectivo_esperado_cordobas || 0).toFixed(2)}${res.diferencia_cordobas !== undefined ? ` | Dif: C$ ${Number(res.diferencia_cordobas).toFixed(2)}` : ''}`,
+                                        { id: tId, duration: 5000 }
+                                      );
+                                    } else {
+                                      toast.error('No se encontró el turno', { id: tId });
+                                    }
+                                  } catch (err) {
+                                    toast.error('Error al recalcular: ' + err.message, { id: tId });
+                                  }
+                                }}
+                                className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                                title="Recalcular cierre exacto desde ventas y movimientos (SuperAdmin)"
+                              >
+                                <RefreshCw size={14} />
                               </button>
                             )}
                             {isSuperAdmin && !isClosed && (

@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import {
-  Wallet, Search, DollarSign, CheckCircle2, AlertCircle, Plus, BookOpen, Edit2, Trash2, UserPlus, User
+  Wallet, Search, DollarSign, CheckCircle2, AlertCircle, Plus, BookOpen, Edit2, Trash2, UserPlus, User, Landmark
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { logSystemAudit } from '../utils/integrityService';
+import { recalculateTurnoTotals, getSelectableTurnos } from '../utils/cashTurnoService';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatDateNI
@@ -34,6 +35,8 @@ export default function CxC() {
   const [clientesMap, setClientesMap] = useState({});
   const [clientesList, setClientesList] = useState([]);
   const [sucursalesList, setSucursalesList] = useState([]);
+  const [turnosCaja, setTurnosCaja] = useState([]);
+  const [cuentasBancarias, setCuentasBancarias] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
@@ -48,6 +51,10 @@ export default function CxC() {
   const [abonoModal, setAbonoModal] = useState(null);
   const [montoAbono, setMontoAbono] = useState('');
   const [metodoPagoAbono, setMetodoPagoAbono] = useState('Efectivo');
+  const [destinoEfectivoAbono, setDestinoEfectivoAbono] = useState('');
+  const [turnoAbonoId, setTurnoAbonoId] = useState('');
+  const [cuentaBancariaAbonoId, setCuentaBancariaAbonoId] = useState('');
+  const [referenciaAbono, setReferenciaAbono] = useState('');
   const [observacionAbono, setObservacionAbono] = useState('');
 
   // Modal Crear / Editar Cuenta o Saldo Inicial (Cuaderno)
@@ -125,7 +132,27 @@ export default function CxC() {
       }
     });
 
-    return () => { unsubSuc(); unsubClientes(); unsubCxc(); unsubVentas(); };
+    const unsubTurnos = onValue(ref(rtdb, 'turnos_caja'), (snapshot) => {
+      if (snapshot.exists()) {
+        setTurnosCaja(Object.entries(snapshot.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setTurnosCaja([]);
+      }
+    });
+
+    const unsubBancos = onValue(ref(rtdb, 'cuentas_bancarias'), (snapshot) => {
+      if (snapshot.exists()) {
+        setCuentasBancarias(
+          Object.entries(snapshot.val())
+            .map(([id, v]) => ({ id, ...v }))
+            .filter(c => c && c.estado !== 'Inactiva')
+        );
+      } else {
+        setCuentasBancarias([]);
+      }
+    });
+
+    return () => { unsubSuc(); unsubClientes(); unsubCxc(); unsubVentas(); unsubTurnos(); unsubBancos(); };
   }, []);
 
   const openCreateManualModal = () => {
@@ -302,8 +329,30 @@ export default function CxC() {
     if (monto <= 0) return toast.error("El abono debe ser mayor a 0");
     if (monto > abonoModal.saldo_pendiente) return toast.error("El abono no puede superar el saldo pendiente");
 
+    const esEfectivo = metodoPagoAbono === 'Efectivo';
+    const esBancario = metodoPagoAbono === 'Transferencia' || metodoPagoAbono === 'Tarjeta';
+
+    if (esEfectivo && !destinoEfectivoAbono) {
+      return toast.error('Selecciona obligatoriamente a dónde ingresa el efectivo.');
+    }
+    if (esEfectivo && destinoEfectivoAbono === 'caja_pos' && !turnoAbonoId) {
+      return toast.error('Selecciona el turno de Caja POS donde ingresa el efectivo.');
+    }
+    if (esBancario && cuentasBancarias.length > 0 && !cuentaBancariaAbonoId) {
+      return toast.error('Selecciona la cuenta bancaria donde ingresó el pago.');
+    }
+
     try {
       const nowIso = new Date().toISOString();
+      const docBranch = abonoModal.id_sucursal || abonoModal.sucursal || sucursalActiva || 'SUC-01';
+      const clienteNombre = clientesMap[abonoModal.id_cliente] || abonoModal.nombre_cliente || 'Cliente';
+      const turnoObj = esEfectivo && destinoEfectivoAbono === 'caja_pos'
+        ? turnosCaja.find(t => t.id === turnoAbonoId)
+        : null;
+      const cuentaObj = esBancario
+        ? cuentasBancarias.find(c => c.id === cuentaBancariaAbonoId)
+        : null;
+
       const cxcRef = ref(rtdb, `cxc/${abonoModal.id}`);
 
       await runTransaction(cxcRef, (currentData) => {
@@ -319,33 +368,114 @@ export default function CxC() {
           fecha: nowIso,
           monto: monto,
           metodo_pago: metodoPagoAbono,
+          destino_efectivo: esEfectivo ? destinoEfectivoAbono : null,
+          id_turno: turnoObj ? turnoObj.id : null,
+          id_cuenta_bancaria: cuentaObj ? cuentaObj.id : null,
+          nombre_cuenta_bancaria: cuentaObj ? cuentaObj.alias : null,
+          referencia: referenciaAbono.trim() || '',
           observacion: observacionAbono.trim() || ''
         });
 
         return currentData;
       });
 
-      const docBranch = abonoModal.id_sucursal || abonoModal.sucursal || sucursalActiva || 'SUC-01';
+      // Si ingresó por banco (Transferencia/Tarjeta), acreditar cuenta bancaria y registrar movimiento bancario
+      if (esBancario && cuentaObj) {
+        const txBank = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaObj.id}/saldo_actual`), (cur) => {
+          return Math.round(((Number(cur) || 0) + monto) * 100) / 100;
+        });
+        const saldoPost = Number(txBank.snapshot.val()) || monto;
+        const saldoAnt = Math.round((saldoPost - monto) * 100) / 100;
 
-      // Registrar ingreso en contabilidad (Flujo de Caja)
+        await set(push(ref(rtdb, 'movimientos_bancarios')), {
+          id_cxc: abonoModal.id,
+          id_cuenta: cuentaObj.id,
+          nombre_cuenta: cuentaObj.alias,
+          banco: cuentaObj.banco,
+          moneda: cuentaObj.moneda,
+          fecha: nowIso,
+          tipo: 'Ingreso',
+          razon_movimiento: 'Abono Cliente (CxC)',
+          concepto: `Abono CxC ${abonoModal.numero_factura || ''} - ${clienteNombre}`,
+          monto,
+          referencia_bancaria: referenciaAbono.trim() || abonoModal.numero_factura || 'N/A',
+          comprobante_relacionado: abonoModal.numero_factura || 'N/A',
+          saldo_anterior: saldoAnt,
+          saldo_posterior: saldoPost,
+          beneficiario_o_depositante: clienteNombre,
+          usuario: user?.nombre_completo || 'Caja',
+          sucursal: docBranch,
+          notas: observacionAbono.trim() || ''
+        });
+      }
+
+      // Registrar ingreso en contabilidad (Libro Diario)
       const movRef = push(ref(rtdb, 'movimientos_contables'));
+      let movCajaKey = null;
+
+      // Si ingresó en efectivo a una Caja POS, registrarlo como 'ingreso' en el turno y recalcular cierre
+      if (turnoObj) {
+        movCajaKey = push(ref(rtdb, `turnos_caja/${turnoObj.id}/movimientos`)).key;
+        const mcData = {
+          id: movCajaKey,
+          id_turno: turnoObj.id,
+          numero_turno: turnoObj.numero_turno || '',
+          sucursal: turnoObj.sucursal || docBranch,
+          fecha: nowIso,
+          sentido: 'ingreso',
+          tipo: 'Abono Cliente (CxC)',
+          moneda: 'NIO',
+          monto,
+          tipo_cambio: 1,
+          monto_cordobas: monto,
+          cajero: user?.nombre_completo || 'Caja',
+          autorizado_por: user?.nombre_completo || 'Caja',
+          recibido_por: user?.nombre_completo || 'Caja',
+          pagado_por: clienteNombre,
+          motivo: `Abono CxC ${abonoModal.numero_factura || ''} (${clienteNombre})${observacionAbono.trim() ? ` - ${observacionAbono.trim()}` : ''}`,
+          id_cxc: abonoModal.id,
+          id_movimiento_contable: movRef.key
+        };
+        await set(ref(rtdb, `turnos_caja/${turnoObj.id}/movimientos/${movCajaKey}`), mcData);
+        await set(ref(rtdb, `movimientos_caja/${movCajaKey}`), mcData);
+        await recalculateTurnoTotals(turnoObj.id);
+      }
+
       await set(movRef, {
         fecha: nowIso,
         tipo: 'Ingreso',
         categoria: 'Cobro Cliente (CxC)',
-        concepto: `Abono de cliente a ${abonoModal.es_saldo_inicial ? 'saldo cuaderno' : 'factura'} ${abonoModal.numero_factura || ''} (${clientesMap[abonoModal.id_cliente] || abonoModal.nombre_cliente || 'Cliente'})${observacionAbono.trim() ? ` - ${observacionAbono.trim()}` : ''}`,
+        concepto: `Abono de cliente a ${abonoModal.es_saldo_inicial ? 'saldo cuaderno' : 'factura'} ${abonoModal.numero_factura || ''} (${clienteNombre})${observacionAbono.trim() ? ` - ${observacionAbono.trim()}` : ''}`,
         monto: monto,
         metodo_pago: metodoPagoAbono,
+        origen_efectivo: esEfectivo ? destinoEfectivoAbono : null,
+        id_turno: turnoObj ? turnoObj.id : null,
+        id_caja: turnoObj ? (turnoObj.id_caja || null) : null,
+        id_movimiento_caja: movCajaKey,
+        id_cuenta_bancaria: cuentaObj ? cuentaObj.id : null,
+        nombre_cuenta_bancaria: cuentaObj ? cuentaObj.alias : null,
+        referencia_bancaria: referenciaAbono.trim() || null,
         id_referencia: abonoModal.id,
-        numero_comprobante: abonoModal.numero_factura || '',
+        numero_comprobante: referenciaAbono.trim() || abonoModal.numero_factura || '',
+        beneficiario: clienteNombre,
         sucursal: docBranch,
         usuario: user?.nombre_completo || 'Caja'
       });
 
-      toast.success("Abono registrado con éxito");
+      toast.success(
+        turnoObj
+          ? `Abono registrado y sumado a ${turnoObj.numero_turno || turnoObj.codigo_caja}`
+          : cuentaObj
+            ? `Abono registrado y acreditado a ${cuentaObj.alias}`
+            : 'Abono registrado en Caja General / Contabilidad'
+      );
       setAbonoModal(null);
       setMontoAbono('');
       setMetodoPagoAbono('Efectivo');
+      setDestinoEfectivoAbono('');
+      setTurnoAbonoId('');
+      setCuentaBancariaAbonoId('');
+      setReferenciaAbono('');
       setObservacionAbono('');
     } catch (error) {
       toast.error("Error al registrar abono: " + error.message);
@@ -586,6 +716,10 @@ export default function CxC() {
                                 setAbonoModal(cxc);
                                 setMontoAbono(cxc.saldo_pendiente);
                                 setMetodoPagoAbono('Efectivo');
+                                setDestinoEfectivoAbono('');
+                                setTurnoAbonoId('');
+                                setCuentaBancariaAbonoId('');
+                                setReferenciaAbono('');
                                 setObservacionAbono('');
                               }}
                               className="bg-blue-100 hover:bg-blue-200 text-blue-700 px-3 py-1.5 rounded-lg font-bold text-xs transition-colors cursor-pointer"
@@ -915,7 +1049,20 @@ export default function CxC() {
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Método de Cobro</label>
                   <select
                     value={metodoPagoAbono}
-                    onChange={e => setMetodoPagoAbono(e.target.value)}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setMetodoPagoAbono(val);
+                      if (val === 'Transferencia' || val === 'Tarjeta') {
+                        const defAcc = cuentasBancarias.find(c =>
+                          val === 'Tarjeta' ? c.recibir_tarjetas_pos : c.recibir_transferencias_pos
+                        ) || cuentasBancarias[0];
+                        setCuentaBancariaAbonoId(defAcc?.id || '');
+                        setDestinoEfectivoAbono('');
+                        setTurnoAbonoId('');
+                      } else {
+                        setCuentaBancariaAbonoId('');
+                      }
+                    }}
                     className="w-full border border-gray-200 p-2.5 rounded-xl outline-none focus:border-blue-500 text-sm font-semibold bg-white"
                   >
                     <option value="Efectivo">Efectivo</option>
@@ -923,6 +1070,92 @@ export default function CxC() {
                     <option value="Tarjeta">Tarjeta</option>
                   </select>
                 </div>
+
+                {metodoPagoAbono === 'Efectivo' && (() => {
+                  const selectableTurnos = getSelectableTurnos(turnosCaja, {
+                    includeClosedDays: isAdminOrSuper ? 14 : 0
+                  });
+                  const openInBranch = turnosCaja.find(
+                    t => t.estado === 'Abierta' && (t.sucursal || 'SUC-01') === (abonoModal.id_sucursal || abonoModal.sucursal || sucursalActiva || 'SUC-01')
+                  );
+                  return (
+                    <div className="p-3 bg-emerald-50/80 rounded-xl border border-emerald-200 space-y-2">
+                      <label className="block text-[10px] font-black text-emerald-900 uppercase">
+                        Destino del Efectivo (Obligatorio) *
+                      </label>
+                      {openInBranch && !destinoEfectivoAbono && (
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-snug">
+                          Turno abierto detectado: <strong>{openInBranch.numero_turno || openInBranch.codigo_caja}</strong>. Si el efectivo entró a la gaveta, selecciona <strong>Turno Caja POS</strong>.
+                        </p>
+                      )}
+                      <select
+                        required
+                        value={destinoEfectivoAbono}
+                        onChange={e => setDestinoEfectivoAbono(e.target.value)}
+                        className={`w-full border p-2 rounded-lg bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 ${!destinoEfectivoAbono ? 'border-amber-400 ring-1 ring-amber-300 focus:ring-amber-400' : 'border-emerald-300 focus:ring-emerald-400'}`}
+                      >
+                        <option value="">— Seleccione a dónde ingresa el efectivo —</option>
+                        <option value="caja_pos">🧾 Turno Caja POS (Suma al cierre de gaveta)</option>
+                        <option value="caja_gerencia">💵 Caja General / Gerencia (No afecta POS)</option>
+                      </select>
+                      {destinoEfectivoAbono === 'caja_pos' && (
+                        selectableTurnos.length === 0 ? (
+                          <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1.5 font-medium">
+                            No hay turnos de Caja POS abiertos en este momento.
+                          </p>
+                        ) : (
+                          <select
+                            required
+                            value={turnoAbonoId}
+                            onChange={e => setTurnoAbonoId(e.target.value)}
+                            className="w-full border border-emerald-300 p-2 rounded-lg bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-400"
+                          >
+                            <option value="">— Seleccione turno POS —</option>
+                            {selectableTurnos.map(t => (
+                              <option key={t.id} value={t.id}>
+                                {t.codigo_caja || t.id_caja} ({t.numero_turno || t.id}) — {t.cajero_nombre || 'Cajero'} [{t.sucursal || 'SUC-01'}] {t.estado !== 'Abierta' ? '(Cerrada — Recalcula cierre)' : '(Abierta)'}
+                              </option>
+                            ))}
+                          </select>
+                        )
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {(metodoPagoAbono === 'Transferencia' || metodoPagoAbono === 'Tarjeta') && (
+                  <div className="p-3 bg-blue-50/80 rounded-xl border border-blue-200 space-y-2">
+                    <span className="text-[10px] font-black text-blue-900 uppercase flex items-center gap-1">
+                      <Landmark size={13} /> Cuenta Bancaria Destino *
+                    </span>
+                    {cuentasBancarias.length === 0 ? (
+                      <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1.5 font-medium">
+                        No hay cuentas bancarias activas configuradas en Contabilidad → Bancos.
+                      </p>
+                    ) : (
+                      <select
+                        required
+                        value={cuentaBancariaAbonoId}
+                        onChange={e => setCuentaBancariaAbonoId(e.target.value)}
+                        className="w-full border border-blue-300 p-2 rounded-lg bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-blue-400"
+                      >
+                        <option value="">— Seleccionar banco donde ingresó —</option>
+                        {cuentasBancarias.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.alias} ({c.banco} - {c.moneda})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <input
+                      type="text"
+                      value={referenciaAbono}
+                      onChange={e => setReferenciaAbono(e.target.value)}
+                      placeholder="Ref. / Minuta / Voucher (opcional)"
+                      className="w-full border border-blue-200 p-2 rounded-lg bg-white text-xs font-mono outline-none focus:ring-2 focus:ring-blue-400"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Nota / Recibo (Opcional)</label>
