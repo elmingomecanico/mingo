@@ -1,15 +1,23 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ref, onValue, push, set, update, runTransaction } from 'firebase/database';
+import { ref, onValue, push, set, update } from 'firebase/database';
 import {
   X, Search, Printer, Trash2, RotateCcw, HandCoins, Users, Receipt,
-  ShieldCheck, AlertTriangle, PackageCheck, PackageX, Wallet, CheckCircle2
+  ShieldCheck, AlertTriangle, PackageCheck, PackageX, Wallet, CheckCircle2,
+  Banknote, CreditCard
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { rtdb } from '../firebase';
 import { useConfirm } from '../context/ConfirmContext';
 import { reverseAndDeleteSale, processProductReturn, logPosSupervisorAudit } from '../utils/integrityService';
-import { recalculateTurnoTotals } from '../utils/cashTurnoService';
-import { getLocalDateKey, getOffsetDateKey, formatSucursalShort, formatSucursalLabel, formatDateTimeNI } from '../utils/dateUtils';
+import {
+  recalculateTurnoTotals,
+  payEmployeeDebt,
+  payCustomerCxC,
+  paySupplierCxP,
+  getSelectableTurnos,
+  normalizePaymentMethod
+} from '../utils/cashTurnoService';
+import { getLocalDateKey, getOffsetDateKey, formatSucursalShort, formatSucursalLabel, formatDateTimeNI, formatDateNI } from '../utils/dateUtils';
 import SupervisorAuthModal from './SupervisorAuthModal';
 
 export default function POSOperationsModal({
@@ -31,6 +39,41 @@ export default function POSOperationsModal({
   const [searchTerm, setSearchTerm] = useState('');
   const [scope, setScope] = useState('turno'); // 'turno' | 'hoy' | '7dias' | 'todas'
   const [submitting, setSubmitting] = useState(false);
+
+  // Datos para Cobros / Abonos (Empleados & CxC) y Pago a Proveedores (CxP)
+  const [deudasEmp, setDeudasEmp] = useState([]);
+  const [cxcList, setCxcList] = useState([]);
+  const [cxpList, setCxpList] = useState([]);
+  const [proveedoresMap, setProveedoresMap] = useState({});
+  const [turnosList, setTurnosList] = useState([]);
+  const [cuentasBancarias, setCuentasBancarias] = useState([]);
+
+  // Tab Abonos / Cobros state
+  const [abonoSource, setAbonoSource] = useState('empleado'); // 'empleado' | 'cxc'
+  const [abonoSearch, setAbonoSearch] = useState('');
+  const [selectedAbonoItem, setSelectedAbonoItem] = useState(null); // { kind: 'empleado'|'cxc', data }
+  const [abonoForm, setAbonoForm] = useState({
+    monto: '',
+    metodo_pago: 'Efectivo',
+    destino_efectivo: '',
+    id_turno: '',
+    id_cuenta_bancaria: '',
+    referencia: '',
+    observacion: ''
+  });
+
+  // Tab Pagar Proveedor (CxP) state
+  const [cxpSearch, setCxpSearch] = useState('');
+  const [selectedCxpItem, setSelectedCxpItem] = useState(null);
+  const [cxpForm, setCxpForm] = useState({
+    monto: '',
+    metodo_pago: 'Efectivo',
+    origen_efectivo: '',
+    id_turno: '',
+    id_cuenta_bancaria: '',
+    comprobante: '',
+    observacion: ''
+  });
 
   // Supervisor Auth Modal State
   const [authModal, setAuthModal] = useState(null); // { title, description, callback }
@@ -67,6 +110,8 @@ export default function POSOperationsModal({
     if (isOpen) {
       setActiveTab(initialTab || 'facturas');
       setReturningSale(null);
+      setSelectedAbonoItem(null);
+      setSelectedCxpItem(null);
       setScope(activeTurno?.id ? 'turno' : 'hoy');
       setEmpDeudaForm((prev) => ({
         ...prev,
@@ -78,7 +123,7 @@ export default function POSOperationsModal({
   useEffect(() => {
     if (!isOpen) return;
     setLoadingVentas(true);
-    const unsub = onValue(ref(rtdb, 'ventas'), (snap) => {
+    const unsubVentas = onValue(ref(rtdb, 'ventas'), (snap) => {
       if (snap.exists()) {
         const list = Object.entries(snap.val())
           .map(([id, v]) => ({ id, ...v }))
@@ -90,7 +135,84 @@ export default function POSOperationsModal({
       }
       setLoadingVentas(false);
     }, () => setLoadingVentas(false));
-    return () => unsub();
+
+    const unsubDeudas = onValue(ref(rtdb, 'deudas_empleados'), (snap) => {
+      if (snap.exists()) {
+        const list = Object.entries(snap.val())
+          .map(([id, v]) => ({ id, ...v }))
+          .filter((d) => d && (d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0)
+          .sort((a, b) => new Date(b.fecha_creacion || 0) - new Date(a.fecha_creacion || 0));
+        setDeudasEmp(list);
+      } else {
+        setDeudasEmp([]);
+      }
+    });
+
+    const unsubCxc = onValue(ref(rtdb, 'cxc'), (snap) => {
+      if (snap.exists()) {
+        const list = Object.entries(snap.val())
+          .map(([id, v]) => ({ id, ...v }))
+          .filter((c) => c && c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
+          .sort((a, b) => new Date(b.fecha_emision || 0) - new Date(a.fecha_emision || 0));
+        setCxcList(list);
+      } else {
+        setCxcList([]);
+      }
+    });
+
+    const unsubCxp = onValue(ref(rtdb, 'cxp'), (snap) => {
+      if (snap.exists()) {
+        const list = Object.entries(snap.val())
+          .map(([id, v]) => ({ id, ...v }))
+          .filter((c) => c && c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
+          .sort((a, b) => new Date(b.fecha_emision || 0) - new Date(a.fecha_emision || 0));
+        setCxpList(list);
+      } else {
+        setCxpList([]);
+      }
+    });
+
+    const unsubProv = onValue(ref(rtdb, 'proveedores'), (snap) => {
+      if (snap.exists()) {
+        const map = {};
+        Object.entries(snap.val()).forEach(([id, v]) => {
+          map[id] = v?.nombre || v?.razon_social || id;
+        });
+        setProveedoresMap(map);
+      } else {
+        setProveedoresMap({});
+      }
+    });
+
+    const unsubTurnos = onValue(ref(rtdb, 'turnos_caja'), (snap) => {
+      if (snap.exists()) {
+        setTurnosList(Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setTurnosList([]);
+      }
+    });
+
+    const unsubBancos = onValue(ref(rtdb, 'cuentas_bancarias'), (snap) => {
+      if (snap.exists()) {
+        setCuentasBancarias(
+          Object.entries(snap.val())
+            .map(([id, v]) => ({ id, ...v }))
+            .filter((c) => c && c.estado !== 'Inactiva')
+        );
+      } else {
+        setCuentasBancarias([]);
+      }
+    });
+
+    return () => {
+      unsubVentas();
+      unsubDeudas();
+      unsubCxc();
+      unsubCxp();
+      unsubProv();
+      unsubTurnos();
+      unsubBancos();
+    };
   }, [isOpen]);
 
   const requireSupervisorAuth = (title, description, callback) => {
@@ -104,6 +226,249 @@ export default function POSOperationsModal({
       return;
     }
     setAuthModal({ title, description, callback });
+  };
+
+  const selectableTurnos = useMemo(
+    () => getSelectableTurnos(turnosList, { includeClosedDays: isPrivilegedUser ? 14 : 0, includeId: activeTurno?.id || '' }),
+    [turnosList, isPrivilegedUser, activeTurno?.id]
+  );
+
+  const clientesMap = useMemo(() => {
+    const m = {};
+    clientes.forEach((c) => { if (c?.id) m[c.id] = c.nombre || ''; });
+    return m;
+  }, [clientes]);
+
+  const empleadosMap = useMemo(() => {
+    const m = {};
+    empleados.forEach((e) => { if (e?.id) m[e.id] = e.nombre_completo || ''; });
+    return m;
+  }, [empleados]);
+
+  const filteredDeudasEmp = useMemo(() => {
+    const q = abonoSearch.trim().toLowerCase();
+    return deudasEmp.filter((d) => {
+      if (!q) return true;
+      const empName = d.nombre_empleado || empleadosMap[d.id_empleado] || '';
+      return (
+        empName.toLowerCase().includes(q) ||
+        (d.tipo || '').toLowerCase().includes(q) ||
+        (d.motivo || '').toLowerCase().includes(q) ||
+        (d.numero_factura || '').toLowerCase().includes(q)
+      );
+    }).slice(0, 60);
+  }, [deudasEmp, empleadosMap, abonoSearch]);
+
+  const filteredCxc = useMemo(() => {
+    const q = abonoSearch.trim().toLowerCase();
+    return cxcList.filter((c) => {
+      if (!q) return true;
+      const cliName = c.nombre_cliente || clientesMap[c.id_cliente] || '';
+      return (
+        cliName.toLowerCase().includes(q) ||
+        (c.numero_factura || '').toLowerCase().includes(q) ||
+        (c.concepto || '').toLowerCase().includes(q)
+      );
+    }).slice(0, 60);
+  }, [cxcList, clientesMap, abonoSearch]);
+
+  const filteredCxp = useMemo(() => {
+    const q = cxpSearch.trim().toLowerCase();
+    return cxpList.filter((c) => {
+      if (!q) return true;
+      const provName = c.nombre_proveedor || proveedoresMap[c.id_proveedor] || '';
+      return (
+        provName.toLowerCase().includes(q) ||
+        (c.numero_factura || '').toLowerCase().includes(q) ||
+        (c.concepto || '').toLowerCase().includes(q)
+      );
+    }).slice(0, 60);
+  }, [cxpList, proveedoresMap, cxpSearch]);
+
+  const openAbonoItem = (kind, data) => {
+    setSelectedAbonoItem({ kind, data });
+    setAbonoForm({
+      monto: Number(data.saldo_pendiente || 0).toFixed(2),
+      metodo_pago: 'Efectivo',
+      destino_efectivo: '',
+      id_turno: '',
+      id_cuenta_bancaria: cuentasBancarias[0]?.id || '',
+      referencia: '',
+      observacion: ''
+    });
+  };
+
+  const handleConfirmAbono = async (e) => {
+    e.preventDefault();
+    if (!selectedAbonoItem || submitting) return;
+    const { kind, data } = selectedAbonoItem;
+    const monto = Number(abonoForm.monto);
+    const normMetodo = normalizePaymentMethod(abonoForm.metodo_pago);
+    const esEfectivo = normMetodo === 'Efectivo';
+    const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+
+    if (!monto || monto <= 0) return toast.error('El monto debe ser mayor a 0.');
+    if (monto > Number(data.saldo_pendiente || 0) + 0.009) {
+      return toast.error('El monto no puede superar el saldo pendiente.');
+    }
+    if (esEfectivo && !abonoForm.destino_efectivo) {
+      return toast.error('Selecciona obligatoriamente a dónde ingresa el efectivo.');
+    }
+    if (esEfectivo && abonoForm.destino_efectivo === 'caja_pos' && !abonoForm.id_turno) {
+      return toast.error('Selecciona el turno de Caja POS donde ingresa el efectivo.');
+    }
+    if (esBancario && !abonoForm.id_cuenta_bancaria) {
+      return toast.error('Selecciona la cuenta bancaria donde ingresó el pago.');
+    }
+
+    const turnoObj = esEfectivo && abonoForm.destino_efectivo === 'caja_pos'
+      ? selectableTurnos.find((t) => t.id === abonoForm.id_turno) || (activeTurno?.id === abonoForm.id_turno ? activeTurno : null)
+      : null;
+    const cuentaObj = esBancario
+      ? cuentasBancarias.find((c) => c.id === abonoForm.id_cuenta_bancaria) || null
+      : null;
+
+    setSubmitting(true);
+    const toastId = toast.loading(kind === 'empleado' ? 'Registrando devolución de empleado...' : 'Registrando abono de cliente...');
+    try {
+      if (kind === 'empleado') {
+        const empName = data.nombre_empleado || empleadosMap[data.id_empleado] || 'Empleado';
+        const res = await payEmployeeDebt({
+          deuda: data,
+          empleadoNombre: empName,
+          monto,
+          metodoPago: abonoForm.metodo_pago,
+          destinoEfectivo: abonoForm.destino_efectivo,
+          turnoObj,
+          cuentaBancariaObj: cuentaObj,
+          referencia: abonoForm.referencia,
+          observacion: abonoForm.observacion,
+          usuario: cajeroNombre,
+          sucursal: data.sucursal || sucursal
+        });
+        toast.success(
+          res.nuevoSaldo <= 0.009
+            ? `Deuda de ${empName} liquidada`
+            : `Abono registrado. Nuevo saldo: C$ ${res.nuevoSaldo.toFixed(2)}`,
+          { id: toastId }
+        );
+      } else {
+        const cliName = data.nombre_cliente || clientesMap[data.id_cliente] || 'Cliente';
+        const res = await payCustomerCxC({
+          cxc: data,
+          clienteNombre: cliName,
+          monto,
+          metodoPago: abonoForm.metodo_pago,
+          destinoEfectivo: abonoForm.destino_efectivo,
+          turnoObj,
+          cuentaBancariaObj: cuentaObj,
+          referencia: abonoForm.referencia,
+          observacion: abonoForm.observacion,
+          usuario: cajeroNombre,
+          sucursal: data.sucursal || sucursal
+        });
+        toast.success(
+          res.nuevoSaldo <= 0.009
+            ? `Cuenta CxC de ${cliName} liquidada`
+            : `Abono CxC registrado. Nuevo saldo: C$ ${res.nuevoSaldo.toFixed(2)}`,
+          { id: toastId }
+        );
+      }
+      setSelectedAbonoItem(null);
+    } catch (err) {
+      toast.error('Error al registrar cobro: ' + err.message, { id: toastId });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openCxpPayPanel = (cxp) => {
+    setSelectedCxpItem(cxp);
+    setCxpForm({
+      monto: Number(cxp.saldo_pendiente || 0).toFixed(2),
+      metodo_pago: 'Efectivo',
+      origen_efectivo: '',
+      id_turno: '',
+      id_cuenta_bancaria: cuentasBancarias[0]?.id || '',
+      comprobante: '',
+      observacion: ''
+    });
+  };
+
+  const handleConfirmCxpPay = (e) => {
+    e.preventDefault();
+    if (!selectedCxpItem || submitting) return;
+    const monto = Number(cxpForm.monto);
+    const normMetodo = normalizePaymentMethod(cxpForm.metodo_pago);
+    const esEfectivo = normMetodo === 'Efectivo';
+    const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+
+    if (!monto || monto <= 0) return toast.error('El pago debe ser mayor a 0.');
+    if (monto > Number(selectedCxpItem.saldo_pendiente || 0) + 0.009) {
+      return toast.error('El pago no puede superar el saldo pendiente.');
+    }
+    if (esEfectivo && !cxpForm.origen_efectivo) {
+      return toast.error('Selecciona obligatoriamente de dónde sale el efectivo.');
+    }
+    if (esEfectivo && cxpForm.origen_efectivo === 'caja_pos' && !cxpForm.id_turno) {
+      return toast.error('Selecciona el turno de Caja POS del cual sale el efectivo.');
+    }
+    if (esBancario && !cxpForm.id_cuenta_bancaria) {
+      return toast.error('Selecciona la cuenta bancaria desde donde se pagó.');
+    }
+
+    const provName = selectedCxpItem.nombre_proveedor || proveedoresMap[selectedCxpItem.id_proveedor] || 'Proveedor';
+    const numFac = selectedCxpItem.numero_factura || selectedCxpItem.id;
+    const turnoObj = esEfectivo && cxpForm.origen_efectivo === 'caja_pos'
+      ? selectableTurnos.find((t) => t.id === cxpForm.id_turno) || (activeTurno?.id === cxpForm.id_turno ? activeTurno : null)
+      : null;
+    const cuentaObj = esBancario
+      ? cuentasBancarias.find((c) => c.id === cxpForm.id_cuenta_bancaria) || null
+      : null;
+
+    requireSupervisorAuth(
+      'Autorizar Pago a Proveedor (CxP)',
+      `Se pagarán C$ ${monto.toFixed(2)} a ${provName} (Factura ${numFac}) por ${normMetodo}${esEfectivo ? (cxpForm.origen_efectivo === 'caja_pos' ? ` descontando de ${turnoObj?.numero_turno || 'Caja POS'}` : ' desde Caja General / Gerencia') : ''}.`,
+      async (authorizer) => {
+        setSubmitting(true);
+        const toastId = toast.loading('Registrando pago a proveedor...');
+        try {
+          const res = await paySupplierCxP({
+            cxp: selectedCxpItem,
+            proveedorNombre: provName,
+            monto,
+            metodoPago: cxpForm.metodo_pago,
+            origenEfectivo: cxpForm.origen_efectivo,
+            turnoObj,
+            cuentaBancariaObj: cuentaObj,
+            comprobante: cxpForm.comprobante,
+            observacion: cxpForm.observacion,
+            usuario: `${cajeroNombre} (Aut: ${authorizer.nombre_completo})`,
+            sucursal: selectedCxpItem.sucursal || sucursal
+          });
+          await logPosSupervisorAudit({
+            accion: 'PAGO_CXP_POS',
+            detalle: `Pago a ${provName} - ${numFac} por ${normMetodo}`,
+            sucursal: selectedCxpItem.sucursal || sucursal,
+            cajero: cajeroNombre,
+            autorizadoPor: authorizer,
+            referencia: numFac,
+            monto
+          });
+          toast.success(
+            res.nuevoSaldo <= 0.009
+              ? `Factura ${numFac} liquidada (Aut: ${authorizer.nombre_completo})`
+              : `Pago registrado. Nuevo saldo: C$ ${res.nuevoSaldo.toFixed(2)}`,
+            { id: toastId }
+          );
+          setSelectedCxpItem(null);
+        } catch (err) {
+          toast.error('Error al registrar pago: ' + err.message, { id: toastId });
+        } finally {
+          setSubmitting(false);
+        }
+      }
+    );
   };
 
   const filteredVentas = useMemo(() => {
@@ -492,35 +857,582 @@ export default function POSOperationsModal({
           </div>
 
           {/* PESTAÑAS */}
-          <div className="px-4 pt-3 bg-gray-50 border-b border-gray-200 flex gap-2 overflow-x-auto shrink-0">
+          <div className="px-4 pt-3 bg-gray-50 border-b border-gray-200 flex gap-1.5 overflow-x-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => { setActiveTab('abonos'); setSelectedAbonoItem(null); }}
+              className={`px-3.5 py-2.5 rounded-t-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'abonos'
+                  ? 'border-emerald-600 text-emerald-700 bg-white'
+                  : 'border-transparent text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              <Banknote size={15} />
+              Cobros / Abonos ({deudasEmp.length + cxcList.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('cxp'); setSelectedCxpItem(null); }}
+              className={`px-3.5 py-2.5 rounded-t-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'cxp'
+                  ? 'border-sky-600 text-sky-700 bg-white'
+                  : 'border-transparent text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              <CreditCard size={15} />
+              Pagar Prov. ({cxpList.length})
+            </button>
             <button
               type="button"
               onClick={() => { setActiveTab('facturas'); setReturningSale(null); }}
-              className={`px-4 py-2.5 rounded-t-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3.5 py-2.5 rounded-t-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                 activeTab === 'facturas'
                   ? 'border-blue-600 text-blue-700 bg-white'
                   : 'border-transparent text-gray-500 hover:text-gray-800'
               }`}
             >
               <RotateCcw size={15} />
-              Facturas, Devoluciones y Anulaciones
+              Facturas / Dev.
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('deudas')}
-              className={`px-4 py-2.5 rounded-t-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3.5 py-2.5 rounded-t-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                 activeTab === 'deudas'
                   ? 'border-purple-600 text-purple-700 bg-white'
                   : 'border-transparent text-gray-500 hover:text-gray-800'
               }`}
             >
               <HandCoins size={15} />
-              Registrar Deuda / Adelanto Manual
+              Crear Deuda / Adelanto
             </button>
           </div>
 
           {/* CUERPO */}
           <div className="p-4 sm:p-5 overflow-y-auto flex-1 bg-gray-50/40">
+            {activeTab === 'abonos' && (
+              selectedAbonoItem ? (() => {
+                const { kind, data } = selectedAbonoItem;
+                const isEmp = kind === 'empleado';
+                const titular = isEmp
+                  ? (data.nombre_empleado || empleadosMap[data.id_empleado] || 'Empleado')
+                  : (data.nombre_cliente || clientesMap[data.id_cliente] || 'Cliente');
+                const saldoActual = Number(data.saldo_pendiente || 0);
+                const normMetodo = normalizePaymentMethod(abonoForm.metodo_pago);
+                const esEfectivo = normMetodo === 'Efectivo';
+                const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+
+                return (
+                  <form onSubmit={handleConfirmAbono} className="space-y-4 bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 shadow-sm max-w-2xl mx-auto">
+                    <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-3">
+                      <div>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                          <Banknote size={11} /> {isEmp ? `Devolución / Abono ${data.tipo}` : 'Abono de Cliente (CxC)'}
+                        </span>
+                        <h3 className="font-black text-base text-gray-800 mt-1">{titular}</h3>
+                        <p className="text-xs text-gray-500">
+                          {isEmp ? (data.motivo || 'Deuda de colaborador') : `Factura ${data.numero_factura || data.id} · ${data.concepto || ''}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAbonoItem(null)}
+                        className="text-xs font-bold text-gray-500 hover:text-gray-800 px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 cursor-pointer"
+                      >
+                        ← Volver
+                      </button>
+                    </div>
+
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">Saldo Pendiente</span>
+                        <span className="text-xl font-black text-rose-600">C$ {saldoActual.toFixed(2)}</span>
+                        {isEmp && data.desembolso_etiqueta && (
+                          <span className="block text-[11px] text-slate-500">Origen: {data.desembolso_etiqueta}</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAbonoForm((p) => ({ ...p, monto: saldoActual.toFixed(2) }))}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-xs font-black cursor-pointer"
+                      >
+                        Liquidar Total
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Cobrar (C$) *</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          max={saldoActual}
+                          required
+                          value={abonoForm.monto}
+                          onChange={(e) => setAbonoForm((p) => ({ ...p, monto: e.target.value }))}
+                          className="w-full border border-emerald-300 bg-emerald-50/30 rounded-xl p-2.5 text-base font-black text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Método de Pago *</label>
+                        <select
+                          value={abonoForm.metodo_pago}
+                          onChange={(e) => setAbonoForm((p) => ({
+                            ...p,
+                            metodo_pago: e.target.value,
+                            destino_efectivo: '',
+                            id_turno: ''
+                          }))}
+                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm font-bold bg-gray-50 outline-none focus:ring-2 focus:ring-emerald-500"
+                        >
+                          <option value="Efectivo">Efectivo</option>
+                          <option value="Transferencia">Transferencia Bancaria</option>
+                          <option value="Tarjeta">Tarjeta</option>
+                          <option value="Cheque">Cheque</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {esEfectivo && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 uppercase mb-1">¿A dónde ingresa el efectivo? *</label>
+                          <select
+                            required
+                            value={abonoForm.destino_efectivo}
+                            onChange={(e) => setAbonoForm((p) => ({
+                              ...p,
+                              destino_efectivo: e.target.value,
+                              id_turno: e.target.value === 'caja_pos' ? (activeTurno?.id || '') : ''
+                            }))}
+                            className="w-full border border-amber-300 bg-amber-50/40 rounded-xl p-2.5 text-sm font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                          >
+                            <option value="">— Seleccionar destino del efectivo —</option>
+                            <option value="caja_pos">Turno de Caja POS</option>
+                            <option value="caja_gerencia">Caja General / Gerencia</option>
+                          </select>
+                        </div>
+                        {abonoForm.destino_efectivo === 'caja_pos' && (
+                          <div>
+                            <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Turno de Caja POS *</label>
+                            <select
+                              required
+                              value={abonoForm.id_turno}
+                              onChange={(e) => setAbonoForm((p) => ({ ...p, id_turno: e.target.value }))}
+                              className="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold bg-white outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">— Seleccionar turno —</option>
+                              {selectableTurnos.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.numero_turno || t.id} · {formatSucursalShort(t.sucursal, sucursalesList)} · {t.estado === 'Abierta' ? '🟢 Abierta' : '⚪ Cerrada'}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {esBancario && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Cuenta Bancaria Destino *</label>
+                          <select
+                            required
+                            value={abonoForm.id_cuenta_bancaria}
+                            onChange={(e) => setAbonoForm((p) => ({ ...p, id_cuenta_bancaria: e.target.value }))}
+                            className="w-full border border-gray-300 rounded-xl p-2.5 text-sm font-bold bg-white outline-none focus:ring-2 focus:ring-emerald-500"
+                          >
+                            <option value="">— Seleccionar cuenta —</option>
+                            {cuentasBancarias.map((c) => (
+                              <option key={c.id} value={c.id}>{c.alias || c.banco} ({c.moneda || 'NIO'})</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Referencia / Voucher</label>
+                          <input
+                            type="text"
+                            value={abonoForm.referencia}
+                            onChange={(e) => setAbonoForm((p) => ({ ...p, referencia: e.target.value }))}
+                            placeholder="N° transferencia o recibo"
+                            className="w-full border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Observación (opcional)</label>
+                      <input
+                        type="text"
+                        value={abonoForm.observacion}
+                        onChange={(e) => setAbonoForm((p) => ({ ...p, observacion: e.target.value }))}
+                        placeholder="Ej. Devolución en efectivo / Abono recibido en caja"
+                        className="w-full border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+
+                    <div className="flex justify-end pt-2 border-t border-gray-100">
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white px-5 py-2.5 rounded-xl text-sm font-black flex items-center gap-2 cursor-pointer"
+                      >
+                        <CheckCircle2 size={16} />
+                        {submitting ? 'Registrando...' : 'Confirmar Cobro / Abono'}
+                      </button>
+                    </div>
+                  </form>
+                );
+              })() : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAbonoSource('empleado')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-black border-2 flex items-center gap-1.5 cursor-pointer ${
+                          abonoSource === 'empleado'
+                            ? 'border-purple-600 bg-purple-50 text-purple-800'
+                            : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                        }`}
+                      >
+                        <Users size={14} /> Deudas Empleados ({deudasEmp.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAbonoSource('cxc')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-black border-2 flex items-center gap-1.5 cursor-pointer ${
+                          abonoSource === 'cxc'
+                            ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                            : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                        }`}
+                      >
+                        <Wallet size={14} /> Clientes CxC ({cxcList.length})
+                      </button>
+                    </div>
+                    <div className="relative flex-1 min-w-[200px]">
+                      <Search size={15} className="absolute left-3 top-2.5 text-gray-400" />
+                      <input
+                        type="text"
+                        value={abonoSearch}
+                        onChange={(e) => setAbonoSearch(e.target.value)}
+                        placeholder={abonoSource === 'empleado' ? 'Buscar empleado o motivo...' : 'Buscar cliente o # factura...'}
+                        className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-xl text-xs sm:text-sm bg-white outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+                  </div>
+
+                  {abonoSource === 'empleado' ? (
+                    filteredDeudasEmp.length === 0 ? (
+                      <div className="p-8 text-center text-gray-400 text-sm bg-white rounded-2xl border border-gray-100">
+                        No hay deudas de empleados pendientes de cobro.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {filteredDeudasEmp.map((d) => {
+                          const empName = d.nombre_empleado || empleadosMap[d.id_empleado] || 'Empleado';
+                          return (
+                            <div key={d.id} className="bg-white rounded-xl border border-gray-200 p-3 hover:border-emerald-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-bold text-sm text-gray-800">{empName}</span>
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">{d.tipo}</span>
+                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{formatSucursalShort(d.sucursal, sucursalesList)}</span>
+                                </div>
+                                <div className="text-[11px] text-gray-500 flex items-center gap-2 flex-wrap">
+                                  <span>{d.fecha_creacion ? formatDateNI(d.fecha_creacion) : '-'}</span>
+                                  <span>•</span>
+                                  <span className="truncate max-w-md">{d.motivo || 'Sin detalle'}</span>
+                                  {d.desembolso_etiqueta && <span className="text-emerald-700 font-semibold">· {d.desembolso_etiqueta}</span>}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-3 shrink-0">
+                                <div className="text-right">
+                                  <div className="text-[10px] text-gray-400 font-bold">Saldo</div>
+                                  <div className="font-black text-sm text-rose-600">C$ {Number(d.saldo_pendiente || 0).toFixed(2)}</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openAbonoItem('empleado', d)}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Banknote size={13} /> Abonar / Liquidar
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : (
+                    filteredCxc.length === 0 ? (
+                      <div className="p-8 text-center text-gray-400 text-sm bg-white rounded-2xl border border-gray-100">
+                        No hay cuentas por cobrar de clientes pendientes.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {filteredCxc.map((c) => {
+                          const cliName = c.nombre_cliente || clientesMap[c.id_cliente] || 'Cliente';
+                          return (
+                            <div key={c.id} className="bg-white rounded-xl border border-gray-200 p-3 hover:border-emerald-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-mono font-black text-xs bg-blue-50 text-blue-700 border border-blue-100 px-2 py-0.5 rounded">{c.numero_factura || c.id}</span>
+                                  <span className="font-bold text-sm text-gray-800">{cliName}</span>
+                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{formatSucursalShort(c.sucursal, sucursalesList)}</span>
+                                </div>
+                                <div className="text-[11px] text-gray-500">
+                                  {c.fecha_emision ? formatDateNI(c.fecha_emision) : '-'} {c.concepto ? `• ${c.concepto}` : ''}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-3 shrink-0">
+                                <div className="text-right">
+                                  <div className="text-[10px] text-gray-400 font-bold">Saldo</div>
+                                  <div className="font-black text-sm text-rose-600">C$ {Number(c.saldo_pendiente || 0).toFixed(2)}</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openAbonoItem('cxc', c)}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Banknote size={13} /> Abonar
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
+                </div>
+              )
+            )}
+
+            {activeTab === 'cxp' && (
+              selectedCxpItem ? (() => {
+                const provName = selectedCxpItem.nombre_proveedor || proveedoresMap[selectedCxpItem.id_proveedor] || 'Proveedor';
+                const numFac = selectedCxpItem.numero_factura || selectedCxpItem.id;
+                const saldoActual = Number(selectedCxpItem.saldo_pendiente || 0);
+                const normMetodo = normalizePaymentMethod(cxpForm.metodo_pago);
+                const esEfectivo = normMetodo === 'Efectivo';
+                const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+
+                return (
+                  <form onSubmit={handleConfirmCxpPay} className="space-y-4 bg-white p-4 sm:p-5 rounded-2xl border border-sky-200 shadow-sm max-w-2xl mx-auto">
+                    <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-3">
+                      <div>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-sky-100 text-sky-800 px-2 py-0.5 rounded-full">
+                          <CreditCard size={11} /> Pago a Proveedor (CxP)
+                        </span>
+                        <h3 className="font-black text-base text-gray-800 mt-1">{provName}</h3>
+                        <p className="text-xs text-gray-500">Factura {numFac} {selectedCxpItem.concepto ? `· ${selectedCxpItem.concepto}` : ''}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCxpItem(null)}
+                        className="text-xs font-bold text-gray-500 hover:text-gray-800 px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 cursor-pointer"
+                      >
+                        ← Volver
+                      </button>
+                    </div>
+
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">Saldo Pendiente</span>
+                        <span className="text-xl font-black text-rose-600">C$ {saldoActual.toFixed(2)}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCxpForm((p) => ({ ...p, monto: saldoActual.toFixed(2) }))}
+                        className="px-3 py-1.5 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 text-xs font-black cursor-pointer"
+                      >
+                        Liquidar Total
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Pagar (C$) *</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          max={saldoActual}
+                          required
+                          value={cxpForm.monto}
+                          onChange={(e) => setCxpForm((p) => ({ ...p, monto: e.target.value }))}
+                          className="w-full border border-sky-300 bg-sky-50/30 rounded-xl p-2.5 text-base font-black text-sky-900 outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Método de Pago *</label>
+                        <select
+                          value={cxpForm.metodo_pago}
+                          onChange={(e) => setCxpForm((p) => ({
+                            ...p,
+                            metodo_pago: e.target.value,
+                            origen_efectivo: '',
+                            id_turno: ''
+                          }))}
+                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm font-bold bg-gray-50 outline-none focus:ring-2 focus:ring-sky-500"
+                        >
+                          <option value="Efectivo">Efectivo</option>
+                          <option value="Transferencia">Transferencia Bancaria</option>
+                          <option value="Tarjeta">Tarjeta</option>
+                          <option value="Cheque">Cheque</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {esEfectivo && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 uppercase mb-1">¿De dónde sale el efectivo? *</label>
+                          <select
+                            required
+                            value={cxpForm.origen_efectivo}
+                            onChange={(e) => setCxpForm((p) => ({
+                              ...p,
+                              origen_efectivo: e.target.value,
+                              id_turno: e.target.value === 'caja_pos' ? (activeTurno?.id || '') : ''
+                            }))}
+                            className="w-full border border-amber-300 bg-amber-50/40 rounded-xl p-2.5 text-sm font-bold text-gray-800 outline-none focus:ring-2 focus:ring-sky-500"
+                          >
+                            <option value="">— Seleccionar origen del efectivo —</option>
+                            <option value="caja_pos">Turno de Caja POS</option>
+                            <option value="caja_gerencia">Caja General / Gerencia</option>
+                          </select>
+                        </div>
+                        {cxpForm.origen_efectivo === 'caja_pos' && (
+                          <div>
+                            <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Turno de Caja POS *</label>
+                            <select
+                              required
+                              value={cxpForm.id_turno}
+                              onChange={(e) => setCxpForm((p) => ({ ...p, id_turno: e.target.value }))}
+                              className="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold bg-white outline-none focus:ring-2 focus:ring-sky-500"
+                            >
+                              <option value="">— Seleccionar turno —</option>
+                              {selectableTurnos.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.numero_turno || t.id} · {formatSucursalShort(t.sucursal, sucursalesList)} · {t.estado === 'Abierta' ? '🟢 Abierta' : '⚪ Cerrada'}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {esBancario && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Cuenta Bancaria Origen *</label>
+                          <select
+                            required
+                            value={cxpForm.id_cuenta_bancaria}
+                            onChange={(e) => setCxpForm((p) => ({ ...p, id_cuenta_bancaria: e.target.value }))}
+                            className="w-full border border-gray-300 rounded-xl p-2.5 text-sm font-bold bg-white outline-none focus:ring-2 focus:ring-sky-500"
+                          >
+                            <option value="">— Seleccionar cuenta —</option>
+                            {cuentasBancarias.map((c) => (
+                              <option key={c.id} value={c.id}>{c.alias || c.banco} ({c.moneda || 'NIO'})</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Comprobante / Referencia</label>
+                          <input
+                            type="text"
+                            value={cxpForm.comprobante}
+                            onChange={(e) => setCxpForm((p) => ({ ...p, comprobante: e.target.value }))}
+                            placeholder="N° recibo o transferencia"
+                            className="w-full border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Observación (opcional)</label>
+                      <input
+                        type="text"
+                        value={cxpForm.observacion}
+                        onChange={(e) => setCxpForm((p) => ({ ...p, observacion: e.target.value }))}
+                        placeholder="Ej. Pago de factura a distribuidor"
+                        className="w-full border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+                      />
+                    </div>
+
+                    <div className="flex justify-end pt-2 border-t border-gray-100">
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="bg-sky-600 hover:bg-sky-700 disabled:bg-gray-300 text-white px-5 py-2.5 rounded-xl text-sm font-black flex items-center gap-2 cursor-pointer"
+                      >
+                        <ShieldCheck size={16} />
+                        {submitting ? 'Procesando...' : isPrivilegedUser ? 'Confirmar Pago a Proveedor' : 'Autorizar y Pagar'}
+                      </button>
+                    </div>
+                  </form>
+                );
+              })() : (
+                <div className="space-y-3">
+                  <div className="relative">
+                    <Search size={15} className="absolute left-3 top-2.5 text-gray-400" />
+                    <input
+                      type="text"
+                      value={cxpSearch}
+                      onChange={(e) => setCxpSearch(e.target.value)}
+                      placeholder="Buscar proveedor, # factura o concepto..."
+                      className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-xl text-xs sm:text-sm bg-white outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+                  </div>
+                  {filteredCxp.length === 0 ? (
+                    <div className="p-8 text-center text-gray-400 text-sm bg-white rounded-2xl border border-gray-100">
+                      No hay facturas de proveedores pendientes de pago.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {filteredCxp.map((c) => {
+                        const provName = c.nombre_proveedor || proveedoresMap[c.id_proveedor] || 'Proveedor';
+                        return (
+                          <div key={c.id} className="bg-white rounded-xl border border-gray-200 p-3 hover:border-sky-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono font-black text-xs bg-sky-50 text-sky-700 border border-sky-100 px-2 py-0.5 rounded">{c.numero_factura || c.id}</span>
+                                <span className="font-bold text-sm text-gray-800">{provName}</span>
+                                <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{formatSucursalShort(c.sucursal, sucursalesList)}</span>
+                              </div>
+                              <div className="text-[11px] text-gray-500">
+                                {c.fecha_emision ? formatDateNI(c.fecha_emision) : '-'} {c.concepto ? `• ${c.concepto}` : ''}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <div className="text-right">
+                                <div className="text-[10px] text-gray-400 font-bold">Saldo</div>
+                                <div className="font-black text-sm text-rose-600">C$ {Number(c.saldo_pendiente || 0).toFixed(2)}</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openCxpPayPanel(c)}
+                                className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <CreditCard size={13} /> Pagar
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+
             {activeTab === 'facturas' && (
               returningSale ? (
                 /* PANEL DE DEVOLUCIÓN DE PRODUCTOS */

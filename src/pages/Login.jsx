@@ -6,6 +6,7 @@ import { Toaster } from 'react-hot-toast';
 import logoIcon from '../assets/logo-icon.jpg';
 import rayoAisLogo from '../assets/rayo-ais-logo.jpg';
 import { APP_INFO } from '../config/appConfig';
+import { getDefaultRouteForUser } from '../utils/routePermissions';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -16,18 +17,15 @@ export default function Login() {
 
   useEffect(() => {
     if (user) {
-      navigate('/dashboard', { replace: true });
+      navigate(getDefaultRouteForUser(user), { replace: true });
     }
   }, [user, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    const ok = await login(username.trim(), password.trim());
+    await login(username.trim(), password.trim());
     setLoading(false);
-    if (ok) {
-      navigate('/dashboard', { replace: true });
-    }
   };
 
   return (

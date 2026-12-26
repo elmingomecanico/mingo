@@ -3,11 +3,12 @@ import { ref, onValue, update } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import {
   Users, HandCoins, DollarSign, CreditCard, Wallet, Printer, Search,
-  Building2, Edit3, Trash2, CheckCircle2, AlertCircle, Eye, BookOpen, Calendar
+  Building2, Edit3, Trash2, CheckCircle2, AlertCircle, Eye, BookOpen, Calendar, Banknote
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { reverseAndDeleteEmployeeDebt } from '../../utils/integrityService';
+import { payEmployeeDebt, getSelectableTurnos, normalizePaymentMethod } from '../../utils/cashTurnoService';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatSucursalShort, formatDateNI
 } from '../../utils/dateUtils';
@@ -20,11 +21,14 @@ export default function ReporteEmpleadosDeudas({
 }) {
   const { confirmWithReason } = useConfirm();
   const isSuperAdmin = user?.rol === 'SuperAdmin';
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
 
   const [deudas, setDeudas] = useState([]);
   const [usuarios, setUsuarios] = useState([]);
   const [sucursales, setSucursales] = useState([]);
   const [ventas, setVentas] = useState([]);
+  const [turnosCaja, setTurnosCaja] = useState([]);
+  const [cuentasBancarias, setCuentasBancarias] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [internalSucursal, setInternalSucursal] = useState('Todas');
@@ -42,6 +46,19 @@ export default function ReporteEmpleadosDeudas({
   const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
   const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
   const [search, setSearch] = useState('');
+
+  // Modal de Abono / Liquidación de Deuda de Empleado
+  const [abonoDeuda, setAbonoDeuda] = useState(null);
+  const [abonoSubmitting, setAbonoSubmitting] = useState(false);
+  const [abonoForm, setAbonoForm] = useState({
+    monto: '',
+    metodo_pago: 'Efectivo',
+    destino_efectivo: '',
+    id_turno: '',
+    id_cuenta_bancaria: '',
+    referencia: '',
+    observacion: ''
+  });
 
   // Modal de Edición SuperAdmin
   const [editingDeuda, setEditingDeuda] = useState(null);
@@ -93,11 +110,33 @@ export default function ReporteEmpleadosDeudas({
       }
     });
 
+    const unsubTurnos = onValue(ref(rtdb, 'turnos_caja'), (snap) => {
+      if (snap.exists()) {
+        setTurnosCaja(Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setTurnosCaja([]);
+      }
+    });
+
+    const unsubBancos = onValue(ref(rtdb, 'cuentas_bancarias'), (snap) => {
+      if (snap.exists()) {
+        setCuentasBancarias(
+          Object.entries(snap.val())
+            .map(([id, v]) => ({ id, ...v }))
+            .filter(c => c && c.estado !== 'Inactiva')
+        );
+      } else {
+        setCuentasBancarias([]);
+      }
+    });
+
     return () => {
       unsubDeudas();
       unsubUsr();
       unsubSuc();
       unsubVen();
+      unsubTurnos();
+      unsubBancos();
     };
   }, []);
 
@@ -244,6 +283,86 @@ export default function ReporteEmpleadosDeudas({
       prestamoCount
     };
   }, [filteredDeudas]);
+
+  const selectableTurnos = useMemo(
+    () => getSelectableTurnos(turnosCaja, { includeClosedDays: isAdminOrSuper ? 14 : 0 }),
+    [turnosCaja, isAdminOrSuper]
+  );
+
+  const openAbonoModal = (d) => {
+    const saldo = Number(d.saldo_pendiente || 0);
+    setAbonoDeuda(d);
+    setAbonoForm({
+      monto: saldo > 0 ? saldo.toFixed(2) : '',
+      metodo_pago: 'Efectivo',
+      destino_efectivo: '',
+      id_turno: '',
+      id_cuenta_bancaria: cuentasBancarias[0]?.id || '',
+      referencia: '',
+      observacion: ''
+    });
+  };
+
+  const handleSaveAbono = async (e) => {
+    e.preventDefault();
+    if (!abonoDeuda || abonoSubmitting) return;
+    const monto = Number(abonoForm.monto);
+    const normMetodo = normalizePaymentMethod(abonoForm.metodo_pago);
+    const esEfectivo = normMetodo === 'Efectivo';
+    const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+
+    if (!monto || monto <= 0) return toast.error('Ingresa un monto mayor a 0.');
+    if (monto > Number(abonoDeuda.saldo_pendiente || 0) + 0.009) {
+      return toast.error('El monto no puede superar el saldo pendiente.');
+    }
+    if (esEfectivo && !abonoForm.destino_efectivo) {
+      return toast.error('Selecciona obligatoriamente a dónde ingresa el efectivo.');
+    }
+    if (esEfectivo && abonoForm.destino_efectivo === 'caja_pos' && !abonoForm.id_turno) {
+      return toast.error('Selecciona el turno de Caja POS donde ingresa el efectivo.');
+    }
+    if (esBancario && !abonoForm.id_cuenta_bancaria) {
+      return toast.error('Selecciona la cuenta bancaria donde ingresó el pago.');
+    }
+
+    const empObj = usuariosMap[abonoDeuda.id_empleado];
+    const empName = abonoDeuda.nombre_empleado || empObj?.nombre_completo || 'Empleado';
+    const turnoObj = esEfectivo && abonoForm.destino_efectivo === 'caja_pos'
+      ? selectableTurnos.find(t => t.id === abonoForm.id_turno) || null
+      : null;
+    const cuentaObj = esBancario
+      ? cuentasBancarias.find(c => c.id === abonoForm.id_cuenta_bancaria) || null
+      : null;
+
+    setAbonoSubmitting(true);
+    const toastId = toast.loading('Registrando devolución / abono...');
+    try {
+      const res = await payEmployeeDebt({
+        deuda: abonoDeuda,
+        empleadoNombre: empName,
+        monto,
+        metodoPago: abonoForm.metodo_pago,
+        destinoEfectivo: abonoForm.destino_efectivo,
+        turnoObj,
+        cuentaBancariaObj: cuentaObj,
+        referencia: abonoForm.referencia,
+        observacion: abonoForm.observacion,
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        sucursal: abonoDeuda.sucursal || empObj?.id_sucursal || 'SUC-01'
+      });
+      toast.success(
+        res.nuevoSaldo <= 0.009
+          ? `Deuda de ${empName} liquidada totalmente`
+          : `Abono de C$ ${monto.toFixed(2)} registrado. Nuevo saldo: C$ ${res.nuevoSaldo.toFixed(2)}`,
+        { id: toastId }
+      );
+      setAbonoDeuda(null);
+    } catch (err) {
+      toast.error('Error al registrar abono: ' + err.message, { id: toastId });
+    } finally {
+      setAbonoSubmitting(false);
+    }
+  };
 
   const handleOpenEdit = (d) => {
     const empObj = usuariosMap[d.id_empleado];
@@ -553,12 +672,12 @@ export default function ReporteEmpleadosDeudas({
                 <th className="px-3 py-3">Origen del Dinero</th>
                 <th className="px-3 py-3 text-right">Original / Cuota</th>
                 <th className="px-3 py-3 text-right">Pendiente / Estado</th>
-                {isSuperAdmin && <th className="px-3 py-3 text-center no-print sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">SuperAdmin</th>}
+                <th className="px-3 py-3 text-center no-print sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filteredDeudas.length === 0 ? (
-                <tr><td colSpan={isSuperAdmin ? 7 : 6} className="p-8 text-center text-gray-400">No hay movimientos para mostrar.</td></tr>
+                <tr><td colSpan={7} className="p-8 text-center text-gray-400">No hay movimientos para mostrar.</td></tr>
               ) : (
                 filteredDeudas.map(d => {
                   const empObj = usuariosMap[d.id_empleado];
@@ -637,28 +756,40 @@ export default function ReporteEmpleadosDeudas({
                           {d.estado || 'Activo'}
                         </span>
                       </td>
-                      {isSuperAdmin && (
-                        <td className="px-3 py-2.5 text-center no-print sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
+                      <td className="px-3 py-2.5 text-center no-print sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {(d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0 && (
                             <button
                               type="button"
-                              onClick={() => handleOpenEdit(d)}
-                              className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
-                              title="Corregir registro (SuperAdmin)"
+                              onClick={() => openAbonoModal(d)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                              title="Registrar abono o devolución total"
                             >
-                              <Edit3 size={14} />
+                              <Banknote size={13} /> Abonar
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDeuda(d)}
-                              className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              title="Eliminar registro (SuperAdmin)"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </td>
-                      )}
+                          )}
+                          {isSuperAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(d)}
+                                className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                                title="Corregir registro (SuperAdmin)"
+                              >
+                                <Edit3 size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteDeuda(d)}
+                                className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                title="Eliminar registro (SuperAdmin)"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })
@@ -705,6 +836,188 @@ export default function ReporteEmpleadosDeudas({
           }
         ]}
       />
+
+      {/* MODAL ABONO / LIQUIDACIÓN DE DEUDA DE EMPLEADO */}
+      {abonoDeuda && (() => {
+        const empObj = usuariosMap[abonoDeuda.id_empleado];
+        const empName = abonoDeuda.nombre_empleado || empObj?.nombre_completo || 'Empleado';
+        const saldoActual = Number(abonoDeuda.saldo_pendiente || 0);
+        const normMetodo = normalizePaymentMethod(abonoForm.metodo_pago);
+        const esEfectivo = normMetodo === 'Efectivo';
+        const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+        const openTurnos = selectableTurnos.filter(t => t.estado === 'Abierta');
+
+        return (
+          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-3 backdrop-blur-sm animate-in fade-in overflow-hidden">
+            <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+              <div className="p-4 border-b border-emerald-100 bg-emerald-50 flex justify-between items-center">
+                <div>
+                  <h3 className="font-black text-base text-emerald-900 flex items-center gap-2">
+                    <Banknote size={18} className="text-emerald-600" />
+                    Abonar / Liquidar {abonoDeuda.tipo}
+                  </h3>
+                  <p className="text-xs text-emerald-700 font-medium">{empName}</p>
+                </div>
+                <button onClick={() => setAbonoDeuda(null)} className="text-gray-400 hover:text-gray-700 font-bold text-xl cursor-pointer">&times;</button>
+              </div>
+              <form onSubmit={handleSaveAbono} className="p-5 space-y-3.5 overflow-y-auto">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">Saldo Pendiente</span>
+                    <span className="text-lg font-black text-rose-600">C$ {saldoActual.toFixed(2)}</span>
+                    {abonoDeuda.desembolso_etiqueta && (
+                      <span className="block text-[10px] text-slate-500 mt-0.5">Origen: {abonoDeuda.desembolso_etiqueta}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAbonoForm(p => ({ ...p, monto: saldoActual.toFixed(2) }))}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-xs font-black cursor-pointer"
+                  >
+                    Liquidar Total
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Devolver / Abonar (C$) *</label>
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={saldoActual}
+                    value={abonoForm.monto}
+                    onChange={(e) => setAbonoForm(p => ({ ...p, monto: e.target.value }))}
+                    className="w-full border border-emerald-300 bg-emerald-50/30 p-2.5 rounded-xl text-base font-black text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Método de Pago *</label>
+                  <select
+                    value={abonoForm.metodo_pago}
+                    onChange={(e) => setAbonoForm(p => ({
+                      ...p,
+                      metodo_pago: e.target.value,
+                      destino_efectivo: '',
+                      id_turno: ''
+                    }))}
+                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold bg-white outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="Efectivo">Efectivo</option>
+                    <option value="Transferencia">Transferencia Bancaria</option>
+                    <option value="Tarjeta">Tarjeta</option>
+                    <option value="Cheque">Cheque</option>
+                  </select>
+                </div>
+
+                {esEfectivo && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 uppercase mb-1">
+                        ¿A dónde ingresa el efectivo? *
+                      </label>
+                      <select
+                        required
+                        value={abonoForm.destino_efectivo}
+                        onChange={(e) => setAbonoForm(p => ({
+                          ...p,
+                          destino_efectivo: e.target.value,
+                          id_turno: e.target.value === 'caja_pos' ? (openTurnos[0]?.id || '') : ''
+                        }))}
+                        className="w-full border border-amber-300 bg-amber-50/40 p-2.5 rounded-xl text-sm font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value="">— Seleccionar destino del efectivo —</option>
+                        <option value="caja_pos">Turno de Caja POS</option>
+                        <option value="caja_gerencia">Caja General / Gerencia</option>
+                      </select>
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        {openTurnos.length > 0
+                          ? `Hay ${openTurnos.length} turno(s) abierto(s) disponible(s).`
+                          : 'No hay turnos abiertos; puedes elegir Caja General o un turno cerrado reciente (Admin).'}
+                      </p>
+                    </div>
+
+                    {abonoForm.destino_efectivo === 'caja_pos' && (
+                      <div>
+                        <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Seleccionar Turno de Caja POS *</label>
+                        <select
+                          required
+                          value={abonoForm.id_turno}
+                          onChange={(e) => setAbonoForm(p => ({ ...p, id_turno: e.target.value }))}
+                          className="w-full border border-gray-200 p-2.5 rounded-xl text-xs font-bold bg-white outline-none focus:ring-2 focus:ring-emerald-500"
+                        >
+                          <option value="">— Seleccionar turno —</option>
+                          {selectableTurnos.map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.numero_turno || t.id} · {formatSucursalShort(t.sucursal, sucursales)} · {t.estado === 'Abierta' ? '🟢 Abierta' : '⚪ Cerrada'} ({t.cajero_nombre || t.cajero || 'Caja'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {esBancario && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Cuenta Bancaria Destino *</label>
+                      <select
+                        required
+                        value={abonoForm.id_cuenta_bancaria}
+                        onChange={(e) => setAbonoForm(p => ({ ...p, id_cuenta_bancaria: e.target.value }))}
+                        className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold bg-white outline-none focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value="">— Seleccionar cuenta bancaria —</option>
+                        {cuentasBancarias.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.alias || c.banco} ({c.moneda || 'NIO'})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Referencia / Comprobante</label>
+                      <input
+                        type="text"
+                        value={abonoForm.referencia}
+                        onChange={(e) => setAbonoForm(p => ({ ...p, referencia: e.target.value }))}
+                        placeholder="N° de transferencia o voucher"
+                        className="w-full border border-gray-200 p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Observación (opcional)</label>
+                  <input
+                    type="text"
+                    value={abonoForm.observacion}
+                    onChange={(e) => setAbonoForm(p => ({ ...p, observacion: e.target.value }))}
+                    placeholder="Ej. Devolución total del préstamo en efectivo"
+                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="pt-2 flex justify-end gap-2">
+                  <button type="button" onClick={() => setAbonoDeuda(null)} className="px-4 py-2 rounded-xl text-gray-600 font-bold text-sm hover:bg-gray-100 cursor-pointer">
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={abonoSubmitting}
+                    className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white px-5 py-2 rounded-xl font-bold text-sm cursor-pointer"
+                  >
+                    {abonoSubmitting ? 'Guardando...' : 'Registrar Abono'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL EDICIÓN SUPERADMIN */}
       {editingDeuda && isSuperAdmin && (

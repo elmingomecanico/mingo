@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import { ConfirmProvider } from './context/ConfirmContext'
 import Layout from './components/Layout'
 import { isChunkLoadError, clearAppCachesAndReload } from './utils/chunkRecovery'
+import { isExecutiveUser, getDefaultRouteForUser } from './utils/routePermissions'
 
 function lazyWithRetry(importer) {
   return React.lazy(() =>
@@ -105,10 +106,10 @@ class ErrorBoundary extends React.Component {
                 Recargar página
               </button>
               <button
-                onClick={() => { window.location.href = '/dashboard'; }}
+                onClick={() => { window.location.href = '/'; }}
                 className="flex-1 min-w-[140px] px-4 py-2.5 bg-slate-700 hover:bg-slate-600 text-white font-semibold rounded-xl text-sm transition-colors text-center"
               >
-                Ir al Dashboard
+                Ir al Inicio
               </button>
               <button
                 onClick={() => this.setState({ hasError: false, error: null, errorInfo: null })}
@@ -159,12 +160,15 @@ function AppRouter() {
     return user.permisos && user.permisos.includes(perm);
   };
 
-  const ProtectedRoute = ({ children, perm }) => {
+  const ProtectedRoute = ({ children, perm, adminOnly = false }) => {
     if (!user) {
       return <Navigate to="/login" replace />;
     }
+    if (adminOnly && !isExecutiveUser(user)) {
+      return <Navigate to={getDefaultRouteForUser(user)} replace />;
+    }
     if (perm && !hasPermission(perm)) {
-      return <Navigate to="/dashboard" replace />;
+      return <Navigate to={getDefaultRouteForUser(user)} replace />;
     }
     return (
       <Layout>
@@ -186,7 +190,7 @@ function AppRouter() {
         <Route path="/login" element={<React.Suspense fallback={<PageFallback />}><Login /></React.Suspense>} />
 
         {/* RUTAS INTERNAS DEL ERP (PROTEGIDAS) */}
-        <Route path="/dashboard" element={<ProtectedRoute><Home /></ProtectedRoute>} />
+        <Route path="/dashboard" element={<ProtectedRoute adminOnly={true}><Home /></ProtectedRoute>} />
         <Route path="/pos" element={<ProtectedRoute perm="VER_POS"><POS /></ProtectedRoute>} />
         <Route path="/entregas" element={<ProtectedRoute perm="VER_POS"><PendientesEntrega /></ProtectedRoute>} />
         <Route path="/taller" element={<ProtectedRoute perm="VER_TALLER"><OrdenesTrabajo /></ProtectedRoute>} />

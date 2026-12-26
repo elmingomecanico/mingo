@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins, ChevronDown, SlidersHorizontal, Banknote } from 'lucide-react';
 import { ref, onValue, push, set, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -2295,6 +2295,24 @@ export default function POS() {
             <div className="hidden lg:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
+                onClick={() => setPosOpsModal({ open: true, tab: 'abonos' })}
+                className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                title="Cobrar abonos de clientes (CxC) o devoluciones de préstamos/adelantos de empleados"
+              >
+                <Banknote size={14} className="text-emerald-600" />
+                Abonos / Cobros
+              </button>
+              <button
+                type="button"
+                onClick={() => setPosOpsModal({ open: true, tab: 'cxp' })}
+                className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                title="Pagar facturas pendientes a proveedores (CxP) con autorización"
+              >
+                <CreditCard size={14} className="text-sky-600" />
+                Pagar Prov.
+              </button>
+              <button
+                type="button"
                 onClick={() => setPosOpsModal({ open: true, tab: 'facturas' })}
                 className="px-2.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                 title="Ver facturas, devolver productos dañados o sin uso, o anular facturas duplicadas"
@@ -2404,6 +2422,20 @@ export default function POS() {
 
                     {/* Acciones */}
                     <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { setIsPosMenuOpen(false); setPosOpsModal({ open: true, tab: 'abonos' }); }}
+                        className="w-full px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                      >
+                        <Banknote size={15} className="text-emerald-600" /> Abonos / Cobros (Emp. / CxC)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setIsPosMenuOpen(false); setPosOpsModal({ open: true, tab: 'cxp' }); }}
+                        className="w-full px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                      >
+                        <CreditCard size={15} className="text-sky-600" /> Pagar Proveedor (CxP)
+                      </button>
                       <button
                         type="button"
                         onClick={() => { setIsPosMenuOpen(false); setPosOpsModal({ open: true, tab: 'facturas' }); }}

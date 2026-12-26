@@ -15,6 +15,7 @@ import logoIcon from '../assets/logo-icon.jpg';
 import FirebaseHealthBanner from './FirebaseHealthBanner';
 import SucursalGate from './SucursalGate';
 import TableScrollDock from './TableScrollDock';
+import { getDefaultRouteForUser } from '../utils/routePermissions';
 
 const isMenuItemActive = (item, pathname, currentTab) => {
   const [itemPath, itemQuery] = item.path.split('?');
@@ -95,7 +96,7 @@ export default function Layout({ children }) {
     {
       title: 'Inicio',
       items: [
-        { name: 'Dashboard', path: '/dashboard', icon: <Home size={18} />, perm: 'PUBLICO' },
+        { name: 'Dashboard', path: '/dashboard', icon: <Home size={18} />, perm: 'PUBLICO', adminOnly: true },
       ]
     },
     {
@@ -223,7 +224,7 @@ export default function Layout({ children }) {
         {/* Brand Header */}
         <div className={`h-14 px-4 flex items-center ${sidebarCollapsed ? 'justify-between lg:justify-center lg:px-2' : 'justify-between'} border-b border-blue-800 gap-2 shrink-0`}>
           <Link
-            to="/dashboard"
+            to={getDefaultRouteForUser(user)}
             onClick={() => setIsMobileMenuOpen(false)}
             className="flex items-center gap-2.5 min-w-0"
             title="El Mingo ERP"
