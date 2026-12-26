@@ -124,6 +124,9 @@ export default function POS() {
   });
 
   const [activeTabId, setActiveTabId] = useState(() => tabs[0]?.id || Date.now().toString());
+  const [editingTabId, setEditingTabId] = useState(null);
+  const [isTabsDropdownOpen, setIsTabsDropdownOpen] = useState(false);
+  const [tabsDropdownSearch, setTabsDropdownSearch] = useState('');
   const [isPosMenuOpen, setIsPosMenuOpen] = useState(false);
   const [showTurnoInfo, setShowTurnoInfo] = useState(false);
 
@@ -162,10 +165,16 @@ export default function POS() {
   const setCustodiaCantidades = (val) => updateActiveTab({ custodiaCantidades: val });
 
   const addNewTab = () => {
-    const newTab = getDefaultTab(tabs.length + 1);
+    const usedNums = new Set(
+      tabs.map((t) => Number((t.name || '').match(/^Factura\s+(\d+)$/i)?.[1] || 0))
+    );
+    let nextNum = 1;
+    while (usedNums.has(nextNum)) nextNum += 1;
+    const newTab = getDefaultTab(nextNum);
     const nextTabs = [...tabs, newTab];
     setTabs(nextTabs);
     setActiveTabId(newTab.id);
+    setIsTabsDropdownOpen(false);
   };
 
   const closeTab = (idToClose, e) => {
@@ -657,6 +666,12 @@ export default function POS() {
     }
     return Number(((Number(item?.price || 0)) * (Number(item?.qty || 0))).toFixed(2));
   };
+
+  const getTabTotal = (tab) =>
+    (tab?.cart || []).reduce(
+      (sum, item) => sum + Math.max(0, getItemGrossSubtotal(item) - Number(item.discount || 0)),
+      0
+    );
 
   // Determinación estricta y blindada del descuento de un ítem según políticas globales, de producto y nivel de cliente:
   const allowRegularClientDiscount = politicasInventario?.permitir_descuento_clientes_regulares !== false;
@@ -2478,50 +2493,290 @@ export default function POS() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-5">
-            {/* Lado Izquierdo (Operativo de Caja) */}
-            <div className="lg:col-span-2 space-y-3 min-w-0">
-              
-              {/* TAB BAR ESTILO NAVEGADOR */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0 scrollbar-hide">
-                {tabs.map((t) => (
-                  <div 
-                    key={t.id} 
+          {/* BARRA MULTI-FACTURA DE ANCHO COMPLETO (CON AJUSTE DE LÍNEA Y SELECTOR RÁPIDO) */}
+          <div className="bg-white/95 border border-gray-200 rounded-xl p-1.5 shadow-xs flex items-start justify-between gap-2 mb-3 relative">
+            <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+              {tabs.map((t) => {
+                const isActive = activeTabId === t.id;
+                const isCredit = t.metodoPago === 'Crédito' || t.metodoPago === 'Crédito Empleado';
+                const isEmpCredit = t.metodoPago === 'Crédito Empleado';
+                const itemCount = t.cart?.length || 0;
+                const tabTotal = getTabTotal(t);
+                const clientLabel = t.selectedCliente?.label || 'CLIENTE DE MOSTRADOR';
+                const mechLabel = t.selectedMecanico?.label || '';
+                const tooltipParts = [
+                  t.name,
+                  `Cliente: ${clientLabel}`,
+                  mechLabel ? `Mecánico: ${mechLabel}` : null,
+                  `Pago: ${t.metodoPago || 'Efectivo'}`,
+                  `${itemCount} art. · C$ ${tabTotal.toFixed(2)}`
+                ].filter(Boolean).join(' | ');
+
+                return (
+                  <div
+                    key={t.id}
                     onClick={() => setActiveTabId(t.id)}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-t-xl border-t border-x cursor-pointer transition-all shrink-0 ${activeTabId === t.id ? 'bg-white border-gray-100 shadow-xs font-bold text-blue-600' : 'bg-gray-200/80 border-gray-300 text-gray-500 hover:bg-gray-100'}`}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setActiveTabId(t.id);
+                      setEditingTabId(t.id);
+                    }}
+                    title={tooltipParts}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs cursor-pointer transition-all max-w-[190px] ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow-xs font-bold ring-1 ring-blue-700/20'
+                        : 'bg-gray-100 hover:bg-gray-200/80 text-gray-700 border border-gray-200 font-semibold'
+                    }`}
                   >
-                    <input 
-                      type="text"
-                      value={t.name}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setTabs(tabs.map(tab => tab.id === t.id ? { ...tab, name: val } : tab));
-                      }}
-                      className="bg-transparent border-none outline-none min-w-[68px] max-w-[140px] text-xs sm:text-sm font-bold truncate p-0 m-0 cursor-text"
-                      placeholder="Nombre pestaña..."
-                    />
+                    {isCredit && (
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          isEmpCredit
+                            ? (isActive ? 'bg-purple-200' : 'bg-purple-500')
+                            : (isActive ? 'bg-amber-300' : 'bg-amber-500')
+                        }`}
+                        title={t.metodoPago}
+                      />
+                    )}
+                    {mechLabel && (
+                      <Wrench
+                        size={11}
+                        className={`shrink-0 ${isActive ? 'text-blue-200' : 'text-indigo-600'}`}
+                      />
+                    )}
+                    {editingTabId === t.id ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        value={t.name}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTabs(tabs.map(tab => tab.id === t.id ? { ...tab, name: val } : tab));
+                        }}
+                        onBlur={() => setEditingTabId(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === 'Escape') {
+                            e.stopPropagation();
+                            setEditingTabId(null);
+                          }
+                        }}
+                        className={`border rounded px-1 py-0 text-xs outline-none w-24 ${
+                          isActive
+                            ? 'bg-white text-gray-900 border-blue-200'
+                            : 'bg-white text-gray-900 border-gray-300'
+                        }`}
+                        placeholder="Nombre..."
+                      />
+                    ) : (
+                      <span className="truncate max-w-[115px]">{t.name}</span>
+                    )}
+                    {itemCount > 0 && (
+                      <span
+                        className={`px-1 py-0 rounded-full text-[10px] font-black leading-4 shrink-0 ${
+                          isActive ? 'bg-white/25 text-white' : 'bg-blue-100 text-blue-700'
+                        }`}
+                      >
+                        {itemCount}
+                      </span>
+                    )}
+                    {isActive && editingTabId !== t.id && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingTabId(t.id);
+                        }}
+                        className="p-0.5 rounded hover:bg-white/20 text-blue-100 hover:text-white transition-colors shrink-0 cursor-pointer"
+                        title="Renombrar pestaña (o doble clic)"
+                      >
+                        <Edit3 size={10} />
+                      </button>
+                    )}
                     {tabs.length > 1 && (
-                      <button 
-                        onClick={(e) => closeTab(t.id, e)} 
-                        className="p-0.5 rounded-full hover:bg-red-100 hover:text-red-500 text-gray-400 transition-colors cursor-pointer"
+                      <button
+                        type="button"
+                        onClick={(e) => closeTab(t.id, e)}
+                        className={`p-0.5 rounded-full transition-colors shrink-0 cursor-pointer ${
+                          isActive
+                            ? 'hover:bg-white/20 text-blue-100 hover:text-white'
+                            : 'hover:bg-red-100 text-gray-400 hover:text-red-500'
+                        }`}
                         title="Cerrar pestaña"
                       >
-                        <X size={13} />
+                        <X size={12} />
                       </button>
                     )}
                   </div>
-                ))}
-                <button 
-                  onClick={addNewTab}
-                  className="flex items-center justify-center p-1.5 rounded-t-xl bg-blue-100 text-blue-600 hover:bg-blue-200 transition-colors shadow-xs shrink-0 cursor-pointer"
-                  title="Nueva factura en paralelo (+)"
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={addNewTab}
+                className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                title="Abrir nueva factura en paralelo"
+              >
+                <Plus size={13} />
+                <span>Nueva</span>
+              </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsTabsDropdownOpen((prev) => !prev);
+                    setTabsDropdownSearch('');
+                  }}
+                  className="bg-gray-900 hover:bg-black text-white px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                  title="Ver lista completa de facturas abiertas"
                 >
-                  <Plus size={16} />
+                  <span>Abiertas ({tabs.length})</span>
+                  <ChevronDown size={13} className={`transition-transform ${isTabsDropdownOpen ? 'rotate-180' : ''}`} />
                 </button>
+
+                {isTabsDropdownOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setIsTabsDropdownOpen(false)}
+                    />
+                    <div className="absolute right-0 top-full mt-1.5 w-80 sm:w-96 bg-white border border-gray-200 rounded-2xl shadow-2xl z-40 overflow-hidden">
+                      <div className="p-2.5 bg-gray-50 border-b border-gray-200 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-gray-800">
+                            Facturas abiertas ({tabs.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setIsTabsDropdownOpen(false)}
+                            className="text-gray-400 hover:text-gray-700 p-0.5 cursor-pointer"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                        {tabs.length >= 4 && (
+                          <div className="relative">
+                            <Search size={13} className="absolute left-2.5 top-2 text-gray-400" />
+                            <input
+                              type="text"
+                              autoFocus
+                              value={tabsDropdownSearch}
+                              onChange={(e) => setTabsDropdownSearch(e.target.value)}
+                              placeholder="Filtrar por nombre, cliente, mecánico..."
+                              className="w-full pl-8 pr-2.5 py-1.5 border border-gray-200 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
+                        {(() => {
+                          const q = tabsDropdownSearch.trim().toLowerCase();
+                          const list = tabs.filter((t) => {
+                            if (!q) return true;
+                            return (
+                              (t.name || '').toLowerCase().includes(q) ||
+                              (t.selectedCliente?.label || '').toLowerCase().includes(q) ||
+                              (t.selectedMecanico?.label || '').toLowerCase().includes(q) ||
+                              (t.metodoPago || '').toLowerCase().includes(q)
+                            );
+                          });
+                          if (list.length === 0) {
+                            return (
+                              <div className="p-5 text-center text-xs text-gray-400">
+                                Sin coincidencias para "{tabsDropdownSearch}".
+                              </div>
+                            );
+                          }
+                          return list.map((t) => {
+                            const isActive = activeTabId === t.id;
+                            const isCredit = t.metodoPago === 'Crédito' || t.metodoPago === 'Crédito Empleado';
+                            const tabTotal = getTabTotal(t);
+                            const count = t.cart?.length || 0;
+                            return (
+                              <div
+                                key={t.id}
+                                onClick={() => {
+                                  setActiveTabId(t.id);
+                                  setIsTabsDropdownOpen(false);
+                                }}
+                                className={`px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                  isActive ? 'bg-blue-50/90' : 'hover:bg-gray-50'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className={`text-xs font-black truncate ${isActive ? 'text-blue-700' : 'text-gray-800'}`}>
+                                      {t.name}
+                                    </span>
+                                    <span
+                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                        t.metodoPago === 'Crédito Empleado'
+                                          ? 'bg-purple-100 text-purple-700'
+                                          : isCredit
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-emerald-50 text-emerald-700'
+                                      }`}
+                                    >
+                                      {t.metodoPago || 'Efectivo'}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-gray-500 flex items-center gap-1.5 flex-wrap">
+                                    <span className="truncate max-w-[160px]">{t.selectedCliente?.label || 'MOSTRADOR'}</span>
+                                    {t.selectedMecanico?.label && (
+                                      <span className="inline-flex items-center gap-0.5 text-indigo-600 font-semibold">
+                                        · <Wrench size={10} /> {t.selectedMecanico.label}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <div className="text-right font-mono">
+                                    <div className="text-[10px] text-gray-400">{count} art.</div>
+                                    <div className="text-xs font-black text-gray-900">C$ {tabTotal.toFixed(2)}</div>
+                                  </div>
+                                  {tabs.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => closeTab(t.id, e)}
+                                      className="p-1 rounded-lg hover:bg-red-100 text-gray-400 hover:text-red-600 cursor-pointer"
+                                      title="Cerrar pestaña"
+                                    >
+                                      <X size={13} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+
+                      <div className="p-2 bg-gray-50 border-t border-gray-200">
+                        <button
+                          type="button"
+                          onClick={addNewTab}
+                          className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Plus size={14} /> Abrir Nueva Factura
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-5">
+            {/* Lado Izquierdo (Operativo de Caja) */}
+            <div className="lg:col-span-2 space-y-3 min-w-0">
 
               {/* DATOS DE LA VENTA (CLIENTE, PAGO, BUSCADOR) */}
-              <div className="bg-white p-4 sm:p-5 rounded-xl rounded-tl-none shadow-sm border border-gray-100 space-y-4 -mt-3">
+              <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-gray-100 space-y-4">
             
             {/* Cliente y Método de Pago */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
