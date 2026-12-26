@@ -8,11 +8,12 @@ import toast from 'react-hot-toast';
 import CashTicketPrinter from '../components/CashTicketPrinter';
 import ReporteGerencialCajas from '../components/reportes/ReporteGerencialCajas';
 import ReporteEmpleadosDeudas from '../components/reportes/ReporteEmpleadosDeudas';
+import CashShiftAuditModal from '../components/reportes/CashShiftAuditModal';
 import { useAuth } from '../context/AuthContext';
 import { reverseAndDeleteSale, validateTurnoDeletion, logSystemAudit } from '../utils/integrityService';
 import { useConfirm } from '../context/ConfirmContext';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, formatDateTimeNI } from '../utils/dateUtils';
-import { normalizePaymentMethod, recalculateTurnoTotals } from '../utils/cashTurnoService';
+import { normalizePaymentMethod, recalculateTurnoTotals, mergeTurnoMovements } from '../utils/cashTurnoService';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 const VALID_REPORTES_TABS = ['gerencial', 'ventas', 'cierres', 'empleados'];
@@ -45,6 +46,7 @@ export default function Reportes() {
   };
   const [ventas, setVentas] = useState([]);
   const [turnos, setTurnos] = useState([]);
+  const [movimientosCaja, setMovimientosCaja] = useState([]);
   const [sucursalesList, setSucursalesList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
@@ -55,8 +57,9 @@ export default function Reportes() {
   const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
   const [searchVentas, setSearchVentas] = useState('');
 
-  // Para reimprimir acta de cierre
+  // Para reimprimir acta de cierre y auditar movimientos de un turno
   const [selectedTurnoPrint, setSelectedTurnoPrint] = useState(null);
+  const [selectedTurnoAudit, setSelectedTurnoAudit] = useState(null);
   const printRef = useRef();
   const handlePrint = useReactToPrint({
     contentRef: printRef,
@@ -169,11 +172,20 @@ export default function Reportes() {
       }
     });
 
+    const unsubMovCaja = onValue(ref(rtdb, 'movimientos_caja'), (snapshot) => {
+      if (snapshot.exists()) {
+        setMovimientosCaja(Object.entries(snapshot.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setMovimientosCaja([]);
+      }
+    });
+
     return () => {
       clearTimeout(safetyTimer);
       unsubVentas();
       unsubTurnos();
       unsubSuc();
+      unsubMovCaja();
     };
   }, []);
 
@@ -663,10 +675,18 @@ export default function Reportes() {
                       : ventas
                           .filter(v => v.id_turno === turno.id && normalizePaymentMethod(v.metodo_pago) === 'Efectivo')
                           .reduce((s, v) => s + Number(v.total || 0), 0);
-                    const totalIngEf = Number(turno.total_ingresos_efectivo || 0);
+                    const mergedMovs = !isClosed
+                      ? mergeTurnoMovements(turno.movimientos, movimientosCaja, turno.id)
+                      : null;
+                    const totalIngEf = isClosed
+                      ? Number(turno.total_ingresos_efectivo || 0)
+                      : mergedMovs.totalIngresosEfectivo;
+                    const totalSalEf = isClosed
+                      ? Number(turno.total_salidas_efectivo || 0)
+                      : mergedMovs.totalSalidasEfectivo;
                     const esperadoFinal = isClosed && turno.efectivo_esperado_cordobas !== undefined
                       ? Number(turno.efectivo_esperado_cordobas)
-                      : (Number(turno.total_inicial_cordobas || 0) + liveVentasEf + totalIngEf - Number(turno.total_salidas_efectivo || 0));
+                      : (Number(turno.total_inicial_cordobas || 0) + liveVentasEf + totalIngEf - totalSalEf);
 
                     return (
                       <tr key={turno.id} className="hover:bg-gray-50 transition-colors">
@@ -704,7 +724,7 @@ export default function Reportes() {
                           )}
                         </td>
                         <td className="p-4 text-right font-mono text-xs font-bold text-rose-700">
-                          - C$ {Number(turno.total_salidas_efectivo || 0).toFixed(2)}
+                          - C$ {totalSalEf.toFixed(2)}
                         </td>
                         <td className="p-4 text-right font-mono text-xs font-bold text-slate-800">
                           C$ {esperadoFinal.toFixed(2)}
@@ -738,11 +758,20 @@ export default function Reportes() {
                         </td>
                         <td className="p-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTurnoAudit(turno)}
+                              className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Ver detalle completo de entradas y salidas del turno"
+                            >
+                              <Eye size={13} />
+                              Movimientos
+                            </button>
                             {isClosed && (
                               <button
                                 type="button"
                                 onClick={() => setSelectedTurnoPrint(turno)}
-                                className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
+                                className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                                 title="Ver y reimprimir Acta de Cierre"
                               >
                                 <Printer size={13} />
@@ -824,6 +853,17 @@ export default function Reportes() {
             }
           ]}
           rightText={formatSucursalLabel(filtroSucursal, sucursalesList)}
+        />
+      )}
+
+      {/* MODAL AUDITORÍA DE MOVIMIENTOS DEL TURNO */}
+      {selectedTurnoAudit && (
+        <CashShiftAuditModal
+          turno={selectedTurnoAudit}
+          ventas={ventas}
+          movimientosCaja={movimientosCaja}
+          sucursalesList={sucursalesList}
+          onClose={() => setSelectedTurnoAudit(null)}
         />
       )}
 

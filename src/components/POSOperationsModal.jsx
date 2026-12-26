@@ -3,7 +3,7 @@ import { ref, onValue, push, set, update } from 'firebase/database';
 import {
   X, Search, Printer, Trash2, RotateCcw, HandCoins, Users, Receipt,
   ShieldCheck, AlertTriangle, PackageCheck, PackageX, Wallet, CheckCircle2,
-  Banknote, CreditCard
+  Banknote, CreditCard, ChevronDown, ChevronUp
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { rtdb } from '../firebase';
@@ -12,11 +12,14 @@ import { reverseAndDeleteSale, processProductReturn, logPosSupervisorAudit } fro
 import {
   recalculateTurnoTotals,
   payEmployeeDebt,
+  payEmployeeDebtGroup,
   payCustomerCxC,
+  payCustomerCxCGroup,
   paySupplierCxP,
   getSelectableTurnos,
   normalizePaymentMethod
 } from '../utils/cashTurnoService';
+import { normPersonText } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, formatSucursalShort, formatSucursalLabel, formatDateTimeNI, formatDateNI } from '../utils/dateUtils';
 import SupervisorAuthModal from './SupervisorAuthModal';
 
@@ -51,7 +54,8 @@ export default function POSOperationsModal({
   // Tab Abonos / Cobros state
   const [abonoSource, setAbonoSource] = useState('empleado'); // 'empleado' | 'cxc'
   const [abonoSearch, setAbonoSearch] = useState('');
-  const [selectedAbonoItem, setSelectedAbonoItem] = useState(null); // { kind: 'empleado'|'cxc', data }
+  const [expandedAbonoKeys, setExpandedAbonoKeys] = useState({});
+  const [selectedAbonoItem, setSelectedAbonoItem] = useState(null); // { kind: 'empleado'|'empleado_group'|'cxc'|'cxc_group', data }
   const [abonoForm, setAbonoForm] = useState({
     monto: '',
     metodo_pago: 'Efectivo',
@@ -245,6 +249,23 @@ export default function POSOperationsModal({
     return m;
   }, [empleados]);
 
+  const ventasMap = useMemo(() => {
+    const m = {};
+    ventas.forEach((v) => { if (v?.id) m[v.id] = v; });
+    return m;
+  }, [ventas]);
+
+  const getCxcConcepto = (c) => {
+    if (c?.concepto && String(c.concepto).trim()) return String(c.concepto).trim();
+    const ventaRel = c?.id_factura ? ventasMap[c.id_factura] : null;
+    if (Array.isArray(ventaRel?.items) && ventaRel.items.length > 0) {
+      return ventaRel.items
+        .map((i) => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`)
+        .join(', ');
+    }
+    return '';
+  };
+
   const filteredDeudasEmp = useMemo(() => {
     const q = abonoSearch.trim().toLowerCase();
     return deudasEmp.filter((d) => {
@@ -256,7 +277,7 @@ export default function POSOperationsModal({
         (d.motivo || '').toLowerCase().includes(q) ||
         (d.numero_factura || '').toLowerCase().includes(q)
       );
-    }).slice(0, 60);
+    });
   }, [deudasEmp, empleadosMap, abonoSearch]);
 
   const filteredCxc = useMemo(() => {
@@ -264,13 +285,90 @@ export default function POSOperationsModal({
     return cxcList.filter((c) => {
       if (!q) return true;
       const cliName = c.nombre_cliente || clientesMap[c.id_cliente] || '';
+      const det = getCxcConcepto(c);
       return (
         cliName.toLowerCase().includes(q) ||
         (c.numero_factura || '').toLowerCase().includes(q) ||
-        (c.concepto || '').toLowerCase().includes(q)
+        det.toLowerCase().includes(q)
       );
-    }).slice(0, 60);
-  }, [cxcList, clientesMap, abonoSearch]);
+    });
+  }, [cxcList, clientesMap, ventasMap, abonoSearch]);
+
+  const groupedDeudasEmp = useMemo(() => {
+    const map = new Map();
+    filteredDeudasEmp.forEach((d) => {
+      const empName = d.nombre_empleado || empleadosMap[d.id_empleado] || 'Empleado';
+      const key = d.id_empleado ? `EMP:${d.id_empleado}` : `NAME:${normPersonText(empName)}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          empleadoNombre: empName,
+          sucursales: new Set(),
+          items: [],
+          totalOriginal: 0,
+          totalSaldo: 0,
+          latestFecha: ''
+        });
+      }
+      const g = map.get(key);
+      if (d.sucursal) g.sucursales.add(d.sucursal);
+      g.items.push(d);
+      g.totalOriginal += Number(d.monto_total || 0);
+      g.totalSaldo += Number(d.saldo_pendiente || 0);
+      if (!g.latestFecha || new Date(d.fecha_creacion || 0) > new Date(g.latestFecha || 0)) {
+        g.latestFecha = d.fecha_creacion || '';
+      }
+    });
+    return Array.from(map.values())
+      .map((g) => ({
+        ...g,
+        sucursales: Array.from(g.sucursales),
+        items: g.items.sort((a, b) => new Date(b.fecha_creacion || 0) - new Date(a.fecha_creacion || 0)),
+        totalOriginal: Math.round(g.totalOriginal * 100) / 100,
+        totalSaldo: Math.round(g.totalSaldo * 100) / 100
+      }))
+      .sort((a, b) => b.totalSaldo - a.totalSaldo || a.empleadoNombre.localeCompare(b.empleadoNombre));
+  }, [filteredDeudasEmp, empleadosMap]);
+
+  const groupedCxc = useMemo(() => {
+    const map = new Map();
+    filteredCxc.forEach((c) => {
+      const cliName = c.nombre_cliente || clientesMap[c.id_cliente] || 'Cliente';
+      const key = c.id_cliente ? `ID:${c.id_cliente}` : `NAME:${normPersonText(cliName)}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          clienteNombre: cliName,
+          sucursales: new Set(),
+          items: [],
+          totalOriginal: 0,
+          totalSaldo: 0,
+          latestFecha: ''
+        });
+      }
+      const g = map.get(key);
+      if (c.sucursal) g.sucursales.add(c.sucursal);
+      g.items.push(c);
+      g.totalOriginal += Number(c.monto_total || 0);
+      g.totalSaldo += Number(c.saldo_pendiente || 0);
+      if (!g.latestFecha || new Date(c.fecha_emision || 0) > new Date(g.latestFecha || 0)) {
+        g.latestFecha = c.fecha_emision || '';
+      }
+    });
+    return Array.from(map.values())
+      .map((g) => ({
+        ...g,
+        sucursales: Array.from(g.sucursales),
+        items: g.items.sort((a, b) => new Date(b.fecha_emision || 0) - new Date(a.fecha_emision || 0)),
+        totalOriginal: Math.round(g.totalOriginal * 100) / 100,
+        totalSaldo: Math.round(g.totalSaldo * 100) / 100
+      }))
+      .sort((a, b) => b.totalSaldo - a.totalSaldo || a.clienteNombre.localeCompare(b.clienteNombre));
+  }, [filteredCxc, clientesMap]);
+
+  const toggleAbonoExpand = (key) => {
+    setExpandedAbonoKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const filteredCxp = useMemo(() => {
     const q = cxpSearch.trim().toLowerCase();
@@ -286,9 +384,12 @@ export default function POSOperationsModal({
   }, [cxpList, proveedoresMap, cxpSearch]);
 
   const openAbonoItem = (kind, data) => {
+    const defaultSaldo = kind === 'cxc_group' || kind === 'empleado_group'
+      ? Number(data.totalSaldo || 0)
+      : Number(data.saldo_pendiente || 0);
     setSelectedAbonoItem({ kind, data });
     setAbonoForm({
-      monto: Number(data.saldo_pendiente || 0).toFixed(2),
+      monto: defaultSaldo.toFixed(2),
       metodo_pago: 'Efectivo',
       destino_efectivo: '',
       id_turno: '',
@@ -302,13 +403,15 @@ export default function POSOperationsModal({
     e.preventDefault();
     if (!selectedAbonoItem || submitting) return;
     const { kind, data } = selectedAbonoItem;
+    const isGroup = kind === 'cxc_group' || kind === 'empleado_group';
+    const maxSaldo = isGroup ? Number(data.totalSaldo || 0) : Number(data.saldo_pendiente || 0);
     const monto = Number(abonoForm.monto);
     const normMetodo = normalizePaymentMethod(abonoForm.metodo_pago);
     const esEfectivo = normMetodo === 'Efectivo';
     const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
 
     if (!monto || monto <= 0) return toast.error('El monto debe ser mayor a 0.');
-    if (monto > Number(data.saldo_pendiente || 0) + 0.009) {
+    if (monto > maxSaldo + 0.009) {
       return toast.error('El monto no puede superar el saldo pendiente.');
     }
     if (esEfectivo && !abonoForm.destino_efectivo) {
@@ -329,9 +432,31 @@ export default function POSOperationsModal({
       : null;
 
     setSubmitting(true);
-    const toastId = toast.loading(kind === 'empleado' ? 'Registrando devolución de empleado...' : 'Registrando abono de cliente...');
+    const toastId = toast.loading(
+      kind.startsWith('empleado') ? 'Registrando devolución de empleado...' : 'Registrando abono de cliente...'
+    );
     try {
-      if (kind === 'empleado') {
+      if (kind === 'empleado_group') {
+        const res = await payEmployeeDebtGroup({
+          deudaItems: data.items,
+          empleadoNombre: data.empleadoNombre,
+          monto,
+          metodoPago: abonoForm.metodo_pago,
+          destinoEfectivo: abonoForm.destino_efectivo,
+          turnoObj,
+          cuentaBancariaObj: cuentaObj,
+          referencia: abonoForm.referencia,
+          observacion: abonoForm.observacion,
+          usuario: cajeroNombre,
+          sucursal: data.sucursales?.[0] || sucursal
+        });
+        toast.success(
+          res.saldoRestanteEmpleado <= 0.009
+            ? `Cuenta de ${data.empleadoNombre} liquidada (${res.appliedList.length} mov.)`
+            : `Abono aplicado a ${res.appliedList.length} mov. Saldo restante: C$ ${res.saldoRestanteEmpleado.toFixed(2)}`,
+          { id: toastId }
+        );
+      } else if (kind === 'empleado') {
         const empName = data.nombre_empleado || empleadosMap[data.id_empleado] || 'Empleado';
         const res = await payEmployeeDebt({
           deuda: data,
@@ -350,6 +475,26 @@ export default function POSOperationsModal({
           res.nuevoSaldo <= 0.009
             ? `Deuda de ${empName} liquidada`
             : `Abono registrado. Nuevo saldo: C$ ${res.nuevoSaldo.toFixed(2)}`,
+          { id: toastId }
+        );
+      } else if (kind === 'cxc_group') {
+        const res = await payCustomerCxCGroup({
+          cxcItems: data.items,
+          clienteNombre: data.clienteNombre,
+          monto,
+          metodoPago: abonoForm.metodo_pago,
+          destinoEfectivo: abonoForm.destino_efectivo,
+          turnoObj,
+          cuentaBancariaObj: cuentaObj,
+          referencia: abonoForm.referencia,
+          observacion: abonoForm.observacion,
+          usuario: cajeroNombre,
+          sucursal: data.sucursales?.[0] || sucursal
+        });
+        toast.success(
+          res.saldoRestanteCliente <= 0.009
+            ? `Cuenta CxC de ${data.clienteNombre} liquidada (${res.appliedList.length} facturas)`
+            : `Abono aplicado a ${res.appliedList.length} factura(s). Saldo restante: C$ ${res.saldoRestanteCliente.toFixed(2)}`,
           { id: toastId }
         );
       } else {
@@ -913,25 +1058,56 @@ export default function POSOperationsModal({
             {activeTab === 'abonos' && (
               selectedAbonoItem ? (() => {
                 const { kind, data } = selectedAbonoItem;
-                const isEmp = kind === 'empleado';
-                const titular = isEmp
-                  ? (data.nombre_empleado || empleadosMap[data.id_empleado] || 'Empleado')
-                  : (data.nombre_cliente || clientesMap[data.id_cliente] || 'Cliente');
-                const saldoActual = Number(data.saldo_pendiente || 0);
+                const isGroup = kind === 'cxc_group' || kind === 'empleado_group';
+                const isEmp = kind === 'empleado' || kind === 'empleado_group';
+                const titular = isGroup
+                  ? (isEmp ? data.empleadoNombre : data.clienteNombre)
+                  : (isEmp
+                      ? (data.nombre_empleado || empleadosMap[data.id_empleado] || 'Empleado')
+                      : (data.nombre_cliente || clientesMap[data.id_cliente] || 'Cliente'));
+                const saldoActual = isGroup ? Number(data.totalSaldo || 0) : Number(data.saldo_pendiente || 0);
                 const normMetodo = normalizePaymentMethod(abonoForm.metodo_pago);
                 const esEfectivo = normMetodo === 'Efectivo';
                 const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+
+                // Vista previa FIFO para abono consolidado
+                const fifoPreview = (() => {
+                  if (!isGroup) return [];
+                  let rem = Math.max(0, Number(abonoForm.monto) || 0);
+                  const dateField = isEmp ? 'fecha_creacion' : 'fecha_emision';
+                  const sorted = [...(data.items || [])].sort(
+                    (a, b) => new Date(a[dateField] || 0) - new Date(b[dateField] || 0)
+                  );
+                  return sorted.map((it) => {
+                    const s = Number(it.saldo_pendiente || 0);
+                    const apl = Math.round(Math.min(rem, s) * 100) / 100;
+                    rem = Math.max(0, Math.round((rem - apl) * 100) / 100);
+                    return {
+                      id: it.id,
+                      label: isEmp ? `${it.tipo || 'Deuda'} (${it.motivo || 'Sin detalle'})` : (it.numero_factura || it.id),
+                      fecha: it[dateField],
+                      saldo: s,
+                      aplica: apl,
+                      queda: Math.max(0, Math.round((s - apl) * 100) / 100)
+                    };
+                  });
+                })();
 
                 return (
                   <form onSubmit={handleConfirmAbono} className="space-y-4 bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 shadow-sm max-w-2xl mx-auto">
                     <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-3">
                       <div>
                         <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                          <Banknote size={11} /> {isEmp ? `Devolución / Abono ${data.tipo}` : 'Abono de Cliente (CxC)'}
+                          <Banknote size={11} />
+                          {isGroup
+                            ? `Abono Consolidado (${data.items.length} ${isEmp ? 'deudas' : 'facturas'})`
+                            : (isEmp ? `Devolución / Abono ${data.tipo}` : 'Abono de Cliente (CxC)')}
                         </span>
                         <h3 className="font-black text-base text-gray-800 mt-1">{titular}</h3>
                         <p className="text-xs text-gray-500">
-                          {isEmp ? (data.motivo || 'Deuda de colaborador') : `Factura ${data.numero_factura || data.id} · ${data.concepto || ''}`}
+                          {isGroup
+                            ? 'El monto se aplicará automáticamente de la deuda más antigua a la más reciente (FIFO).'
+                            : (isEmp ? (data.motivo || 'Deuda de colaborador') : `Factura ${data.numero_factura || data.id} · ${getCxcConcepto(data) || ''}`)}
                         </p>
                       </div>
                       <button
@@ -945,9 +1121,11 @@ export default function POSOperationsModal({
 
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3">
                       <div>
-                        <span className="text-[10px] font-bold uppercase text-slate-500 block">Saldo Pendiente</span>
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                          {isGroup ? 'Deuda Total Consolidada' : 'Saldo Pendiente'}
+                        </span>
                         <span className="text-xl font-black text-rose-600">C$ {saldoActual.toFixed(2)}</span>
-                        {isEmp && data.desembolso_etiqueta && (
+                        {!isGroup && isEmp && data.desembolso_etiqueta && (
                           <span className="block text-[11px] text-slate-500">Origen: {data.desembolso_etiqueta}</span>
                         )}
                       </div>
@@ -959,6 +1137,35 @@ export default function POSOperationsModal({
                         Liquidar Total
                       </button>
                     </div>
+
+                    {isGroup && fifoPreview.length > 0 && (
+                      <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3 space-y-1.5">
+                        <div className="text-[10px] font-black uppercase text-emerald-900">
+                          Distribución automática (más antigua primero):
+                        </div>
+                        <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                          {fifoPreview.map((row) => (
+                            <div key={row.id} className="flex items-center justify-between gap-2 text-xs bg-white/80 px-2.5 py-1.5 rounded-lg border border-emerald-100">
+                              <div className="min-w-0 truncate">
+                                <span className="font-mono font-bold text-blue-700 mr-1.5">{row.label}</span>
+                                <span className="text-[10px] text-gray-400">{row.fecha ? formatDateNI(row.fecha) : ''}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
+                                <span className="text-gray-500">C$ {row.saldo.toFixed(2)}</span>
+                                <span className={`font-black ${row.aplica > 0 ? 'text-emerald-700' : 'text-gray-400'}`}>
+                                  {row.aplica > 0 ? `→ -${row.aplica.toFixed(2)}` : 'Sin cambio'}
+                                </span>
+                                {row.aplica > 0 && (
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${row.queda <= 0.009 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                                    {row.queda <= 0.009 ? 'Paga' : `Queda ${row.queda.toFixed(2)}`}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
@@ -1099,7 +1306,7 @@ export default function POSOperationsModal({
                             : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
                         }`}
                       >
-                        <Users size={14} /> Deudas Empleados ({deudasEmp.length})
+                        <Users size={14} /> Deudas Empleados ({groupedDeudasEmp.length} · {filteredDeudasEmp.length} mov.)
                       </button>
                       <button
                         type="button"
@@ -1110,7 +1317,7 @@ export default function POSOperationsModal({
                             : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
                         }`}
                       >
-                        <Wallet size={14} /> Clientes CxC ({cxcList.length})
+                        <Wallet size={14} /> Clientes CxC ({groupedCxc.length} · {filteredCxc.length} fact.)
                       </button>
                     </div>
                     <div className="relative flex-1 min-w-[200px]">
@@ -1119,88 +1326,200 @@ export default function POSOperationsModal({
                         type="text"
                         value={abonoSearch}
                         onChange={(e) => setAbonoSearch(e.target.value)}
-                        placeholder={abonoSource === 'empleado' ? 'Buscar empleado o motivo...' : 'Buscar cliente o # factura...'}
+                        placeholder={abonoSource === 'empleado' ? 'Buscar empleado o motivo...' : 'Buscar cliente, # factura o producto...'}
                         className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-xl text-xs sm:text-sm bg-white outline-none focus:ring-2 focus:ring-emerald-500"
                       />
                     </div>
                   </div>
 
                   {abonoSource === 'empleado' ? (
-                    filteredDeudasEmp.length === 0 ? (
+                    groupedDeudasEmp.length === 0 ? (
                       <div className="p-8 text-center text-gray-400 text-sm bg-white rounded-2xl border border-gray-100">
                         No hay deudas de empleados pendientes de cobro.
                       </div>
                     ) : (
-                      <div className="space-y-2">
-                        {filteredDeudasEmp.map((d) => {
-                          const empName = d.nombre_empleado || empleadosMap[d.id_empleado] || 'Empleado';
+                      <div className="space-y-2.5">
+                        {groupedDeudasEmp.map((g) => {
+                          const isExpanded = Boolean(expandedAbonoKeys[g.key]) || (groupedDeudasEmp.length === 1 && abonoSearch.trim().length > 0);
                           return (
-                            <div key={d.id} className="bg-white rounded-xl border border-gray-200 p-3 hover:border-emerald-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-bold text-sm text-gray-800">{empName}</span>
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">{d.tipo}</span>
-                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{formatSucursalShort(d.sucursal, sucursalesList)}</span>
+                            <div key={g.key} className="bg-white rounded-xl border border-gray-200 hover:border-purple-300 transition-colors overflow-hidden">
+                              <div className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-bold text-sm text-gray-900">{g.empleadoNombre}</span>
+                                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
+                                      {g.items.length} {g.items.length === 1 ? 'deuda pendiente' : 'deudas pendientes'}
+                                    </span>
+                                    {g.sucursales.map((s) => (
+                                      <span key={s} className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">
+                                        {formatSucursalShort(s, sucursalesList)}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <div className="text-[11px] text-gray-500 flex items-center gap-2 flex-wrap">
+                                    <span>Último mov.: {g.latestFecha ? formatDateNI(g.latestFecha) : '-'}</span>
+                                    <span>•</span>
+                                    <span>Orig. total: C$ {g.totalOriginal.toFixed(2)}</span>
+                                    {g.items.length === 1 && g.items[0].motivo && (
+                                      <>
+                                        <span>•</span>
+                                        <span className="truncate max-w-md">{g.items[0].motivo}</span>
+                                      </>
+                                    )}
+                                  </div>
                                 </div>
-                                <div className="text-[11px] text-gray-500 flex items-center gap-2 flex-wrap">
-                                  <span>{d.fecha_creacion ? formatDateNI(d.fecha_creacion) : '-'}</span>
-                                  <span>•</span>
-                                  <span className="truncate max-w-md">{d.motivo || 'Sin detalle'}</span>
-                                  {d.desembolso_etiqueta && <span className="text-emerald-700 font-semibold">· {d.desembolso_etiqueta}</span>}
+                                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                                  <div className="text-right mr-1">
+                                    <div className="text-[10px] text-gray-400 font-bold uppercase">Deuda Total</div>
+                                    <div className="font-black text-base text-rose-600">C$ {g.totalSaldo.toFixed(2)}</div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleAbonoExpand(g.key)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                                    Detalle ({g.items.length})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAbonoItem(g.items.length === 1 ? 'empleado' : 'empleado_group', g.items.length === 1 ? g.items[0] : g)}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Banknote size={13} /> {g.items.length === 1 ? 'Abonar / Liquidar' : 'Abonar Cuenta'}
+                                  </button>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-3 shrink-0">
-                                <div className="text-right">
-                                  <div className="text-[10px] text-gray-400 font-bold">Saldo</div>
-                                  <div className="font-black text-sm text-rose-600">C$ {Number(d.saldo_pendiente || 0).toFixed(2)}</div>
+
+                              {isExpanded && (
+                                <div className="border-t border-gray-100 bg-purple-50/30 px-3 py-2.5 space-y-1.5">
+                                  {g.items.map((d) => (
+                                    <div key={d.id} className="bg-white rounded-lg border border-gray-200 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                      <div className="min-w-0 flex-1 space-y-0.5">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">{d.tipo}</span>
+                                          <span className="text-gray-500 font-mono text-[11px]">{d.fecha_creacion ? formatDateNI(d.fecha_creacion) : '-'}</span>
+                                          {d.desembolso_etiqueta && <span className="text-[10px] text-emerald-700 font-semibold">· {d.desembolso_etiqueta}</span>}
+                                        </div>
+                                        <div className="text-gray-700">{d.motivo || 'Sin detalle'}</div>
+                                      </div>
+                                      <div className="flex items-center gap-3 shrink-0">
+                                        <div className="text-right font-mono">
+                                          <div className="text-[10px] text-gray-400">Orig: C$ {Number(d.monto_total || 0).toFixed(2)}</div>
+                                          <div className="font-black text-rose-600">Pend: C$ {Number(d.saldo_pendiente || 0).toFixed(2)}</div>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => openAbonoItem('empleado', d)}
+                                          className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                                        >
+                                          Abonar esta
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ))}
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => openAbonoItem('empleado', d)}
-                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Banknote size={13} /> Abonar / Liquidar
-                                </button>
-                              </div>
+                              )}
                             </div>
                           );
                         })}
                       </div>
                     )
                   ) : (
-                    filteredCxc.length === 0 ? (
+                    groupedCxc.length === 0 ? (
                       <div className="p-8 text-center text-gray-400 text-sm bg-white rounded-2xl border border-gray-100">
                         No hay cuentas por cobrar de clientes pendientes.
                       </div>
                     ) : (
-                      <div className="space-y-2">
-                        {filteredCxc.map((c) => {
-                          const cliName = c.nombre_cliente || clientesMap[c.id_cliente] || 'Cliente';
+                      <div className="space-y-2.5">
+                        {groupedCxc.map((g) => {
+                          const isExpanded = Boolean(expandedAbonoKeys[g.key]) || (groupedCxc.length === 1 && abonoSearch.trim().length > 0);
                           return (
-                            <div key={c.id} className="bg-white rounded-xl border border-gray-200 p-3 hover:border-emerald-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-mono font-black text-xs bg-blue-50 text-blue-700 border border-blue-100 px-2 py-0.5 rounded">{c.numero_factura || c.id}</span>
-                                  <span className="font-bold text-sm text-gray-800">{cliName}</span>
-                                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{formatSucursalShort(c.sucursal, sucursalesList)}</span>
+                            <div key={g.key} className="bg-white rounded-xl border border-gray-200 hover:border-emerald-300 transition-colors overflow-hidden">
+                              <div className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-bold text-sm text-gray-900">{g.clienteNombre}</span>
+                                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                                      {g.items.length} {g.items.length === 1 ? 'factura pendiente' : 'facturas pendientes'}
+                                    </span>
+                                    {g.sucursales.map((s) => (
+                                      <span key={s} className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">
+                                        {formatSucursalShort(s, sucursalesList)}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <div className="text-[11px] text-gray-500 flex items-center gap-1.5 flex-wrap">
+                                    {g.items.slice(0, 4).map((it) => (
+                                      <span key={it.id} className="font-mono font-bold text-[10px] bg-blue-50 text-blue-700 border border-blue-100 px-1.5 py-0.5 rounded">
+                                        {it.numero_factura || it.id}
+                                      </span>
+                                    ))}
+                                    {g.items.length > 4 && (
+                                      <span className="text-[10px] font-bold text-gray-400">+{g.items.length - 4} más</span>
+                                    )}
+                                    <span className="ml-1">• Orig.: C$ {g.totalOriginal.toFixed(2)}</span>
+                                  </div>
                                 </div>
-                                <div className="text-[11px] text-gray-500">
-                                  {c.fecha_emision ? formatDateNI(c.fecha_emision) : '-'} {c.concepto ? `• ${c.concepto}` : ''}
+                                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                                  <div className="text-right mr-1">
+                                    <div className="text-[10px] text-gray-400 font-bold uppercase">Deuda Total</div>
+                                    <div className="font-black text-base text-rose-600">C$ {g.totalSaldo.toFixed(2)}</div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleAbonoExpand(g.key)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                                    Detalle ({g.items.length})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openAbonoItem(g.items.length === 1 ? 'cxc' : 'cxc_group', g.items.length === 1 ? g.items[0] : g)}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Banknote size={13} /> {g.items.length === 1 ? 'Abonar' : 'Abonar Cuenta'}
+                                  </button>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-3 shrink-0">
-                                <div className="text-right">
-                                  <div className="text-[10px] text-gray-400 font-bold">Saldo</div>
-                                  <div className="font-black text-sm text-rose-600">C$ {Number(c.saldo_pendiente || 0).toFixed(2)}</div>
+
+                              {isExpanded && (
+                                <div className="border-t border-gray-100 bg-emerald-50/30 px-3 py-2.5 space-y-1.5">
+                                  {g.items.map((c) => {
+                                    const det = getCxcConcepto(c);
+                                    return (
+                                      <div key={c.id} className="bg-white rounded-lg border border-gray-200 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                        <div className="min-w-0 flex-1 space-y-0.5">
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="font-mono font-black text-[11px] bg-blue-50 text-blue-700 border border-blue-100 px-1.5 py-0.5 rounded">
+                                              {c.numero_factura || c.id}
+                                            </span>
+                                            <span className="text-gray-500 font-mono text-[11px]">{c.fecha_emision ? formatDateNI(c.fecha_emision) : '-'}</span>
+                                            {(c.es_saldo_inicial || c.origen === 'saldo_inicial_cuaderno') && (
+                                              <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">Cuaderno</span>
+                                            )}
+                                          </div>
+                                          {det && <div className="text-gray-700 leading-snug">{det}</div>}
+                                        </div>
+                                        <div className="flex items-center gap-3 shrink-0">
+                                          <div className="text-right font-mono">
+                                            <div className="text-[10px] text-gray-400">Orig: C$ {Number(c.monto_total || 0).toFixed(2)}</div>
+                                            <div className="font-black text-rose-600">Pend: C$ {Number(c.saldo_pendiente || 0).toFixed(2)}</div>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => openAbonoItem('cxc', c)}
+                                            className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                                          >
+                                            Abonar esta
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => openAbonoItem('cxc', c)}
-                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Banknote size={13} /> Abonar
-                                </button>
-                              </div>
+                              )}
                             </div>
                           );
                         })}

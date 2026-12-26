@@ -1,13 +1,19 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ref, onValue, set, update, push, remove } from 'firebase/database';
+import { useReactToPrint } from 'react-to-print';
 import { rtdb } from '../firebase';
-import { Users, Plus, Edit2, Trash2, Search, Phone, FileText, CreditCard, Percent, ShieldCheck, Gift, CheckSquare, UserCheck, GitMerge, X } from 'lucide-react';
+import {
+  Users, Plus, Edit2, Trash2, Search, Phone, FileText, CreditCard, Percent,
+  ShieldCheck, Gift, CheckSquare, UserCheck, GitMerge, X, Wallet, Printer,
+  Receipt, CheckCircle2, AlertCircle, Clock, BookOpen
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import { validateClienteDeletion, buildClienteMergePlan, executeClienteMerge } from '../utils/integrityService';
 import { useAuth } from '../context/AuthContext';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import { useConfirm } from '../context/ConfirmContext';
-import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
+import { findMatchingEmployeeForClient, normPersonText } from '../utils/clientEmployeeMatch';
+import { formatDateNI, formatDateTimeNI, formatSucursalShort, getDocBranch } from '../utils/dateUtils';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 const defaultMetodosDescuento = {
@@ -27,6 +33,10 @@ export default function Clientes() {
   const [mergeBusy, setMergeBusy] = useState(false);
   const [clientes, setClientes] = useState([]);
   const [empleados, setEmpleados] = useState([]);
+  const [cxcList, setCxcList] = useState([]);
+  const [ventasList, setVentasList] = useState([]);
+  const [deudasEmpList, setDeudasEmpList] = useState([]);
+  const [sucursalesList, setSucursalesList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filterTipo, setFilterTipo] = useState('todos');
@@ -35,6 +45,15 @@ export default function Clientes() {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [selectedClienteObj, setSelectedClienteObj] = useState(null);
+  const [modalTab, setModalTab] = useState('datos'); // 'datos' | 'estado_cuenta'
+  const [statementFilter, setStatementFilter] = useState('pendientes'); // 'pendientes' | 'todas' | 'pagadas'
+  const statementPrintRef = useRef();
+  const handlePrintStatement = useReactToPrint({
+    contentRef: statementPrintRef,
+    documentTitle: `Estado_Cuenta_${(selectedClienteObj?.nombre || 'Cliente').replace(/\s+/g, '_')}`,
+    pageStyle: `@page { size: letter portrait; margin: 12mm; } @media print { body { -webkit-print-color-adjust: exact; } .no-print { display: none !important; } }`
+  });
   const [formData, setFormData] = useState({
     nombre: '', 
     cedula: '', 
@@ -75,19 +94,58 @@ export default function Clientes() {
       }
     });
 
+    const unsubCxc = onValue(ref(rtdb, 'cxc'), (snapshot) => {
+      if (snapshot.exists()) {
+        setCxcList(Object.entries(snapshot.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setCxcList([]);
+      }
+    });
+
+    const unsubVen = onValue(ref(rtdb, 'ventas'), (snapshot) => {
+      if (snapshot.exists()) {
+        setVentasList(Object.entries(snapshot.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setVentasList([]);
+      }
+    });
+
+    const unsubDeudas = onValue(ref(rtdb, 'deudas_empleados'), (snapshot) => {
+      if (snapshot.exists()) {
+        setDeudasEmpList(Object.entries(snapshot.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setDeudasEmpList([]);
+      }
+    });
+
+    const unsubSuc = onValue(ref(rtdb, 'configuracion/sucursales'), (snapshot) => {
+      if (snapshot.exists()) {
+        setSucursalesList(Object.entries(snapshot.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setSucursalesList([]);
+      }
+    });
+
     return () => {
       clearTimeout(timer);
       unsub();
       unsubUsr();
+      unsubCxc();
+      unsubVen();
+      unsubDeudas();
+      unsubSuc();
     };
   }, []);
 
-  const handleOpenModal = (item = null) => {
+  const handleOpenModal = (item = null, initialTab = 'datos') => {
+    setSelectedClienteObj(item || null);
+    setStatementFilter('pendientes');
     if (item) {
-      setEditingId(item.id);
-      setFormData({ 
-        nombre: item.nombre || '', 
-        cedula: item.cedula || '', 
+      setEditingId(item._isVirtualEmpleado ? null : item.id);
+      setModalTab(item._isVirtualEmpleado ? 'estado_cuenta' : initialTab);
+      setFormData({
+        nombre: item.nombre || '',
+        cedula: item.cedula || '',
         telefono1: item.telefono1 || '',
         telefono2: item.telefono2 || '',
         direccion: item.direccion || '',
@@ -100,12 +158,13 @@ export default function Clientes() {
       });
     } else {
       setEditingId(null);
-      setFormData({ 
-        nombre: '', 
-        cedula: '', 
-        telefono1: '', 
-        telefono2: '', 
-        direccion: '', 
+      setModalTab('datos');
+      setFormData({
+        nombre: '',
+        cedula: '',
+        telefono1: '',
+        telefono2: '',
+        direccion: '',
         limite_credito: 0,
         credito_habilitado: false,
         descuento_fijo: 0,
@@ -298,6 +357,7 @@ export default function Clientes() {
       if (matchedEmp) matchedEmpIds.add(matchedEmp.id);
       return {
         ...c,
+        id_empleado: c.id_empleado || matchedEmp?.id || null,
         _isEmpleadoVinculado: !!matchedEmp,
         _isVirtualEmpleado: false,
         _empleadoFuncion: matchedEmp?.funcion || null
@@ -324,6 +384,109 @@ export default function Clientes() {
 
     return [...mappedClientes, ...virtualEmpleados];
   }, [clientes, empleados]);
+
+  const ventasMap = useMemo(() => {
+    const m = {};
+    ventasList.forEach(v => { if (v?.id) m[v.id] = v; });
+    return m;
+  }, [ventasList]);
+
+  const getCxcForCliente = (clienteObj) => {
+    if (!clienteObj) return [];
+    const normName = normPersonText(clienteObj.nombre);
+    return cxcList
+      .filter(c => {
+        if (!c) return false;
+        if (!clienteObj._isVirtualEmpleado && c.id_cliente && c.id_cliente === clienteObj.id) return true;
+        if (!c.id_cliente && normName && normPersonText(c.nombre_cliente) === normName) return true;
+        return false;
+      })
+      .sort((a, b) => new Date(b.fecha_emision || 0) - new Date(a.fecha_emision || 0));
+  };
+
+  const getDeudasEmpForCliente = (clienteObj) => {
+    if (!clienteObj?.id_empleado) return [];
+    return deudasEmpList
+      .filter(d => d && d.id_empleado === clienteObj.id_empleado)
+      .sort((a, b) => new Date(b.fecha_creacion || 0) - new Date(a.fecha_creacion || 0));
+  };
+
+  const clientBalancesMap = useMemo(() => {
+    const m = {};
+    unifiedClientes.forEach(cl => {
+      const cxcRows = getCxcForCliente(cl);
+      const empRows = getDeudasEmpForCliente(cl);
+      const cxcPend = cxcRows
+        .filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
+        .reduce((s, c) => s + Number(c.saldo_pendiente || 0), 0);
+      const cxcPendCount = cxcRows.filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0).length;
+      const empPend = empRows
+        .filter(d => (d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0)
+        .reduce((s, d) => s + Number(d.saldo_pendiente || 0), 0);
+      const empPendCount = empRows.filter(d => (d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0).length;
+      m[cl.id] = {
+        cxcPend: Math.round(cxcPend * 100) / 100,
+        cxcPendCount,
+        empPend: Math.round(empPend * 100) / 100,
+        empPendCount,
+        totalPend: Math.round((cxcPend + empPend) * 100) / 100
+      };
+    });
+    return m;
+  }, [unifiedClientes, cxcList, deudasEmpList]);
+
+  const activeStatementData = useMemo(() => {
+    if (!selectedClienteObj) return null;
+    const cxcRows = getCxcForCliente(selectedClienteObj);
+    const empRows = getDeudasEmpForCliente(selectedClienteObj);
+
+    const cxcOriginal = cxcRows.reduce((s, c) => s + Number(c.monto_total || 0), 0);
+    const cxcPend = cxcRows
+      .filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
+      .reduce((s, c) => s + Number(c.saldo_pendiente || 0), 0);
+    const cxcAbonado = Math.max(0, cxcOriginal - cxcPend);
+
+    const empOriginal = empRows.reduce((s, d) => s + Number(d.monto_total || 0), 0);
+    const empPend = empRows
+      .filter(d => (d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0)
+      .reduce((s, d) => s + Number(d.saldo_pendiente || 0), 0);
+    const empAbonado = Math.max(0, empOriginal - empPend);
+
+    const filteredCxcRows = cxcRows.filter(c => {
+      if (statementFilter === 'pendientes') return c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0;
+      if (statementFilter === 'pagadas') return c.estado === 'Pagado' || Number(c.saldo_pendiente || 0) <= 0;
+      return true;
+    });
+
+    const filteredEmpRows = empRows.filter(d => {
+      if (statementFilter === 'pendientes') return (d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0;
+      if (statementFilter === 'pagadas') return d.estado === 'Pagado' || Number(d.saldo_pendiente || 0) <= 0;
+      return true;
+    });
+
+    const round2 = (n) => Math.round(n * 100) / 100;
+    const totalOriginal = round2(cxcOriginal + empOriginal);
+    const totalAbonado = round2(cxcAbonado + empAbonado);
+    const totalPendiente = round2(cxcPend + empPend);
+    const pendientesCount = cxcRows.filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0).length
+      + empRows.filter(d => (d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0).length;
+    const limite = Number(selectedClienteObj.limite_credito || 0);
+    const creditoDisponible = selectedClienteObj.credito_habilitado && limite > 0
+      ? Math.max(0, round2(limite - cxcPend))
+      : null;
+
+    return {
+      cxcRows,
+      empRows,
+      filteredCxcRows,
+      filteredEmpRows,
+      totalOriginal,
+      totalAbonado,
+      totalPendiente,
+      pendientesCount,
+      creditoDisponible
+    };
+  }, [selectedClienteObj, cxcList, deudasEmpList, statementFilter]);
 
   const counts = useMemo(() => {
     const total = unifiedClientes.length;
@@ -486,29 +649,64 @@ export default function Clientes() {
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                        {cliente._isVirtualEmpleado ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full">
-                            Crédito Empleado
-                          </span>
-                        ) : cliente.credito_habilitado && (cliente.limite_credito || 0) > 0 ? (
-                          <div>
-                            <div className="font-black text-emerald-600 flex items-center justify-end gap-1 text-xs sm:text-sm">
-                              <ShieldCheck size={13} className="text-emerald-500" />
-                              C$ {Number(cliente.limite_credito).toFixed(2)}
+                        {(() => {
+                          const bal = clientBalancesMap[cliente.id] || { totalPend: 0, cxcPendCount: 0, empPendCount: 0 };
+                          return (
+                            <div className="flex flex-col items-end gap-0.5">
+                              {cliente._isVirtualEmpleado ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full">
+                                  Crédito Empleado
+                                </span>
+                              ) : cliente.credito_habilitado && (cliente.limite_credito || 0) > 0 ? (
+                                <>
+                                  <div className="font-black text-emerald-600 flex items-center justify-end gap-1 text-xs sm:text-sm">
+                                    <ShieldCheck size={13} className="text-emerald-500" />
+                                    C$ {Number(cliente.limite_credito).toFixed(2)}
+                                  </div>
+                                  <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">Autorizado</span>
+                                </>
+                              ) : (
+                                <span className="text-xs text-gray-400 italic">Sin Crédito</span>
+                              )}
+                              {bal.totalPend > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenModal(cliente, 'estado_cuenta')}
+                                  className="inline-flex items-center gap-1 text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 px-2 py-0.5 rounded-full cursor-pointer mt-0.5"
+                                  title="Ver Estado de Cuenta detallado"
+                                >
+                                  <Wallet size={10} /> Saldo: C$ {bal.totalPend.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </button>
+                              )}
                             </div>
-                            <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">Autorizado</span>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-gray-400 italic">Sin Crédito</span>
-                        )}
+                          );
+                        })()}
                       </td>
                       <td className="px-3 py-2.5 text-center whitespace-nowrap">
                         {cliente._isVirtualEmpleado ? (
-                          <span className="text-[10px] font-semibold text-purple-700 bg-purple-50 px-2 py-1 rounded-lg border border-purple-100 inline-block">
-                            Sinc. RRHH
-                          </span>
+                          <div className="flex justify-center items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenModal(cliente, 'estado_cuenta')}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded-lg border border-emerald-200 cursor-pointer"
+                              title="Ver Estado de Cuenta"
+                            >
+                              <Receipt size={13} /> Estado
+                            </button>
+                            <span className="text-[10px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-1 rounded-lg border border-purple-100 inline-block">
+                              RRHH
+                            </span>
+                          </div>
                         ) : (
                           <div className="flex justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenModal(cliente, 'estado_cuenta')}
+                              className="text-emerald-600 hover:bg-emerald-50 p-1.5 rounded-lg transition-colors cursor-pointer"
+                              title="Ver Estado de Cuenta"
+                            >
+                              <Receipt size={16} />
+                            </button>
                             {canMerge && (
                               <button
                                 onClick={() => handleOpenMerge(cliente)}
@@ -519,7 +717,7 @@ export default function Clientes() {
                               </button>
                             )}
                             <button 
-                              onClick={() => handleOpenModal(cliente)} 
+                              onClick={() => handleOpenModal(cliente, 'datos')} 
                               className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer"
                               title="Editar privilegios y condiciones"
                             >
@@ -650,23 +848,326 @@ export default function Clientes() {
         </div>
       )}
 
-      {/* MODAL CONFIGURACIÓN GERENCIA */}
+      {/* MODAL CONFIGURACIÓN GERENCIA / ESTADO DE CUENTA */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in overflow-hidden">
-          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+          <div className={`bg-white rounded-2xl sm:rounded-3xl w-full ${selectedClienteObj ? 'max-w-2xl' : 'max-w-lg'} shadow-2xl overflow-hidden flex flex-col max-h-[92vh]`}>
             <div className="p-4 sm:p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50/80 shrink-0">
-              <h2 className="text-base sm:text-lg font-black text-gray-800">
-                {editingId ? 'Editar Cliente y Privilegios' : 'Nuevo Cliente (Gerencia)'}
-              </h2>
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-black text-gray-800 truncate">
+                  {selectedClienteObj
+                    ? (selectedClienteObj._isVirtualEmpleado
+                        ? `${selectedClienteObj.nombre} (Empleado RRHH)`
+                        : selectedClienteObj.nombre)
+                    : 'Nuevo Cliente (Gerencia)'}
+                </h2>
+                {selectedClienteObj && (
+                  <p className="text-[11px] text-gray-500">
+                    {selectedClienteObj.cedula ? `Céd: ${selectedClienteObj.cedula} • ` : ''}
+                    {selectedClienteObj.telefono1 || 'Sin teléfono'}
+                  </p>
+                )}
+              </div>
               <button 
                 type="button" 
                 onClick={() => setIsModalOpen(false)} 
-                className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors font-bold text-xl"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors font-bold text-xl cursor-pointer shrink-0"
               >
                 &times;
               </button>
             </div>
-            
+
+            {selectedClienteObj && (
+              <div className="px-4 pt-2 bg-gray-50 border-b border-gray-200 flex items-center gap-2 shrink-0">
+                {!selectedClienteObj._isVirtualEmpleado && (
+                  <button
+                    type="button"
+                    onClick={() => setModalTab('datos')}
+                    className={`px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+                      modalTab === 'datos'
+                        ? 'border-blue-600 text-blue-700 bg-white'
+                        : 'border-transparent text-gray-500 hover:text-gray-800'
+                    }`}
+                  >
+                    Datos y Privilegios
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setModalTab('estado_cuenta')}
+                  className={`px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    modalTab === 'estado_cuenta'
+                      ? 'border-emerald-600 text-emerald-700 bg-white'
+                      : 'border-transparent text-gray-500 hover:text-gray-800'
+                  }`}
+                >
+                  <Receipt size={13} />
+                  Estado de Cuenta
+                  {activeStatementData && activeStatementData.totalPendiente > 0 && (
+                    <span className="bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-full text-[10px] font-black font-mono">
+                      C$ {activeStatementData.totalPendiente.toFixed(2)}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {selectedClienteObj && modalTab === 'estado_cuenta' && activeStatementData ? (
+              <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+                  <div ref={statementPrintRef} className="space-y-4">
+                    {/* Header solo visible al imprimir */}
+                    <div className="hidden print:block border-b-2 border-gray-900 pb-3 mb-3">
+                      <h1 className="text-xl font-black">Taller y Repuestos El Mingo — Estado de Cuenta</h1>
+                      <p className="text-sm font-bold mt-1">Cliente: {selectedClienteObj.nombre}</p>
+                      <p className="text-xs text-gray-600">
+                        {selectedClienteObj.cedula ? `Cédula: ${selectedClienteObj.cedula} · ` : ''}
+                        {selectedClienteObj.telefono1 ? `Tel: ${selectedClienteObj.telefono1} · ` : ''}
+                        Emitido: {formatDateTimeNI(new Date().toISOString())}
+                      </p>
+                    </div>
+
+                    {/* 4 KPI Cards */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Facturado</span>
+                        <span className="text-sm sm:text-base font-black text-slate-800 font-mono">
+                          C$ {activeStatementData.totalOriginal.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+                        <span className="text-[10px] font-bold uppercase text-emerald-700 block">Total Abonado</span>
+                        <span className="text-sm sm:text-base font-black text-emerald-700 font-mono">
+                          C$ {activeStatementData.totalAbonado.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className={`border rounded-xl p-2.5 ${activeStatementData.totalPendiente > 0 ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'}`}>
+                        <span className={`text-[10px] font-bold uppercase block ${activeStatementData.totalPendiente > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          Saldo Pendiente
+                        </span>
+                        <span className={`text-sm sm:text-base font-black font-mono ${activeStatementData.totalPendiente > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          C$ {activeStatementData.totalPendiente.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className="bg-blue-50 border border-blue-200 rounded-xl p-2.5">
+                        <span className="text-[10px] font-bold uppercase text-blue-700 block">
+                          {activeStatementData.creditoDisponible !== null ? 'Crédito Disponible' : 'Docs. Pendientes'}
+                        </span>
+                        <span className="text-sm sm:text-base font-black text-blue-800 font-mono">
+                          {activeStatementData.creditoDisponible !== null
+                            ? `C$ ${activeStatementData.creditoDisponible.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            : `${activeStatementData.pendientesCount} reg.`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Filtros (no se imprimen) */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap no-print">
+                      <div className="inline-flex rounded-xl bg-gray-100 p-0.5 border border-gray-200">
+                        {[
+                          { id: 'pendientes', label: `Pendientes (${activeStatementData.pendientesCount})` },
+                          { id: 'todas', label: `Todas (${activeStatementData.cxcRows.length + activeStatementData.empRows.length})` },
+                          { id: 'pagadas', label: 'Pagadas' }
+                        ].map(tab => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setStatementFilter(tab.id)}
+                            className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                              statementFilter === tab.id ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handlePrintStatement}
+                        className="px-3 py-1.5 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer size={13} /> Imprimir Estado de Cuenta
+                      </button>
+                    </div>
+
+                    {/* Cuentas por Cobrar (CxC) */}
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-black uppercase text-gray-700 flex items-center gap-1.5">
+                        <Wallet size={14} className="text-blue-600" />
+                        Facturas y Cuentas por Cobrar ({activeStatementData.filteredCxcRows.length})
+                      </h3>
+                      {activeStatementData.filteredCxcRows.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-gray-400 bg-gray-50 rounded-xl border border-gray-200">
+                          No hay cuentas por cobrar en este filtro.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {activeStatementData.filteredCxcRows.map(c => {
+                            const orig = Number(c.monto_total || 0);
+                            const sal = Number(c.saldo_pendiente || 0);
+                            const pag = Math.max(0, Math.round((orig - sal) * 100) / 100);
+                            const isPaid = c.estado === 'Pagado' || sal <= 0;
+                            const isVenc = !isPaid && c.fecha_vencimiento && new Date(c.fecha_vencimiento) < new Date();
+                            const isCuad = Boolean(c.es_saldo_inicial || c.origen === 'saldo_inicial_cuaderno');
+                            const ventaRel = c.id_factura ? ventasMap[c.id_factura] : null;
+                            const det = c.concepto || (Array.isArray(ventaRel?.items)
+                              ? ventaRel.items.map(i => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
+                              : '');
+                            const abonos = Array.isArray(c.historial_abonos)
+                              ? c.historial_abonos
+                              : (c.historial_abonos && typeof c.historial_abonos === 'object' ? Object.values(c.historial_abonos) : []);
+
+                            return (
+                              <div key={c.id} className="border border-gray-200 rounded-xl p-3 bg-white space-y-1.5 text-xs">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="space-y-0.5 min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="font-mono font-black text-blue-700 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded">
+                                        {c.numero_factura || c.id}
+                                      </span>
+                                      {isCuad && (
+                                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                                          <BookOpen size={10} /> Cuaderno
+                                        </span>
+                                      )}
+                                      <span className="text-[10px] font-extrabold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded uppercase">
+                                        {formatSucursalShort(getDocBranch(c), sucursalesList)}
+                                      </span>
+                                      {isPaid ? (
+                                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full">
+                                          <CheckCircle2 size={10} /> Pagado
+                                        </span>
+                                      ) : isVenc ? (
+                                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">
+                                          <AlertCircle size={10} /> Vencida
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full">
+                                          <Clock size={10} /> Pendiente
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-gray-500">
+                                      Emisión: {c.fecha_emision ? formatDateNI(c.fecha_emision) : '-'}
+                                      {c.fecha_vencimiento ? ` • Vence: ${formatDateNI(c.fecha_vencimiento)}` : ''}
+                                    </div>
+                                    {det && <div className="text-gray-700 leading-snug">{det}</div>}
+                                  </div>
+                                  <div className="text-right font-mono shrink-0">
+                                    <div className="text-[10px] text-gray-400">Orig: C$ {orig.toFixed(2)}</div>
+                                    {pag > 0 && <div className="text-[10px] text-emerald-700">Abonado: C$ {pag.toFixed(2)}</div>}
+                                    <div className={`font-black text-sm ${isPaid ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                      Saldo: C$ {sal.toFixed(2)}
+                                    </div>
+                                  </div>
+                                </div>
+                                {abonos.length > 0 && (
+                                  <div className="pt-1.5 border-t border-gray-100 space-y-1">
+                                    <div className="text-[10px] font-black uppercase text-emerald-800">Historial de Abonos:</div>
+                                    {abonos.map((ab, idx) => (
+                                      <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-emerald-50/60 border border-emerald-100 rounded-lg px-2 py-1">
+                                        <span className="text-gray-700">
+                                          {ab.fecha ? formatDateNI(ab.fecha) : '-'} · <strong>{ab.metodo_pago || 'Efectivo'}</strong>
+                                          {ab.referencia ? ` (Ref: ${ab.referencia})` : ''}
+                                          {ab.usuario ? ` · ${ab.usuario}` : ''}
+                                        </span>
+                                        <span className="font-mono font-black text-emerald-700">+ C$ {Number(ab.monto || 0).toFixed(2)}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Deudas de Empleado (RRHH) si aplica */}
+                    {(selectedClienteObj._isEmpleadoVinculado || selectedClienteObj.id_empleado || activeStatementData.empRows.length > 0) && (
+                      <div className="space-y-2 pt-2 border-t border-gray-200">
+                        <h3 className="text-xs font-black uppercase text-purple-800 flex items-center gap-1.5">
+                          <UserCheck size={14} className="text-purple-600" />
+                          Deudas de Empleado — RRHH ({activeStatementData.filteredEmpRows.length})
+                        </h3>
+                        {activeStatementData.filteredEmpRows.length === 0 ? (
+                          <div className="p-3 text-center text-xs text-gray-400 bg-purple-50/30 rounded-xl border border-purple-100">
+                            No hay deudas de empleado en este filtro.
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {activeStatementData.filteredEmpRows.map(d => {
+                              const orig = Number(d.monto_total || 0);
+                              const sal = Number(d.saldo_pendiente || 0);
+                              const pag = Math.max(0, Math.round((orig - sal) * 100) / 100);
+                              const isPaid = d.estado === 'Pagado' || sal <= 0;
+                              const abonos = Array.isArray(d.historial_abonos)
+                                ? d.historial_abonos
+                                : (d.historial_abonos && typeof d.historial_abonos === 'object' ? Object.values(d.historial_abonos) : []);
+
+                              return (
+                                <div key={d.id} className="border border-purple-200 rounded-xl p-3 bg-purple-50/20 space-y-1.5 text-xs">
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="space-y-0.5 min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
+                                          {d.tipo || 'Deuda'}
+                                        </span>
+                                        <span className="text-[11px] text-gray-500 font-mono">
+                                          {d.fecha_creacion ? formatDateNI(d.fecha_creacion) : '-'}
+                                        </span>
+                                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                                          {isPaid ? 'Pagado' : 'Activo'}
+                                        </span>
+                                      </div>
+                                      <div className="text-gray-700">{d.motivo || 'Sin detalle'}</div>
+                                      {d.desembolso_etiqueta && (
+                                        <div className="text-[10px] text-gray-500">Origen: {d.desembolso_etiqueta}</div>
+                                      )}
+                                    </div>
+                                    <div className="text-right font-mono shrink-0">
+                                      <div className="text-[10px] text-gray-400">Orig: C$ {orig.toFixed(2)}</div>
+                                      {pag > 0 && <div className="text-[10px] text-emerald-700">Abonado: C$ {pag.toFixed(2)}</div>}
+                                      <div className={`font-black text-sm ${isPaid ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                        Saldo: C$ {sal.toFixed(2)}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  {abonos.length > 0 && (
+                                    <div className="pt-1.5 border-t border-purple-100 space-y-1">
+                                      <div className="text-[10px] font-black uppercase text-emerald-800">Historial de Abonos:</div>
+                                      {abonos.map((ab, idx) => (
+                                        <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white border border-emerald-100 rounded-lg px-2 py-1">
+                                          <span className="text-gray-700">
+                                            {ab.fecha ? formatDateNI(ab.fecha) : '-'} · <strong>{ab.metodo_pago || 'Efectivo'}</strong>
+                                            {ab.referencia ? ` (Ref: ${ab.referencia})` : ''}
+                                          </span>
+                                          <span className="font-mono font-black text-emerald-700">+ C$ {Number(ab.monto || 0).toFixed(2)}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-5 py-2 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs sm:text-sm cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
                 <div>
@@ -802,6 +1303,7 @@ export default function Clientes() {
                 <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold shadow-md shadow-blue-200 transition-all active:scale-95 text-xs sm:text-sm">Guardar Privilegios</button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

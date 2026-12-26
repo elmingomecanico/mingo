@@ -232,7 +232,8 @@ export async function payEmployeeDebt({
   referencia = '',
   observacion = '',
   usuario = 'Administrador',
-  sucursal = 'SUC-01'
+  sucursal = 'SUC-01',
+  skipRecalc = false
 }) {
   if (!deuda?.id) throw new Error('Registro de deuda inválido.');
   const montoNum = round2(monto);
@@ -391,11 +392,93 @@ export async function payEmployeeDebt({
 
   await update(ref(rtdb), updates);
 
-  if (esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
+  if (!skipRecalc && esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
     await recalculateTurnoTotals(turnoObj.id);
   }
 
   return { nuevoSaldo: saldoRestante, movCajaKey, contKey };
+}
+
+/**
+ * Registra un abono o liquidación consolidada (FIFO: más antigua primero)
+ * sobre varias deudas/préstamos/adelantos de un mismo empleado.
+ */
+export async function payEmployeeDebtGroup({
+  deudaItems = [],
+  empleadoNombre = '',
+  monto,
+  metodoPago = 'Efectivo',
+  destinoEfectivo = '',
+  turnoObj = null,
+  cuentaBancariaObj = null,
+  referencia = '',
+  observacion = '',
+  usuario = 'Caja POS',
+  sucursal = 'SUC-01'
+}) {
+  const sorted = (deudaItems || [])
+    .filter((d) => d && (d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0)
+    .sort((a, b) => new Date(a.fecha_creacion || 0) - new Date(b.fecha_creacion || 0));
+
+  if (sorted.length === 0) throw new Error('No hay deudas pendientes para abonar.');
+  const totalPendiente = round2(sorted.reduce((s, d) => s + Number(d.saldo_pendiente || 0), 0));
+  const montoNum = round2(monto);
+  if (!montoNum || montoNum <= 0) throw new Error('El abono debe ser mayor a 0.');
+  if (montoNum > totalPendiente + 0.009) {
+    throw new Error(`El abono (C$ ${montoNum.toFixed(2)}) supera el saldo total pendiente (C$ ${totalPendiente.toFixed(2)}).`);
+  }
+
+  const normMetodo = normalizePaymentMethod(metodoPago);
+  const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+  const esEfectivo = !esBancario && normMetodo === 'Efectivo';
+
+  if (esEfectivo && !destinoEfectivo) {
+    throw new Error('Selecciona obligatoriamente a dónde ingresa el efectivo.');
+  }
+  if (esEfectivo && destinoEfectivo === 'caja_pos' && !turnoObj?.id) {
+    throw new Error('Selecciona el turno de Caja POS donde ingresa el efectivo.');
+  }
+  if (esBancario && !cuentaBancariaObj?.id) {
+    throw new Error('Selecciona la cuenta bancaria donde ingresó el pago.');
+  }
+
+  const obsFinal = observacion?.trim() ? `${observacion.trim()} (Abono consolidado)` : 'Abono consolidado a cuenta';
+  let remaining = montoNum;
+  const appliedList = [];
+
+  for (const item of sorted) {
+    if (remaining <= 0.009) break;
+    const itemSaldo = round2(item.saldo_pendiente);
+    if (itemSaldo <= 0) continue;
+    const applied = round2(Math.min(remaining, itemSaldo));
+    const res = await payEmployeeDebt({
+      deuda: item,
+      empleadoNombre: empleadoNombre || item.nombre_empleado || 'Empleado',
+      monto: applied,
+      metodoPago,
+      destinoEfectivo,
+      turnoObj,
+      cuentaBancariaObj,
+      referencia,
+      observacion: obsFinal,
+      usuario,
+      sucursal: item.sucursal || sucursal,
+      skipRecalc: true
+    });
+    appliedList.push({ id: item.id, tipo: item.tipo, applied, nuevoSaldo: res.nuevoSaldo });
+    remaining = round2(remaining - applied);
+  }
+
+  if (esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
+    await recalculateTurnoTotals(turnoObj.id);
+  }
+
+  const totalApplied = round2(appliedList.reduce((s, x) => s + x.applied, 0));
+  return {
+    appliedList,
+    totalApplied,
+    saldoRestanteEmpleado: round2(Math.max(0, totalPendiente - totalApplied))
+  };
 }
 
 /**
@@ -413,7 +496,8 @@ export async function payCustomerCxC({
   referencia = '',
   observacion = '',
   usuario = 'Caja POS',
-  sucursal = 'SUC-01'
+  sucursal = 'SUC-01',
+  skipRecalc = false
 }) {
   if (!cxc?.id) throw new Error('Cuenta por cobrar inválida.');
   const montoNum = round2(monto);
@@ -570,11 +654,100 @@ export async function payCustomerCxC({
 
   await update(ref(rtdb), updates);
 
-  if (esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
+  if (!skipRecalc && esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
     await recalculateTurnoTotals(turnoObj.id);
   }
 
   return { nuevoSaldo: saldoRestante, movCajaKey, contKey };
+}
+
+/**
+ * Registra un abono o liquidación consolidada (FIFO: más antigua primero)
+ * sobre varias cuentas por cobrar (CxC) de un mismo cliente.
+ * Invoca `payCustomerCxC` por factura afectada para preservar el emparejamiento
+ * 1-a-1 con `movimientos_contables` y evitar duplicados en Contabilidad.
+ */
+export async function payCustomerCxCGroup({
+  cxcItems = [],
+  clienteNombre = '',
+  monto,
+  metodoPago = 'Efectivo',
+  destinoEfectivo = '',
+  turnoObj = null,
+  cuentaBancariaObj = null,
+  referencia = '',
+  observacion = '',
+  usuario = 'Caja POS',
+  sucursal = 'SUC-01'
+}) {
+  const sorted = (cxcItems || [])
+    .filter((c) => c && c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
+    .sort((a, b) => new Date(a.fecha_emision || 0) - new Date(b.fecha_emision || 0));
+
+  if (sorted.length === 0) throw new Error('No hay facturas pendientes para abonar.');
+  const totalPendiente = round2(sorted.reduce((s, c) => s + Number(c.saldo_pendiente || 0), 0));
+  const montoNum = round2(monto);
+  if (!montoNum || montoNum <= 0) throw new Error('El abono debe ser mayor a 0.');
+  if (montoNum > totalPendiente + 0.009) {
+    throw new Error(`El abono (C$ ${montoNum.toFixed(2)}) supera el saldo total pendiente (C$ ${totalPendiente.toFixed(2)}).`);
+  }
+
+  const normMetodo = normalizePaymentMethod(metodoPago);
+  const esBancario = normMetodo === 'Transferencia' || normMetodo === 'Tarjeta' || normMetodo === 'Cheque';
+  const esEfectivo = !esBancario && normMetodo === 'Efectivo';
+
+  if (esEfectivo && !destinoEfectivo) {
+    throw new Error('Selecciona obligatoriamente a dónde ingresa el efectivo.');
+  }
+  if (esEfectivo && destinoEfectivo === 'caja_pos' && !turnoObj?.id) {
+    throw new Error('Selecciona el turno de Caja POS donde ingresa el efectivo.');
+  }
+  if (esBancario && !cuentaBancariaObj?.id) {
+    throw new Error('Selecciona la cuenta bancaria donde ingresó el pago.');
+  }
+
+  const obsFinal = observacion?.trim() ? `${observacion.trim()} (Abono consolidado)` : 'Abono consolidado a cuenta';
+  let remaining = montoNum;
+  const appliedList = [];
+
+  for (const item of sorted) {
+    if (remaining <= 0.009) break;
+    const itemSaldo = round2(item.saldo_pendiente);
+    if (itemSaldo <= 0) continue;
+    const applied = round2(Math.min(remaining, itemSaldo));
+    const res = await payCustomerCxC({
+      cxc: item,
+      clienteNombre: clienteNombre || item.nombre_cliente || 'Cliente',
+      monto: applied,
+      metodoPago,
+      destinoEfectivo,
+      turnoObj,
+      cuentaBancariaObj,
+      referencia,
+      observacion: obsFinal,
+      usuario,
+      sucursal: item.sucursal || sucursal,
+      skipRecalc: true
+    });
+    appliedList.push({
+      id: item.id,
+      numero_factura: item.numero_factura || item.id,
+      applied,
+      nuevoSaldo: res.nuevoSaldo
+    });
+    remaining = round2(remaining - applied);
+  }
+
+  if (esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
+    await recalculateTurnoTotals(turnoObj.id);
+  }
+
+  const totalApplied = round2(appliedList.reduce((s, x) => s + x.applied, 0));
+  return {
+    appliedList,
+    totalApplied,
+    saldoRestanteCliente: round2(Math.max(0, totalPendiente - totalApplied))
+  };
 }
 
 /**

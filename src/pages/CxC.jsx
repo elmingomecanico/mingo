@@ -2,13 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import {
-  Wallet, Search, DollarSign, CheckCircle2, AlertCircle, Plus, BookOpen, Edit2, Trash2, UserPlus, User, Landmark
+  Wallet, Search, DollarSign, CheckCircle2, AlertCircle, Plus, BookOpen, Edit2, Trash2, UserPlus, User, Landmark,
+  ChevronDown, ChevronUp, Users, List
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { logSystemAudit } from '../utils/integrityService';
-import { recalculateTurnoTotals, getSelectableTurnos } from '../utils/cashTurnoService';
+import { recalculateTurnoTotals, getSelectableTurnos, payCustomerCxCGroup } from '../utils/cashTurnoService';
+import { normPersonText } from '../utils/clientEmployeeMatch';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatDateNI
@@ -46,9 +48,13 @@ export default function CxC() {
   const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
   const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
   const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
+  const [vistaMode, setVistaMode] = useState('clientes'); // 'clientes' | 'facturas'
+  const [expandedClientes, setExpandedClientes] = useState({});
 
-  // Modal de Abono
+  // Modal de Abono (individual o consolidado por cliente)
   const [abonoModal, setAbonoModal] = useState(null);
+  const [abonoGroupModal, setAbonoGroupModal] = useState(null);
+  const [abonoSubmitting, setAbonoSubmitting] = useState(false);
   const [montoAbono, setMontoAbono] = useState('');
   const [metodoPagoAbono, setMetodoPagoAbono] = useState('Efectivo');
   const [destinoEfectivoAbono, setDestinoEfectivoAbono] = useState('');
@@ -482,6 +488,71 @@ export default function CxC() {
     }
   };
 
+  const handleAbonarGrupo = async (e) => {
+    e.preventDefault();
+    if (!abonoGroupModal || abonoSubmitting) return;
+    const monto = Number(montoAbono);
+    if (!monto || monto <= 0) return toast.error('El abono debe ser mayor a 0');
+    if (monto > Number(abonoGroupModal.totalPendiente || 0) + 0.009) {
+      return toast.error('El abono no puede superar el saldo total pendiente del cliente');
+    }
+    const esEfectivo = metodoPagoAbono === 'Efectivo';
+    const esBancario = metodoPagoAbono === 'Transferencia' || metodoPagoAbono === 'Tarjeta';
+    if (esEfectivo && !destinoEfectivoAbono) {
+      return toast.error('Selecciona obligatoriamente a dónde ingresa el efectivo.');
+    }
+    if (esEfectivo && destinoEfectivoAbono === 'caja_pos' && !turnoAbonoId) {
+      return toast.error('Selecciona el turno de Caja POS donde ingresa el efectivo.');
+    }
+    if (esBancario && cuentasBancarias.length > 0 && !cuentaBancariaAbonoId) {
+      return toast.error('Selecciona la cuenta bancaria donde ingresó el pago.');
+    }
+
+    const turnoObj = esEfectivo && destinoEfectivoAbono === 'caja_pos'
+      ? turnosCaja.find(t => t.id === turnoAbonoId) || null
+      : null;
+    const cuentaObj = esBancario
+      ? cuentasBancarias.find(c => c.id === cuentaBancariaAbonoId) || null
+      : null;
+
+    setAbonoSubmitting(true);
+    const toastId = toast.loading('Aplicando abono consolidado (FIFO)...');
+    try {
+      const pendingItems = abonoGroupModal.items.filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0);
+      const res = await payCustomerCxCGroup({
+        cxcItems: pendingItems,
+        clienteNombre: abonoGroupModal.clienteNombre,
+        monto,
+        metodoPago: metodoPagoAbono,
+        destinoEfectivo: destinoEfectivoAbono,
+        turnoObj,
+        cuentaBancariaObj: cuentaObj,
+        referencia: referenciaAbono,
+        observacion: observacionAbono,
+        usuario: user?.nombre_completo || user?.usuario || 'Caja',
+        sucursal: abonoGroupModal.sucursales?.[0] || sucursalActiva || 'SUC-01'
+      });
+      toast.success(
+        res.saldoRestanteCliente <= 0.009
+          ? `Cuenta de ${abonoGroupModal.clienteNombre} liquidada (${res.appliedList.length} facturas)`
+          : `Abono aplicado a ${res.appliedList.length} factura(s). Saldo restante: C$ ${res.saldoRestanteCliente.toFixed(2)}`,
+        { id: toastId }
+      );
+      setAbonoGroupModal(null);
+      setMontoAbono('');
+      setMetodoPagoAbono('Efectivo');
+      setDestinoEfectivoAbono('');
+      setTurnoAbonoId('');
+      setCuentaBancariaAbonoId('');
+      setReferenciaAbono('');
+      setObservacionAbono('');
+    } catch (err) {
+      toast.error('Error al registrar abono consolidado: ' + err.message, { id: toastId });
+    } finally {
+      setAbonoSubmitting(false);
+    }
+  };
+
   const dateFilterParams = {
     periodo: filtroPeriodo,
     fechaEspecifica,
@@ -519,6 +590,90 @@ export default function CxC() {
   const totalPendienteFiltrado = pendientesFiltrados.reduce((acc, curr) => acc + Number(curr.saldo_pendiente || 0), 0);
   const scopeLabel = `${formatSucursalLabel(filtroSucursal, sucursalesList)} • ${getPeriodLabel(dateFilterParams)}`;
 
+  // Agrupación unificada por cliente
+  const groupedByCliente = (() => {
+    const map = new Map();
+    const now = new Date();
+    filtered.forEach(cxc => {
+      const nombre = clientesMap[cxc.id_cliente] || cxc.nombre_cliente || 'Cliente Desconocido';
+      const key = cxc.id_cliente ? `ID:${cxc.id_cliente}` : `NAME:${normPersonText(nombre)}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          clienteId: cxc.id_cliente || null,
+          clienteNombre: nombre,
+          sucursales: new Set(),
+          items: [],
+          totalOriginal: 0,
+          totalPendiente: 0,
+          pendientesCount: 0,
+          hasVencida: false
+        });
+      }
+      const g = map.get(key);
+      g.sucursales.add(getDocBranch(cxc));
+      g.items.push(cxc);
+      const orig = Number(cxc.monto_total || 0);
+      const pend = Number(cxc.saldo_pendiente || 0);
+      g.totalOriginal += orig;
+      if (cxc.estado !== 'Pagado' && pend > 0) {
+        g.totalPendiente += pend;
+        g.pendientesCount += 1;
+        if (cxc.fecha_vencimiento && new Date(cxc.fecha_vencimiento) < now) {
+          g.hasVencida = true;
+        }
+      }
+    });
+
+    return Array.from(map.values())
+      .map(g => {
+        const sortedItems = g.items.sort((a, b) => new Date(b.fecha_emision || 0) - new Date(a.fecha_emision || 0));
+        const totalOriginal = Math.round(g.totalOriginal * 100) / 100;
+        const totalPendiente = Math.round(g.totalPendiente * 100) / 100;
+        const totalAbonado = Math.max(0, Math.round((totalOriginal - totalPendiente) * 100) / 100);
+        return {
+          ...g,
+          sucursales: Array.from(g.sucursales),
+          items: sortedItems,
+          totalCount: sortedItems.length,
+          totalOriginal,
+          totalPendiente,
+          totalAbonado
+        };
+      })
+      .sort((a, b) => {
+        if (a.totalPendiente > 0 && b.totalPendiente <= 0) return -1;
+        if (b.totalPendiente > 0 && a.totalPendiente <= 0) return 1;
+        return b.totalPendiente - a.totalPendiente || a.clienteNombre.localeCompare(b.clienteNombre);
+      });
+  })();
+
+  const toggleClienteExpand = (key) => {
+    setExpandedClientes(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const getCxcConcepto = (cxc) => {
+    if (cxc.concepto && String(cxc.concepto).trim()) return String(cxc.concepto).trim();
+    const ventaRel = cxc.id_factura ? ventasMap[cxc.id_factura] : null;
+    if (Array.isArray(ventaRel?.items) && ventaRel.items.length > 0) {
+      return ventaRel.items
+        .map(i => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`)
+        .join(', ');
+    }
+    return '';
+  };
+
+  const openGroupAbonoModal = (grupo) => {
+    setAbonoGroupModal(grupo);
+    setMontoAbono(Number(grupo.totalPendiente || 0).toFixed(2));
+    setMetodoPagoAbono('Efectivo');
+    setDestinoEfectivoAbono('');
+    setTurnoAbonoId('');
+    setCuentaBancariaAbonoId('');
+    setReferenciaAbono('');
+    setObservacionAbono('');
+  };
+
   const getBranchBadge = (branchId) => {
     const found = sucursalesList.find(s => s.id === branchId);
     if (!found) return branchId;
@@ -551,6 +706,27 @@ export default function CxC() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 justify-end">
+            <div className="inline-flex rounded-xl border border-gray-200 bg-gray-100 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setVistaMode('clientes')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                  vistaMode === 'clientes' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <Users size={13} /> Por Cliente ({groupedByCliente.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setVistaMode('facturas')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                  vistaMode === 'facturas' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <List size={13} /> Por Factura ({filtered.length})
+              </button>
+            </div>
+
             <select
               value={filtroSucursal}
               onChange={(e) => setFiltroSucursal(e.target.value)}
@@ -628,7 +804,241 @@ export default function CxC() {
         </div>
 
         <div className="flex-1 min-h-0 erp-grid-scroll">
-          <table className="w-full text-left text-xs sm:text-sm border-collapse whitespace-nowrap">
+          {vistaMode === 'clientes' ? (
+            <table className="w-full text-left text-xs sm:text-sm border-collapse whitespace-nowrap">
+              <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
+                <tr>
+                  <th className="p-3.5">Cliente</th>
+                  <th className="p-3.5">Sucursal</th>
+                  <th className="p-3.5">Facturas / Folios</th>
+                  <th className="p-3.5 text-right">Original Total</th>
+                  <th className="p-3.5 text-right">Saldo Pendiente</th>
+                  <th className="p-3.5 text-center">Estado</th>
+                  <th className="p-3.5 text-center">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {loading ? (
+                  <tr><td colSpan="7" className="p-8 text-center text-gray-400">Cargando cuentas...</td></tr>
+                ) : groupedByCliente.length === 0 ? (
+                  <tr><td colSpan="7" className="p-8 text-center text-gray-400">No hay cuentas por cobrar con estos filtros.</td></tr>
+                ) : (
+                  groupedByCliente.map(g => {
+                    const isExp = Boolean(expandedClientes[g.key]);
+                    const isPaid = g.totalPendiente <= 0.009;
+                    return (
+                      <React.Fragment key={g.key}>
+                        <tr
+                          className="hover:bg-blue-50/40 transition-colors cursor-pointer"
+                          onClick={() => toggleClienteExpand(g.key)}
+                        >
+                          <td className="p-3.5 whitespace-normal min-w-[190px] max-w-[260px]">
+                            <div className="font-bold text-gray-900 flex items-center gap-1.5">
+                              {isExp ? <ChevronUp size={15} className="text-blue-600 shrink-0" /> : <ChevronDown size={15} className="text-gray-400 shrink-0" />}
+                              <span>{g.clienteNombre}</span>
+                            </div>
+                            <div className="text-[11px] text-gray-500 pl-5 mt-0.5">
+                              {g.pendientesCount > 0
+                                ? `${g.pendientesCount} pendiente(s) de ${g.totalCount} reg.`
+                                : `${g.totalCount} factura(s) pagada(s)`}
+                              {g.totalAbonado > 0 && ` • Abonado: C$ ${g.totalAbonado.toFixed(2)}`}
+                            </div>
+                          </td>
+                          <td className="p-3.5">
+                            <div className="flex flex-wrap gap-1">
+                              {g.sucursales.map(bId => (
+                                <span key={bId} className="bg-gray-100 text-gray-700 font-semibold px-2 py-0.5 rounded text-[11px]">
+                                  {getBranchBadge(bId)}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="p-3.5 whitespace-normal max-w-[260px]">
+                            <div className="flex flex-wrap gap-1">
+                              {g.items.slice(0, 4).map(it => (
+                                <span
+                                  key={it.id}
+                                  className={`font-mono font-bold text-[10px] px-1.5 py-0.5 rounded border ${
+                                    it.estado === 'Pagado'
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 line-through opacity-75'
+                                      : 'bg-blue-50 text-blue-700 border-blue-200'
+                                  }`}
+                                >
+                                  {it.numero_factura}
+                                </span>
+                              ))}
+                              {g.items.length > 4 && (
+                                <span className="text-[10px] font-bold text-gray-400 self-center">+{g.items.length - 4} más</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-3.5 text-right text-gray-600 font-medium font-mono">
+                            C$ {g.totalOriginal.toFixed(2)}
+                          </td>
+                          <td className="p-3.5 text-right font-black text-base font-mono">
+                            <span className={isPaid ? 'text-emerald-600' : 'text-rose-600'}>
+                              C$ {g.totalPendiente.toFixed(2)}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-center">
+                            {isPaid ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold text-xs bg-green-100 text-green-700">
+                                <CheckCircle2 size={13} /> Al día
+                              </span>
+                            ) : g.hasVencida ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold text-xs bg-red-100 text-red-700">
+                                <AlertCircle size={13} /> Vencida
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold text-xs bg-amber-100 text-amber-700">
+                                Pendiente
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-center" onClick={e => e.stopPropagation()}>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => toggleClienteExpand(g.key)}
+                                className="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs cursor-pointer"
+                              >
+                                {isExp ? 'Ocultar' : 'Detalle'}
+                              </button>
+                              {!isPaid && (
+                                <button
+                                  type="button"
+                                  onClick={() => openGroupAbonoModal(g)}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs cursor-pointer"
+                                >
+                                  Abonar Cuenta
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+
+                        {isExp && (
+                          <tr className="bg-slate-50/90">
+                            <td colSpan="7" className="p-3 sm:p-4">
+                              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                                <div className="px-3.5 py-2 bg-slate-100/80 border-b border-slate-200 text-[11px] font-black uppercase text-slate-600 flex items-center justify-between">
+                                  <span>Detalle completo de {g.clienteNombre} ({g.items.length} registros)</span>
+                                  <span className="text-rose-600">Pendiente total: C$ {g.totalPendiente.toFixed(2)}</span>
+                                </div>
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-left text-xs border-collapse">
+                                    <thead className="bg-gray-50 text-gray-500 border-b border-gray-100">
+                                      <tr>
+                                        <th className="px-3 py-2">Folio / Origen</th>
+                                        <th className="px-3 py-2">Emisión</th>
+                                        <th className="px-3 py-2">Concepto / Productos</th>
+                                        <th className="px-3 py-2 text-right">Original</th>
+                                        <th className="px-3 py-2 text-right">Abonado</th>
+                                        <th className="px-3 py-2 text-right">Saldo</th>
+                                        <th className="px-3 py-2 text-center">Estado</th>
+                                        <th className="px-3 py-2 text-center">Acciones</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100">
+                                      {g.items.map(cxc => {
+                                        const isVenc = cxc.fecha_vencimiento && new Date(cxc.fecha_vencimiento) < new Date() && cxc.estado === 'Pendiente';
+                                        const isMan = Boolean(cxc.es_manual || cxc.es_saldo_inicial || cxc.origen === 'saldo_inicial_cuaderno' || cxc.origen === 'manual');
+                                        const isCuad = Boolean(cxc.es_saldo_inicial || cxc.origen === 'saldo_inicial_cuaderno');
+                                        const orig = Number(cxc.monto_total || 0);
+                                        const sal = Number(cxc.saldo_pendiente || 0);
+                                        const abonado = Math.max(0, Math.round((orig - sal) * 100) / 100);
+                                        const concepto = getCxcConcepto(cxc);
+                                        const abonos = Array.isArray(cxc.historial_abonos)
+                                          ? cxc.historial_abonos
+                                          : (cxc.historial_abonos && typeof cxc.historial_abonos === 'object' ? Object.values(cxc.historial_abonos) : []);
+
+                                        return (
+                                          <React.Fragment key={cxc.id}>
+                                            <tr className="hover:bg-gray-50">
+                                              <td className="px-3 py-2">
+                                                <div className="font-mono font-bold text-blue-700">{cxc.numero_factura}</div>
+                                                {isCuad && <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">Cuaderno</span>}
+                                                {!isCuad && isMan && <span className="text-[10px] font-bold bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded">Manual</span>}
+                                              </td>
+                                              <td className="px-3 py-2 text-gray-600">{cxc.fecha_emision ? formatDateNI(cxc.fecha_emision) : '-'}</td>
+                                              <td className="px-3 py-2 whitespace-normal min-w-[180px] max-w-[300px] text-gray-700">{concepto || '-'}</td>
+                                              <td className="px-3 py-2 text-right font-mono text-gray-600">C$ {orig.toFixed(2)}</td>
+                                              <td className="px-3 py-2 text-right font-mono text-emerald-700">C$ {abonado.toFixed(2)}</td>
+                                              <td className="px-3 py-2 text-right font-mono font-black text-amber-700">C$ {sal.toFixed(2)}</td>
+                                              <td className="px-3 py-2 text-center">
+                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                  cxc.estado === 'Pagado' ? 'bg-green-100 text-green-700' : isVenc ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
+                                                }`}>
+                                                  {cxc.estado === 'Pagado' ? 'Pagado' : isVenc ? 'Vencida' : 'Pendiente'}
+                                                </span>
+                                              </td>
+                                              <td className="px-3 py-2 text-center">
+                                                <div className="inline-flex items-center gap-1">
+                                                  {cxc.estado !== 'Pagado' && sal > 0 && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => {
+                                                        setAbonoModal(cxc);
+                                                        setMontoAbono(cxc.saldo_pendiente);
+                                                        setMetodoPagoAbono('Efectivo');
+                                                        setDestinoEfectivoAbono('');
+                                                        setTurnoAbonoId('');
+                                                        setCuentaBancariaAbonoId('');
+                                                        setReferenciaAbono('');
+                                                        setObservacionAbono('');
+                                                      }}
+                                                      className="bg-blue-100 hover:bg-blue-200 text-blue-700 px-2 py-1 rounded font-bold text-[11px] cursor-pointer"
+                                                    >
+                                                      Abonar
+                                                    </button>
+                                                  )}
+                                                  {isMan && (
+                                                    <>
+                                                      <button type="button" onClick={() => openEditManualModal(cxc)} className="p-1 text-gray-500 hover:text-blue-600 cursor-pointer" title="Editar">
+                                                        <Edit2 size={13} />
+                                                      </button>
+                                                      {isAdminOrSuper && (
+                                                        <button type="button" onClick={() => handleDeleteManualCxc(cxc)} className="p-1 text-gray-400 hover:text-red-600 cursor-pointer" title="Eliminar">
+                                                          <Trash2 size={13} />
+                                                        </button>
+                                                      )}
+                                                    </>
+                                                  )}
+                                                </div>
+                                              </td>
+                                            </tr>
+                                            {abonos.length > 0 && (
+                                              <tr className="bg-emerald-50/30">
+                                                <td colSpan="8" className="px-4 py-1.5">
+                                                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-emerald-900">
+                                                    <span className="font-black uppercase">Abonos:</span>
+                                                    {abonos.map((ab, idx) => (
+                                                      <span key={idx} className="bg-white border border-emerald-200 px-2 py-0.5 rounded-full font-mono">
+                                                        {ab.fecha ? formatDateNI(ab.fecha) : '-'} · <strong>C$ {Number(ab.monto || 0).toFixed(2)}</strong> ({ab.metodo_pago || 'Efectivo'})
+                                                      </span>
+                                                    ))}
+                                                  </div>
+                                                </td>
+                                              </tr>
+                                            )}
+                                          </React.Fragment>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full text-left text-xs sm:text-sm border-collapse whitespace-nowrap">
             <thead className="bg-gray-50 text-gray-600 font-medium border-b border-gray-100">
               <tr>
                 <th className="p-4">Factura / Folio</th>
@@ -757,6 +1167,7 @@ export default function CxC() {
               )}
             </tbody>
           </table>
+          )}
         </div>
 
         <ModuleStatusBar
@@ -1013,6 +1424,183 @@ export default function CxC() {
           </div>
         </div>
       )}
+
+      {/* Modal de Abono Consolidado por Cliente (FIFO) */}
+      {abonoGroupModal && (() => {
+        const totalPend = Number(abonoGroupModal.totalPendiente || 0);
+        const pendingSorted = [...abonoGroupModal.items]
+          .filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
+          .sort((a, b) => new Date(a.fecha_emision || 0) - new Date(b.fecha_emision || 0));
+        let rem = Math.max(0, Number(montoAbono) || 0);
+        const preview = pendingSorted.map(it => {
+          const s = Number(it.saldo_pendiente || 0);
+          const apl = Math.round(Math.min(rem, s) * 100) / 100;
+          rem = Math.max(0, Math.round((rem - apl) * 100) / 100);
+          return { id: it.id, folio: it.numero_factura, fecha: it.fecha_emision, saldo: s, apl, queda: Math.max(0, Math.round((s - apl) * 100) / 100) };
+        });
+        const selectableTurnos = getSelectableTurnos(turnosCaja, {
+          includeClosedDays: isAdminOrSuper ? 14 : 0
+        });
+
+        return (
+          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in duration-200 overflow-hidden">
+            <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200">
+              <div className="p-4 sm:p-5 border-b border-emerald-100 flex justify-between items-center bg-emerald-50 shrink-0">
+                <div>
+                  <h2 className="text-base sm:text-lg font-black text-emerald-900">Abono Consolidado (FIFO)</h2>
+                  <p className="text-xs text-emerald-700 font-bold">{abonoGroupModal.clienteNombre}</p>
+                </div>
+                <button type="button" onClick={() => setAbonoGroupModal(null)} className="text-gray-400 hover:text-gray-600 font-bold text-xl leading-none cursor-pointer">&times;</button>
+              </div>
+
+              <form onSubmit={handleAbonarGrupo} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <p className="text-[10px] text-slate-500 font-bold uppercase">Deuda Total ({pendingSorted.length} fact.)</p>
+                      <p className="text-2xl font-black text-rose-600">C$ {totalPend.toFixed(2)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMontoAbono(totalPend.toFixed(2))}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-xs font-black cursor-pointer"
+                    >
+                      Liquidar Todo
+                    </button>
+                  </div>
+
+                  <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-2.5 space-y-1 max-h-36 overflow-y-auto">
+                    <p className="text-[10px] font-black text-emerald-900 uppercase">Aplicación automática (más antigua primero):</p>
+                    {preview.map(row => (
+                      <div key={row.id} className="flex items-center justify-between text-[11px] bg-white px-2 py-1 rounded border border-emerald-100 font-mono">
+                        <span className="font-bold text-blue-700 truncate">{row.folio}</span>
+                        <span className={row.apl > 0 ? 'font-black text-emerald-700' : 'text-gray-400'}>
+                          {row.apl > 0 ? `-${row.apl.toFixed(2)} (${row.queda <= 0.009 ? 'Paga' : `Q: ${row.queda.toFixed(2)}`})` : `Saldo ${row.saldo.toFixed(2)}`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Monto Total a Abonar (C$) *</label>
+                    <input
+                      required
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      max={totalPend}
+                      value={montoAbono}
+                      onChange={e => setMontoAbono(e.target.value)}
+                      className="w-full border-2 border-emerald-300 p-2.5 rounded-xl outline-none focus:border-emerald-500 text-lg font-black text-center text-emerald-800"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Método de Cobro</label>
+                    <select
+                      value={metodoPagoAbono}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setMetodoPagoAbono(val);
+                        if (val === 'Transferencia' || val === 'Tarjeta') {
+                          const defAcc = cuentasBancarias.find(c =>
+                            val === 'Tarjeta' ? c.recibir_tarjetas_pos : c.recibir_transferencias_pos
+                          ) || cuentasBancarias[0];
+                          setCuentaBancariaAbonoId(defAcc?.id || '');
+                          setDestinoEfectivoAbono('');
+                          setTurnoAbonoId('');
+                        } else {
+                          setCuentaBancariaAbonoId('');
+                        }
+                      }}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl outline-none focus:border-emerald-500 text-sm font-semibold bg-white"
+                    >
+                      <option value="Efectivo">Efectivo</option>
+                      <option value="Transferencia">Transferencia</option>
+                      <option value="Tarjeta">Tarjeta</option>
+                    </select>
+                  </div>
+
+                  {metodoPagoAbono === 'Efectivo' && (
+                    <div className="p-3 bg-emerald-50/80 rounded-xl border border-emerald-200 space-y-2">
+                      <label className="block text-[10px] font-black text-emerald-900 uppercase">
+                        Destino del Efectivo (Obligatorio) *
+                      </label>
+                      <select
+                        required
+                        value={destinoEfectivoAbono}
+                        onChange={e => setDestinoEfectivoAbono(e.target.value)}
+                        className={`w-full border p-2 rounded-lg bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 ${!destinoEfectivoAbono ? 'border-amber-400 ring-1 ring-amber-300' : 'border-emerald-300'}`}
+                      >
+                        <option value="">— Seleccione a dónde ingresa el efectivo —</option>
+                        <option value="caja_pos">🧾 Turno Caja POS (Suma al cierre de gaveta)</option>
+                        <option value="caja_gerencia">💵 Caja General / Gerencia (No afecta POS)</option>
+                      </select>
+                      {destinoEfectivoAbono === 'caja_pos' && (
+                        <select
+                          required
+                          value={turnoAbonoId}
+                          onChange={e => setTurnoAbonoId(e.target.value)}
+                          className="w-full border border-emerald-300 p-2 rounded-lg bg-white text-xs font-bold text-gray-800"
+                        >
+                          <option value="">— Seleccione turno POS —</option>
+                          {selectableTurnos.map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.codigo_caja || t.id_caja} ({t.numero_turno || t.id}) — {t.cajero_nombre || 'Cajero'} [{t.sucursal || 'SUC-01'}] {t.estado !== 'Abierta' ? '(Cerrada)' : '(Abierta)'}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+
+                  {(metodoPagoAbono === 'Transferencia' || metodoPagoAbono === 'Tarjeta') && (
+                    <div className="p-3 bg-blue-50/80 rounded-xl border border-blue-200 space-y-2">
+                      <select
+                        required
+                        value={cuentaBancariaAbonoId}
+                        onChange={e => setCuentaBancariaAbonoId(e.target.value)}
+                        className="w-full border border-blue-300 p-2 rounded-lg bg-white text-xs font-bold text-gray-800"
+                      >
+                        <option value="">— Seleccionar banco donde ingresó —</option>
+                        {cuentasBancarias.map(c => (
+                          <option key={c.id} value={c.id}>{c.alias} ({c.banco} - {c.moneda})</option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={referenciaAbono}
+                        onChange={e => setReferenciaAbono(e.target.value)}
+                        placeholder="Ref. / Minuta / Voucher (opcional)"
+                        className="w-full border border-blue-200 p-2 rounded-lg bg-white text-xs font-mono"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Nota / Recibo (Opcional)</label>
+                    <input
+                      type="text"
+                      value={observacionAbono}
+                      onChange={e => setObservacionAbono(e.target.value)}
+                      placeholder="Ej. Abono a cuenta general"
+                      className="w-full border border-gray-200 p-2.5 rounded-xl outline-none focus:border-emerald-500 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+                  <button type="button" onClick={() => setAbonoGroupModal(null)} className="px-4 py-2 rounded-xl text-gray-600 font-medium hover:bg-gray-100 text-sm cursor-pointer">Cancelar</button>
+                  <button type="submit" disabled={abonoSubmitting} className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 py-2 rounded-xl font-bold shadow-md text-sm cursor-pointer">
+                    {abonoSubmitting ? 'Aplicando...' : 'Aplicar Abono'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Modal de Abono */}
       {abonoModal && (
