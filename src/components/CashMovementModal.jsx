@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowUpRight, DollarSign, Printer, X, Check, History, AlertTriangle, FileText, UserCheck } from 'lucide-react';
+import { ArrowUpRight, DollarSign, Printer, X, Check, History, AlertTriangle, FileText, UserCheck, Plus } from 'lucide-react';
 import { ref, push, set, runTransaction, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
@@ -7,6 +7,12 @@ import { useReactToPrint } from 'react-to-print';
 import CashTicketPrinter from './CashTicketPrinter';
 import { formatTimeNI } from '../utils/dateUtils';
 import { isCashInflowMovement, recalculateTurnoTotals } from '../utils/cashTurnoService';
+import {
+  getDefaultCategoriesState,
+  subscribeAccountingCategories,
+  addAccountingCategory,
+  getActiveCategoryNames
+} from '../utils/accountingCategoriesService';
 
 export default function CashMovementModal({
   isOpen,
@@ -19,6 +25,12 @@ export default function CashMovementModal({
   const [moneda, setMoneda] = useState('NIO'); // 'NIO' | 'USD'
   const [monto, setMonto] = useState('');
   const [tipoCambio, setTipoCambio] = useState(36.6240);
+  const [categoriesState, setCategoriesState] = useState(() => getDefaultCategoriesState());
+  const [showAddCat, setShowAddCat] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [addingCat, setAddingCat] = useState(false);
+
+  const canManageCategories = currentUser?.rol === 'SuperAdmin' || currentUser?.rol === 'Administrador';
 
   useEffect(() => {
     const tcRef = ref(rtdb, 'configuracion/tasa_cambio');
@@ -29,7 +41,11 @@ export default function CashMovementModal({
         if (num > 0) setTipoCambio(num);
       }
     });
-    return () => unsub();
+    const unsubCats = subscribeAccountingCategories(setCategoriesState);
+    return () => {
+      unsub();
+      unsubCats();
+    };
   }, []);
   const [autorizadoPor, setAutorizadoPor] = useState('Gerencia');
   const [recibidoPor, setRecibidoPor] = useState('');
@@ -127,7 +143,12 @@ export default function CashMovementModal({
         fecha: movData.fecha,
         sucursal: movData.sucursal,
         tipo: 'Egreso',
-        categoria: tipo === 'Entrega a Gerencia' ? 'Retiro a Gerencia' : 'Caja Chica',
+        categoria:
+          tipo === 'Entrega a Gerencia'
+            ? 'Retiro a Gerencia'
+            : tipo === 'Gasto Menor / Caja Chica'
+              ? 'Caja Chica'
+              : tipo,
         concepto: `${tipo} - ${motivo.trim()} (Turno: ${activeTurno.numero_turno || 'N/A'})`,
         descripcion: `${tipo} - ${motivo.trim()} (Turno: ${activeTurno.numero_turno || 'N/A'})`,
         monto: montoCordobas,
@@ -221,10 +242,22 @@ export default function CashMovementModal({
                 </div>
 
                 {/* Tipo de Salida */}
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">
-                    Tipo de Salida / Retiro *
-                  </label>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-bold text-gray-700 uppercase">
+                      Tipo de Salida / Retiro *
+                    </label>
+                    {canManageCategories && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddCat((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
+                        title="Crear nueva categoría de salida sin salir de Caja POS"
+                      >
+                        <Plus size={12} /> Nueva categoría
+                      </button>
+                    )}
+                  </div>
                   <select
                     value={tipo}
                     onChange={e => setTipo(e.target.value)}
@@ -233,8 +266,83 @@ export default function CashMovementModal({
                     <option value="Entrega a Gerencia">Entrega a Gerencia (Retiro parcial de ventas)</option>
                     <option value="Gasto Menor / Caja Chica">Gasto Menor / Caja Chica (Repuestos, víveres, taller)</option>
                     <option value="Pago a Proveedor">Pago a Proveedor en Efectivo</option>
+                    {getActiveCategoryNames(categoriesState, 'Egreso')
+                      .filter((c) => ![
+                        'Retiro a Gerencia',
+                        'Caja Chica',
+                        'Entrega a Gerencia',
+                        'Gasto Menor / Caja Chica',
+                        'Pago a Proveedor',
+                        'Pago a Proveedor (Repuestos/Insumos)',
+                        'Otro Egreso Justificado'
+                      ].includes(c))
+                      .map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
                     <option value="Otro Egreso Justificado">Otro Egreso Justificado</option>
                   </select>
+                  {canManageCategories && showAddCat && (
+                    <div className="p-2.5 bg-rose-50/70 border border-rose-200 rounded-xl flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={newCatName}
+                        onChange={(e) => setNewCatName(e.target.value)}
+                        onKeyDown={async (e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setShowAddCat(false);
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (!newCatName.trim() || addingCat) return;
+                            setAddingCat(true);
+                            try {
+                              const created = await addAccountingCategory('Egreso', newCatName, categoriesState);
+                              setTipo(created);
+                              toast.success(`Categoría "${created}" creada y seleccionada`);
+                              setNewCatName('');
+                              setShowAddCat(false);
+                            } catch (err) {
+                              toast.error(err.message);
+                            } finally {
+                              setAddingCat(false);
+                            }
+                          }
+                        }}
+                        placeholder="Ej: Agente BAC — Retiro sin tarjeta"
+                        className="flex-1 min-w-0 border border-rose-300 bg-white px-2.5 py-1.5 rounded-lg text-xs outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={addingCat}
+                        onClick={async () => {
+                          if (!newCatName.trim() || addingCat) return toast.error('Escribe el nombre de la categoría.');
+                          setAddingCat(true);
+                          try {
+                            const created = await addAccountingCategory('Egreso', newCatName, categoriesState);
+                            setTipo(created);
+                            toast.success(`Categoría "${created}" creada y seleccionada`);
+                            setNewCatName('');
+                            setShowAddCat(false);
+                          } catch (err) {
+                            toast.error(err.message);
+                          } finally {
+                            setAddingCat(false);
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setShowAddCat(false); setNewCatName(''); }}
+                        className="p-1.5 rounded-lg text-gray-500 hover:bg-white cursor-pointer shrink-0"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )}
                   {tipo === 'Pago a Proveedor' && (
                     <p className="mt-1.5 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-2 leading-snug">
                       💡 <strong>¿Es abono a una factura ya registrada en CxP?</strong> Para rebajar la deuda del proveedor <em>y</em> la gaveta en un solo paso sin duplicar, regístralo desde <strong>Contabilidad → CxP</strong> eligiendo <strong>Turno Caja POS</strong>.

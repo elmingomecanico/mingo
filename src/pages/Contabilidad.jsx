@@ -7,7 +7,7 @@ import {
   Landmark, DollarSign, TrendingUp, TrendingDown, Plus, Minus, Search, 
   Calendar, CreditCard, Filter, ArrowUpRight, ArrowDownRight, FileText, 
   Printer, CheckCircle2, AlertCircle, Clock, Trash2, Tag, ShieldAlert,
-  Wallet, Building, PieChart, Scale, ArrowRightLeft, Building2, BookOpen, Edit2
+  Wallet, Building, PieChart, Scale, ArrowRightLeft, Building2, BookOpen, Edit2, Eye, EyeOff, Check, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
@@ -15,36 +15,21 @@ import Select from 'react-select';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BancosManager from '../components/contabilidad/BancosManager';
 import AsientoApertura from '../components/contabilidad/AsientoApertura';
+import CategoryQuickSelector from '../components/contabilidad/CategoryQuickSelector';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov, reassignSaleClientReferences, logSystemAudit } from '../utils/integrityService';
 import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, toNicaraguaDateTimeInput } from '../utils/dateUtils';
 import { isCashInflowMovement, recalculateTurnoTotals, getSelectableTurnos } from '../utils/cashTurnoService';
-
-const CATEGORIAS_GASTOS_DEFAULT = [
-  'Servicios Básicos (Luz, Agua, Internet)',
-  'Alquiler de Local',
-  'Pago a Proveedor (Repuestos/Insumos)',
-  'Combustible y Logística',
-  'Alimentación y Viáticos',
-  'Mantenimiento y Herramientas',
-  'Nómina y Adelantos de Salario',
-  'Comisiones a Mecánicos',
-  'Papelería y Suministros',
-  'Impuestos y Tasas Municipales',
-  'Publicidad y Marketing',
-  'Gastos y Comisiones Bancarias',
-  'Otros Gastos de Operación'
-];
-
-const CATEGORIAS_INGRESOS_DEFAULT = [
-  'Ventas Mostrador y Taller (POS)',
-  'Cobro de Crédito (CxC)',
-  'Inyección de Capital / Aporte Socio',
-  'Devolución de Proveedor',
-  'Asiento Inicial de Apertura',
-  'Otros Ingresos Extraordinarios'
-];
+import {
+  getDefaultCategoriesState,
+  subscribeAccountingCategories,
+  addAccountingCategory,
+  renameAccountingCategory,
+  toggleAccountingCategory,
+  deleteAccountingCategory,
+  getActiveCategoryNames
+} from '../utils/accountingCategoriesService';
 
 const VALID_CONTAB_TABS = ['flujo', 'bancos', 'apertura', 'cxp', 'resultados', 'categorias'];
 
@@ -88,6 +73,12 @@ export default function Contabilidad() {
   const [loading, setLoading] = useState(true);
 
   const isSuperAdmin = user?.rol === 'SuperAdmin';
+  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const [categoriesState, setCategoriesState] = useState(() => getDefaultCategoriesState());
+  const [catNewEgreso, setCatNewEgreso] = useState('');
+  const [catNewIngreso, setCatNewIngreso] = useState('');
+  const [catEditing, setCatEditing] = useState(null); // { tipo, id, nombre }
+  const [catBusy, setCatBusy] = useState(false);
   const [editMovModal, setEditMovModal] = useState(null);
   const [editMovForm, setEditMovForm] = useState({
     tipo: 'Egreso',
@@ -130,8 +121,8 @@ export default function Contabilidad() {
   // Modal para Nuevo Movimiento Manual (Ingreso o Gasto)
   const [isMovModalOpen, setIsMovModalOpen] = useState(false);
   const [movTipo, setMovTipo] = useState('Egreso'); // 'Ingreso' | 'Egreso'
-  const [movForm, setMovForm] = useState({
-    categoria: CATEGORIAS_GASTOS_DEFAULT[0],
+  const [movForm, setMovForm] = useState(() => ({
+    categoria: getActiveCategoryNames(getDefaultCategoriesState(), 'Egreso')[0] || 'Servicios Básicos (Luz, Agua, Internet)',
     concepto: '',
     monto: '',
     metodo_pago: 'Efectivo',
@@ -143,7 +134,7 @@ export default function Contabilidad() {
     beneficiario: '',
     sucursal: 'SUC-01',
     notas: ''
-  });
+  }));
 
   // Modal para Abono CxP
   const [abonoModal, setAbonoModal] = useState(null);
@@ -372,8 +363,11 @@ export default function Contabilidad() {
       setClientesList(snap.exists() ? Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })) : []);
     });
 
+    const unsubCats = subscribeAccountingCategories(setCategoriesState);
+
     return () => {
       unsubCli();
+      unsubCats();
       unsubProv(); unsubMov(); unsubVen(); unsubComp(); unsubCxp(); unsubCxc();
       unsubBanc(); unsubMovBanc(); unsubApertura(); unsubInv(); unsubProd();
       unsubSuc(); unsubTurnos(); unsubMovCaja(); unsubUsr();
@@ -1288,7 +1282,7 @@ export default function Contabilidad() {
       );
       setIsMovModalOpen(false);
       setMovForm({
-        categoria: movTipo === 'Ingreso' ? CATEGORIAS_INGRESOS_DEFAULT[0] : CATEGORIAS_GASTOS_DEFAULT[0],
+        categoria: getActiveCategoryNames(categoriesState, movTipo)[0] || '',
         concepto: '',
         monto: '',
         metodo_pago: 'Efectivo',
@@ -1709,7 +1703,7 @@ export default function Contabilidad() {
           <button
             onClick={() => {
               setMovTipo('Ingreso');
-              setMovForm(prev => ({ ...prev, categoria: CATEGORIAS_INGRESOS_DEFAULT[0], origen_efectivo: '', id_turno: '' }));
+              setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Ingreso')[0] || '', origen_efectivo: '', id_turno: '' }));
               setIsMovModalOpen(true);
             }}
             className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
@@ -1721,7 +1715,7 @@ export default function Contabilidad() {
           <button
             onClick={() => {
               setMovTipo('Egreso');
-              setMovForm(prev => ({ ...prev, categoria: CATEGORIAS_GASTOS_DEFAULT[0], origen_efectivo: '', id_turno: '' }));
+              setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Egreso')[0] || '', origen_efectivo: '', id_turno: '' }));
               setIsMovModalOpen(true);
             }}
             className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
@@ -2533,38 +2527,239 @@ export default function Contabilidad() {
               Catálogo de Cuentas y Categorías Contables
             </h2>
             <p className="text-xs text-gray-500">
-              Clasificación estructurada para control analítico de las entradas y salidas de capital.
+              {isAdminOrSuper
+                ? 'Agrega, renombra, oculta o elimina categorías. Los cambios se reflejan de inmediato en Contabilidad y Salidas de Caja POS.'
+                : 'Clasificación estructurada para control analítico de las entradas y salidas de capital.'}
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
-            <div>
-              <h3 className="font-bold text-rose-700 text-sm mb-3 flex items-center gap-1.5 border-b pb-2">
-                <Minus size={16} /> Categorías de Egresos y Gastos
-              </h3>
-              <ul className="space-y-2">
-                {CATEGORIAS_GASTOS_DEFAULT.map((cat, idx) => (
-                  <li key={idx} className="p-2.5 bg-gray-50 rounded-xl text-xs font-medium text-gray-700 flex items-center justify-between border border-gray-100">
-                    <span>{cat}</span>
-                    <span className="text-[10px] text-gray-400 font-mono">G-{idx+1}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            {[
+              {
+                tipo: 'Egreso',
+                title: 'Categorías de Egresos y Salidas',
+                items: categoriesState.egresos || [],
+                newVal: catNewEgreso,
+                setNewVal: setCatNewEgreso,
+                placeholder: 'Ej: Agente BAC — Retiro sin tarjeta',
+                titleColor: 'text-rose-700',
+                btnBg: 'bg-rose-600 hover:bg-rose-700',
+                prefix: 'G'
+              },
+              {
+                tipo: 'Ingreso',
+                title: 'Categorías de Ingresos y Entradas',
+                items: categoriesState.ingresos || [],
+                newVal: catNewIngreso,
+                setNewVal: setCatNewIngreso,
+                placeholder: 'Ej: Agente BAC — Comisión depósito',
+                titleColor: 'text-emerald-700',
+                btnBg: 'bg-emerald-600 hover:bg-emerald-700',
+                prefix: 'I'
+              }
+            ].map((col) => (
+              <div key={col.tipo} className="space-y-3">
+                <h3 className={`font-bold ${col.titleColor} text-sm flex items-center gap-1.5 border-b pb-2`}>
+                  {col.tipo === 'Egreso' ? <Minus size={16} /> : <Plus size={16} />}
+                  {col.title} ({col.items.length})
+                </h3>
 
-            <div>
-              <h3 className="font-bold text-emerald-700 text-sm mb-3 flex items-center gap-1.5 border-b pb-2">
-                <Plus size={16} /> Categorías de Ingresos y Entradas
-              </h3>
-              <ul className="space-y-2">
-                {CATEGORIAS_INGRESOS_DEFAULT.map((cat, idx) => (
-                  <li key={idx} className="p-2.5 bg-gray-50 rounded-xl text-xs font-medium text-gray-700 flex items-center justify-between border border-gray-100">
-                    <span>{cat}</span>
-                    <span className="text-[10px] text-gray-400 font-mono">I-{idx+1}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+                {isAdminOrSuper && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={col.newVal}
+                      onChange={(e) => col.setNewVal(e.target.value)}
+                      onKeyDown={async (e) => {
+                        if (e.key !== 'Enter') return;
+                        e.preventDefault();
+                        if (!col.newVal.trim() || catBusy) return;
+                        setCatBusy(true);
+                        try {
+                          const created = await addAccountingCategory(col.tipo, col.newVal, categoriesState);
+                          toast.success(`Categoría "${created}" agregada`);
+                          col.setNewVal('');
+                        } catch (err) {
+                          toast.error(err.message);
+                        } finally {
+                          setCatBusy(false);
+                        }
+                      }}
+                      placeholder={col.placeholder}
+                      className="flex-1 min-w-0 border border-gray-200 rounded-xl px-3 py-2 text-xs font-medium bg-gray-50 focus:bg-white outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={catBusy}
+                      onClick={async () => {
+                        if (!col.newVal.trim() || catBusy) return toast.error('Escribe el nombre de la categoría.');
+                        setCatBusy(true);
+                        try {
+                          const created = await addAccountingCategory(col.tipo, col.newVal, categoriesState);
+                          toast.success(`Categoría "${created}" agregada`);
+                          col.setNewVal('');
+                        } catch (err) {
+                          toast.error(err.message);
+                        } finally {
+                          setCatBusy(false);
+                        }
+                      }}
+                      className={`${col.btnBg} disabled:opacity-50 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0`}
+                    >
+                      <Plus size={14} /> Agregar
+                    </button>
+                  </div>
+                )}
+
+                <ul className="space-y-2">
+                  {col.items.map((cat, idx) => {
+                    const isEditingThis = catEditing?.tipo === col.tipo && catEditing?.id === cat.id;
+                    const isHidden = cat.activa === false;
+                    return (
+                      <li
+                        key={cat.id || idx}
+                        className={`p-2.5 rounded-xl text-xs flex items-center justify-between gap-2 border ${
+                          isHidden ? 'bg-gray-100 border-gray-200 text-gray-400' : 'bg-gray-50 border-gray-100 text-gray-700'
+                        }`}
+                      >
+                        {isEditingThis ? (
+                          <div className="flex items-center gap-1.5 flex-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={catEditing.nombre}
+                              onChange={(e) => setCatEditing(p => ({ ...p, nombre: e.target.value }))}
+                              onKeyDown={async (e) => {
+                                if (e.key === 'Escape') {
+                                  setCatEditing(null);
+                                } else if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (!catEditing.nombre.trim() || catBusy) return;
+                                  setCatBusy(true);
+                                  try {
+                                    const res = await renameAccountingCategory(col.tipo, cat.id, catEditing.nombre, categoriesState);
+                                    toast.success(`Renombrada a "${res.newName}"`);
+                                    setCatEditing(null);
+                                  } catch (err) {
+                                    toast.error(err.message);
+                                  } finally {
+                                    setCatBusy(false);
+                                  }
+                                }
+                              }}
+                              className="flex-1 min-w-0 border border-indigo-300 bg-white px-2.5 py-1 rounded-lg text-xs text-gray-900 outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={catBusy}
+                              onClick={async () => {
+                                if (!catEditing.nombre.trim() || catBusy) return;
+                                setCatBusy(true);
+                                try {
+                                  const res = await renameAccountingCategory(col.tipo, cat.id, catEditing.nombre, categoriesState);
+                                  toast.success(`Renombrada a "${res.newName}"`);
+                                  setCatEditing(null);
+                                } catch (err) {
+                                  toast.error(err.message);
+                                } finally {
+                                  setCatBusy(false);
+                                }
+                              }}
+                              className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                              title="Guardar nombre"
+                            >
+                              <Check size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCatEditing(null)}
+                              className="p-1.5 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-600 cursor-pointer"
+                              title="Cancelar"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className={`truncate font-medium ${isHidden ? 'line-through' : ''}`}>{cat.nombre}</span>
+                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                                isHidden ? 'bg-gray-200 text-gray-500' : 'bg-emerald-100 text-emerald-700'
+                              }`}>
+                                {isHidden ? 'Oculta' : 'Activa'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {isAdminOrSuper ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={catBusy}
+                                    onClick={() => setCatEditing({ tipo: col.tipo, id: cat.id, nombre: cat.nombre })}
+                                    className="p-1.5 rounded-lg hover:bg-indigo-50 text-gray-500 hover:text-indigo-600 cursor-pointer"
+                                    title="Renombrar categoría"
+                                  >
+                                    <Edit2 size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={catBusy}
+                                    onClick={async () => {
+                                      setCatBusy(true);
+                                      try {
+                                        const res = await toggleAccountingCategory(col.tipo, cat.id, categoriesState);
+                                        toast.success(res.activa ? `"${res.nombre}" activada` : `"${res.nombre}" ocultada de selectores`);
+                                      } catch (err) {
+                                        toast.error(err.message);
+                                      } finally {
+                                        setCatBusy(false);
+                                      }
+                                    }}
+                                    className="p-1.5 rounded-lg hover:bg-amber-50 text-gray-500 hover:text-amber-700 cursor-pointer"
+                                    title={isHidden ? 'Activar categoría' : 'Ocultar de los selectores'}
+                                  >
+                                    {isHidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={catBusy}
+                                    onClick={async () => {
+                                      const ok = await confirm({
+                                        title: '¿Eliminar categoría?',
+                                        message: `Se quitará "${cat.nombre}" de la lista de selectores. Los movimientos históricos que ya la usaron conservarán su nombre.`,
+                                        confirmText: 'Sí, Eliminar',
+                                        cancelText: 'Cancelar',
+                                        isDanger: true
+                                      });
+                                      if (!ok) return;
+                                      setCatBusy(true);
+                                      try {
+                                        await deleteAccountingCategory(col.tipo, cat.id, categoriesState);
+                                        toast.success(`"${cat.nombre}" eliminada`);
+                                      } catch (err) {
+                                        toast.error(err.message);
+                                      } finally {
+                                        setCatBusy(false);
+                                      }
+                                    }}
+                                    className="p-1.5 rounded-lg hover:bg-rose-50 text-gray-400 hover:text-rose-600 cursor-pointer"
+                                    title="Eliminar categoría"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="text-[10px] text-gray-400 font-mono">{col.prefix}-{idx + 1}</span>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -2657,18 +2852,15 @@ export default function Contabilidad() {
 
             <form onSubmit={handleSaveMovimiento} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Categoría *</label>
-                  <select
-                    value={movForm.categoria}
-                    onChange={e => setMovForm({ ...movForm, categoria: e.target.value })}
-                    className="w-full border border-gray-200 p-2.5 rounded-xl bg-gray-50 text-sm font-medium outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    {(movTipo === 'Ingreso' ? CATEGORIAS_INGRESOS_DEFAULT : CATEGORIAS_GASTOS_DEFAULT).map((c, i) => (
-                      <option key={i} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
+                <CategoryQuickSelector
+                  tipo={movTipo}
+                  value={movForm.categoria}
+                  onChange={(val) => setMovForm({ ...movForm, categoria: val })}
+                  categoriesState={categoriesState}
+                  canManage={isAdminOrSuper}
+                  label="Categoría *"
+                  required
+                />
 
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Concepto / Motivo *</label>
@@ -3300,27 +3492,14 @@ export default function Contabilidad() {
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Categoría</label>
-                  <select
-                    value={editMovForm.categoria}
-                    onChange={e => setEditMovForm(p => ({ ...p, categoria: e.target.value }))}
-                    className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold bg-white"
-                  >
-                    {[
-                      ...new Set([
-                        editMovForm.categoria,
-                        ...CATEGORIAS_GASTOS_DEFAULT,
-                        ...CATEGORIAS_INGRESOS_DEFAULT,
-                        'Retiro a Gerencia',
-                        'Caja Chica',
-                        'Pago a Proveedor (CxP)'
-                      ].filter(Boolean))
-                    ].map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                </div>
+                <CategoryQuickSelector
+                  tipo={editMovForm.tipo}
+                  value={editMovForm.categoria}
+                  onChange={(val) => setEditMovForm(p => ({ ...p, categoria: val }))}
+                  categoriesState={categoriesState}
+                  canManage={isAdminOrSuper}
+                  label="Categoría"
+                />
                 <div>
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Concepto / Descripción *</label>
                   <input
