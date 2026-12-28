@@ -58,3 +58,9 @@ export function formatDecimalUS(value, decimals = 2) {
     maximumFractionDigits: decimals
   });
 }
+
+/** Redondeo monetario seguro (2 decimales) sin drift IEEE 754. */
+export const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+/** Redondeo de cantidades (3 decimales). */
+export const round3 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 1000) / 1000;
+

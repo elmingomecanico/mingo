@@ -1,6 +1,20 @@
-import { ref, get, update } from 'firebase/database';
+import { ref, get, update, push } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { DEFAULT_CONSECUTIVOS } from '../components/catalogos/ConsecutivosManager';
+
+const appendMaintenanceAudit = (updates, accion, resumen, usuario = 'SuperAdmin') => {
+  const key = push(ref(rtdb, 'auditoria_sistema')).key;
+  updates[`auditoria_sistema/${key}`] = {
+    id: key,
+    fecha: new Date().toISOString(),
+    modulo: 'Mantenimiento',
+    accion,
+    referencia: 'BD_GLOBAL',
+    sucursal: 'GLOBAL',
+    usuario,
+    resumen
+  };
+};
 
 /**
  * Servicio de Mantenimiento, Auditoría de Códigos y Puesta a Cero
@@ -222,6 +236,11 @@ export async function fixDuplicateAndMissingCodes() {
   });
 
   if (fixedCount > 0) {
+    appendMaintenanceAudit(
+      updates,
+      'ESTANDARIZAR_CODIGOS_DUPLICADOS',
+      `Se estandarizaron ${fixedCount} códigos duplicados/vacíos en productos y servicios.`
+    );
     await update(ref(rtdb), updates);
   }
 
@@ -271,7 +290,8 @@ export async function executePurgeAndResetToZero() {
     'notificaciones_correo',
     'bitacora_accesos_sucursal',
     'nominas',
-    'cotizaciones'
+    'cotizaciones',
+    'cruces_inventario'
   ];
 
   transactionalNodes.forEach(node => {
@@ -301,17 +321,30 @@ export async function executePurgeAndResetToZero() {
     entregas: { ...(cfg.entregas || DEFAULT_CONSECUTIVOS.entregas), siguiente_numero: 1 }
   };
 
-  // Mantener los correlativos de productos y servicios acordes a los ya creados
+  // Mantener los correlativos de productos y servicios según el máximo sufijo numérico real existente
   const totalProds = Object.keys(val.productos || {}).length;
   const totalServs = Object.keys(val.servicios || {}).length;
+  const getMaxSuffix = (obj) =>
+    Object.values(obj || {}).reduce((max, item) => {
+      const m = String(item?.codigo_visible || item?.codigo || '').match(/(\d+)$/);
+      return m ? Math.max(max, parseInt(m[1], 10)) : max;
+    }, 0);
+  const maxProdNum = Math.max(getMaxSuffix(val.productos), totalProds);
+  const maxServNum = Math.max(getMaxSuffix(val.servicios), totalServs);
   updatedConsecutivos.productos = {
     ...(cfg.productos || DEFAULT_CONSECUTIVOS.productos),
-    siguiente_numero: Math.max(totalProds + 1, 36)
+    siguiente_numero: maxProdNum + 1
   };
   updatedConsecutivos.servicios = {
     ...(cfg.servicios || DEFAULT_CONSECUTIVOS.servicios),
-    siguiente_numero: Math.max(totalServs + 1, 5)
+    siguiente_numero: maxServNum + 1
   };
+
+  appendMaintenanceAudit(
+    updates,
+    'PURGA_PUESTA_A_CERO',
+    `Puesta a cero ejecutada: ${transactionalNodes.length} nodos transaccionales limpiados, stock reiniciado a 0 y saldos bancarios a 0.`
+  );
 
   updates['configuracion/consecutivos'] = updatedConsecutivos;
 

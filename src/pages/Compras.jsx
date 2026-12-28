@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { ref, onValue, push, set, update, remove, runTransaction } from 'firebase/database';
+import { ref, onValue, push, set, update, remove, runTransaction, get } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { 
@@ -24,8 +24,9 @@ import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { subscribeProductImages, resolveProductImage } from '../utils/storageService';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../utils/consecutivosService';
-import { reverseAndDeletePurchase } from '../utils/integrityService';
+import { reverseAndDeletePurchase, logSystemAudit } from '../utils/integrityService';
 import { recalculateTurnoTotals } from '../utils/cashTurnoService';
+import { round2, round3, sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
 import { useConfirm } from '../context/ConfirmContext';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
@@ -236,10 +237,12 @@ export default function Compras() {
 
   const handleSaveQuickUnit = async (e) => {
     e?.preventDefault();
+    if (isSubmitting) return;
     const name = quickUnitModal.value.trim();
     if (!name) return toast.error('El nombre de la unidad es requerido');
     const desc = quickUnitModal.desc?.trim() || '';
 
+    setIsSubmitting(true);
     try {
       const existingMatch = unidadesMedida.find(u => u.toLowerCase() === name.toLowerCase());
       const finalUnit = existingMatch || name;
@@ -253,6 +256,14 @@ export default function Compras() {
         } else {
           await push(ref(rtdb, 'catalogos/unidades_medida'), { nombre: name, descripcion: desc });
         }
+        await logSystemAudit({
+          modulo: 'Inventario',
+          accion: 'CREAR_UNIDAD_RAPIDA',
+          referencia: name,
+          sucursal: sucursal || 'GLOBAL',
+          usuario: user?.nombre_completo || user?.usuario || 'Compras',
+          resumen: `Unidad de medida rápida agregada: ${name}.`
+        }).catch(() => {});
         toast.success(`Unidad "${name}" agregada y seleccionada`);
       } else {
         toast(`La unidad "${existingMatch}" ya existe; seleccionada.`, { icon: 'ℹ️' });
@@ -266,6 +277,8 @@ export default function Compras() {
       setQuickUnitModal({ isOpen: false, target: 'new', value: '', desc: '' });
     } catch (err) {
       toast.error('Error al registrar unidad: ' + err.message);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -443,52 +456,85 @@ export default function Compras() {
   const filteredSearch = productos.filter(p => matchesProductSearch(p, searchProd));
 
   // ================= CÁLCULOS MATEMÁTICOS DE FACTURA Y COSTOS =================
-  // Cálculo detallado por línea de artículo
-  const calculateItemMetrics = (item) => {
-    const qtyComprada = Math.max(0, Number(item.qty) || 0);
-    const bonifQty = Math.max(0, Number(item.bonifQty) || 0);
-    const totalUnidadesFisicas = qtyComprada + bonifQty; // Lo que entra físicamente a bodega
-
-    const costoLista = Math.max(0, Number(item.costoLista) || 0);
-    const subtotalBruto = qtyComprada * costoLista;
-
-    // Descuento en la línea
+  // Precalcular subtotales netos por línea para prorratear descuento global y flete
+  const lineRawMap = cart.map((item) => {
+    const qtyComprada = Math.max(0, round3(parseDecimalInput(item.qty) || 0));
+    const bonifQty = Math.max(0, round3(parseDecimalInput(item.bonifQty) || 0));
+    const totalUnidadesFisicas = round3(qtyComprada + bonifQty);
+    const costoLista = Math.max(0, parseDecimalInput(item.costoLista) || 0);
+    const subtotalBruto = round2(qtyComprada * costoLista);
     let descuentoMonto = 0;
+    const descVal = parseDecimalInput(item.descuentoValor) || 0;
     if (item.descuentoTipo === '%') {
-      descuentoMonto = (subtotalBruto * (Number(item.descuentoValor) || 0)) / 100;
+      descuentoMonto = round2((subtotalBruto * descVal) / 100);
     } else {
-      descuentoMonto = Math.min(subtotalBruto, Number(item.descuentoValor) || 0);
+      descuentoMonto = round2(Math.min(subtotalBruto, Math.max(0, descVal)));
     }
-    const subtotalNetoLinea = Math.max(0, subtotalBruto - descuentoMonto);
+    const subtotalNetoLinea = round2(Math.max(0, subtotalBruto - descuentoMonto));
+    return { id: item.id, qtyComprada, bonifQty, totalUnidadesFisicas, costoLista, subtotalBruto, descuentoMonto, subtotalNetoLinea };
+  });
 
-    // IVA de la línea
+  const globalSubtotalBruto = round2(lineRawMap.reduce((sum, l) => sum + l.subtotalBruto, 0));
+  const globalDescuentosLineas = round2(lineRawMap.reduce((sum, l) => sum + l.descuentoMonto, 0));
+  const subtotalDespuesLineas = round2(Math.max(0, globalSubtotalBruto - globalDescuentosLineas));
+
+  let montoDescuentoGlobal = 0;
+  const descGlobalValNum = parseDecimalInput(descuentoGlobalValor) || 0;
+  if (descuentoGlobalTipo === '%') {
+    montoDescuentoGlobal = round2((subtotalDespuesLineas * descGlobalValNum) / 100);
+  } else {
+    montoDescuentoGlobal = round2(Math.min(subtotalDespuesLineas, Math.max(0, descGlobalValNum)));
+  }
+  const fleteNum = round2(Math.max(0, parseDecimalInput(fleteTransporte) || 0));
+
+  // Cálculo detallado por línea con IVA pos-descuento global, IVA Incluido y prorrateo de descuento/flete
+  const calculateItemMetrics = (item) => {
+    const raw = lineRawMap.find((l) => l.id === item.id) || {
+      qtyComprada: Math.max(0, round3(parseDecimalInput(item.qty) || 0)),
+      bonifQty: Math.max(0, round3(parseDecimalInput(item.bonifQty) || 0)),
+      totalUnidadesFisicas: Math.max(0, round3((parseDecimalInput(item.qty) || 0) + (parseDecimalInput(item.bonifQty) || 0))),
+      costoLista: Math.max(0, parseDecimalInput(item.costoLista) || 0),
+      subtotalBruto: 0,
+      descuentoMonto: 0,
+      subtotalNetoLinea: 0
+    };
+    const peso = subtotalDespuesLineas > 0 ? (raw.subtotalNetoLinea / subtotalDespuesLineas) : (cart.length > 0 ? 1 / cart.length : 0);
+    const descGlobalLinea = round2(montoDescuentoGlobal * peso);
+    const fleteLinea = round2(fleteNum * peso);
+    const basePostDesc = round2(Math.max(0, raw.subtotalNetoLinea - descGlobalLinea));
+
     let ivaMonto = 0;
+    let montoAPagarLinea = basePostDesc;
     if (regimenIva === 'mas_iva' && item.aplicaIva) {
-      ivaMonto = subtotalNetoLinea * 0.15;
+      ivaMonto = round2(basePostDesc * 0.15);
+      montoAPagarLinea = round2(basePostDesc + ivaMonto);
+    } else if (regimenIva === 'incluido' && item.aplicaIva) {
+      const baseSinIva = round2(basePostDesc / 1.15);
+      ivaMonto = round2(basePostDesc - baseSinIva);
+      montoAPagarLinea = basePostDesc;
     }
-    const montoAPagarLinea = subtotalNetoLinea + ivaMonto;
 
-    // Costo Real Neto por unidad recibida (incluyendo regalías que bajan el costo promedio)
-    const costoRealUnitario = totalUnidadesFisicas > 0 
-      ? Number((montoAPagarLinea / totalUnidadesFisicas).toFixed(2))
+    const costoTotalConFlete = round2(montoAPagarLinea + fleteLinea);
+    const costoRealUnitario = raw.totalUnidadesFisicas > 0
+      ? round2(costoTotalConFlete / raw.totalUnidadesFisicas)
       : 0;
 
-    // Cálculo del precio de venta y margen de ganancia
-    const precioVenta = Number(item.nuevoPrecioVenta) || 0;
+    const precioVenta = parseDecimalInput(item.nuevoPrecioVenta) || 0;
     let margenPorcentaje = 0;
     if (precioVenta > 0 && costoRealUnitario > 0) {
-      // Margen comercial sobre venta: ((Precio - Costo) / Precio) * 100
       margenPorcentaje = Number((((precioVenta - costoRealUnitario) / precioVenta) * 100).toFixed(1));
     }
 
     return {
-      qtyComprada,
-      bonifQty,
-      totalUnidadesFisicas,
-      costoLista,
-      subtotalBruto,
-      descuentoMonto,
-      subtotalNetoLinea,
+      qtyComprada: raw.qtyComprada,
+      bonifQty: raw.bonifQty,
+      totalUnidadesFisicas: raw.totalUnidadesFisicas,
+      costoLista: raw.costoLista,
+      subtotalBruto: raw.subtotalBruto,
+      descuentoMonto: raw.descuentoMonto,
+      descGlobalLinea,
+      fleteLinea,
+      subtotalNetoLinea: raw.subtotalNetoLinea,
       ivaMonto,
       montoAPagarLinea,
       costoRealUnitario,
@@ -497,29 +543,20 @@ export default function Compras() {
     };
   };
 
-  // Cálculo de totales globales de la factura
-  const globalSubtotalBruto = cart.reduce((sum, item) => sum + calculateItemMetrics(item).subtotalBruto, 0);
-  const globalDescuentosLineas = cart.reduce((sum, item) => sum + calculateItemMetrics(item).descuentoMonto, 0);
-  const globalIvaLineas = cart.reduce((sum, item) => sum + calculateItemMetrics(item).ivaMonto, 0);
-  const subtotalDespuesLineas = globalSubtotalBruto - globalDescuentosLineas;
-
-  // Descuento global adicional
-  let montoDescuentoGlobal = 0;
-  if (descuentoGlobalTipo === '%') {
-    montoDescuentoGlobal = (subtotalDespuesLineas * (Number(descuentoGlobalValor) || 0)) / 100;
-  } else {
-    montoDescuentoGlobal = Math.min(subtotalDespuesLineas, Number(descuentoGlobalValor) || 0);
-  }
-
-  const subtotalNetoFinal = Math.max(0, subtotalDespuesLineas - montoDescuentoGlobal);
-  const totalFacturaAPagar = subtotalNetoFinal + globalIvaLineas + (Number(fleteTransporte) || 0);
-  const totalUnidadesFisicasBodega = cart.reduce((sum, item) => sum + calculateItemMetrics(item).totalUnidadesFisicas, 0);
+  const globalIvaLineas = round2(cart.reduce((sum, item) => sum + calculateItemMetrics(item).ivaMonto, 0));
+  const subtotalNetoFinal = round2(Math.max(0, subtotalDespuesLineas - montoDescuentoGlobal));
+  const totalFacturaAPagar = round2(
+    regimenIva === 'incluido'
+      ? (subtotalNetoFinal + fleteNum)
+      : (subtotalNetoFinal + globalIvaLineas + fleteNum)
+  );
+  const totalUnidadesFisicasBodega = round3(cart.reduce((sum, item) => sum + calculateItemMetrics(item).totalUnidadesFisicas, 0));
 
   // ================= ACCIONES DEL CARRITO DE COMPRAS =================
   const handleAddToCart = (prod) => {
     const existing = cart.find(item => item.id === prod.id);
     if (existing) {
-      setCart(cart.map(item => item.id === prod.id ? { ...item, qty: item.qty + 1 } : item));
+      setCart(cart.map(item => item.id === prod.id ? { ...item, qty: round3((parseDecimalInput(item.qty) || 0) + 1) } : item));
       toast.success(`+1 ${prod.name} en la factura`);
     } else {
       const costoBase = Number(prod.cost) || 0;
@@ -704,6 +741,15 @@ export default function Compras() {
       };
 
       await update(ref(rtdb), atomicNewProd);
+      await logSystemAudit({
+        modulo: 'Inventario',
+        accion: 'CREAR_PRODUCTO_RAPIDO',
+        entidadId: prodId,
+        referencia: codigoFinal,
+        sucursal,
+        usuario: user?.nombre_completo || user?.usuario || 'Compras',
+        resumen: `Producto creado desde Compras: ${newProdData.name} (${codigoFinal}), costo=${costNum}, precio=${priceNum}.`
+      }).catch(() => {});
 
       handleAddToCart(newProdData);
 
@@ -761,19 +807,25 @@ export default function Compras() {
       return toast.error('Selecciona la cuenta bancaria desde la cual se realizó el pago.');
     }
 
-    // Prevenir factura de compra duplicada para el mismo proveedor
+    // Prevenir factura de compra duplicada con lectura fresca en RTDB
     const normNumFac = numeroFactura.trim().toLowerCase();
-    const dupCompra = compras.find(
-      (c) =>
-        c &&
-        c.estado !== 'Anulada' &&
-        c.id_proveedor === selectedProveedor.value &&
-        String(c.numero_factura || '').trim().toLowerCase() === normNumFac
-    );
-    if (dupCompra) {
-      return toast.error(
-        `Ya existe una compra registrada con la factura "${numeroFactura.trim()}" para ${selectedProveedor.label}. Verifica antes de duplicar.`
+    try {
+      const freshComprasSnap = await get(ref(rtdb, 'compras'));
+      const freshCompras = freshComprasSnap.exists() ? Object.values(freshComprasSnap.val()) : compras;
+      const dupCompra = freshCompras.find(
+        (c) =>
+          c &&
+          c.estado !== 'Anulada' &&
+          c.id_proveedor === selectedProveedor.value &&
+          String(c.numero_factura || '').trim().toLowerCase() === normNumFac
       );
+      if (dupCompra) {
+        return toast.error(
+          `Ya existe una compra registrada con la factura "${numeroFactura.trim()}" para ${selectedProveedor.label}. Verifica antes de duplicar.`
+        );
+      }
+    } catch (err) {
+      return toast.error('No se pudo verificar duplicidad de factura: ' + err.message);
     }
 
     // Calcular compensación de custodia
@@ -807,12 +859,14 @@ export default function Compras() {
     setIsSubmitting(true);
     const toastId = toast.loading("Procesando factura y actualizando inventario de forma atómica...");
     
+    const stockRollbacks = [];
+    let bankRollback = null;
     try {
       const compraRef = push(ref(rtdb, 'compras'));
       const compraId = compraRef.key;
       const nowIso = new Date().toISOString();
       const fechaFacturaIso = fechaFactura && !String(fechaFactura).includes('T')
-        ? new Date(`${fechaFactura}T12:00:00`).toISOString()
+        ? new Date(`${fechaFactura}T12:00:00-06:00`).toISOString()
         : new Date(fechaFactura).toISOString();
       const usuarioActual = user?.nombre_completo || user?.usuario || 'Compras';
 
@@ -824,10 +878,11 @@ export default function Compras() {
         let stockBefore = 0;
         const txRes = await runTransaction(itemInvRef, (currentStock) => {
           stockBefore = Number(currentStock) || 0;
-          return Math.round((stockBefore + m.totalUnidadesFisicas) * 1000) / 1000;
+          return round3(stockBefore + m.totalUnidadesFisicas);
         });
-        const stockAfter = Math.round((Number(txRes.snapshot.val()) || 0) * 1000) / 1000;
+        const stockAfter = round3(Number(txRes.snapshot.val()) || 0);
         stockSnapshots[item.id] = { stockBefore, stockAfter };
+        stockRollbacks.push({ ref: itemInvRef, delta: m.totalUnidadesFisicas });
       }
 
       // 2. Construir lote atómico multi-ruta
@@ -899,11 +954,13 @@ export default function Compras() {
 
         if (origenPagoContado === 'banco' && cuentaObj) {
           metodoContable = 'Transferencia';
-          const txBank = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaObj.id}/saldo_actual`), (cur) => {
-            return Number(((Number(cur) || 0) - totalFacturaAPagar).toFixed(2));
+          const bankRef = ref(rtdb, `cuentas_bancarias/${cuentaObj.id}/saldo_actual`);
+          const txBank = await runTransaction(bankRef, (cur) => {
+            return round2((Number(cur) || 0) - totalFacturaAPagar);
           });
-          const saldoPost = Number(txBank.snapshot.val()) || 0;
-          const saldoAnt = Number((saldoPost + totalFacturaAPagar).toFixed(2));
+          bankRollback = { ref: bankRef, amount: totalFacturaAPagar };
+          const saldoPost = round2(txBank.snapshot.val());
+          const saldoAnt = round2(saldoPost + totalFacturaAPagar);
           const mbKey = push(ref(rtdb, 'movimientos_bancarios')).key;
           atomicBatch[`movimientos_bancarios/${mbKey}`] = {
             id_compra: compraId,
@@ -961,7 +1018,7 @@ export default function Compras() {
         atomicBatch[`movimientos_contables/${movKey}`] = {
           fecha: fechaFacturaIso,
           tipo: 'Egreso',
-          categoria: 'Pago a Proveedor (Repuestos/Insumos)',
+          categoria: 'Pago a Proveedor (CxP)',
           concepto: `Compra al contado factura ${numeroFactura.trim()} (${selectedProveedor.label})`,
           monto: totalFacturaAPagar,
           metodo_pago: metodoContable,
@@ -1004,6 +1061,20 @@ export default function Compras() {
         };
       }
 
+      const auditKey = push(ref(rtdb, 'auditoria_sistema')).key;
+      atomicBatch[`auditoria_sistema/${auditKey}`] = {
+        id: auditKey,
+        fecha: nowIso,
+        modulo: 'Compras',
+        accion: 'REGISTRAR_COMPRA',
+        entidad_id: compraId,
+        referencia: numeroFactura.trim(),
+        sucursal,
+        usuario: usuarioActual,
+        monto: totalFacturaAPagar,
+        resumen: `Compra ${metodoPago} a ${selectedProveedor.label} (${cart.length} línea(s), ${totalUnidadesFisicasBodega} u. físicas, régimen ${regimenIva}).`
+      };
+
       // 5. Commit atómico multi-ruta
       await update(ref(rtdb), atomicBatch);
 
@@ -1042,8 +1113,15 @@ export default function Compras() {
       setActiveTab('historial');
 
     } catch (error) {
+      // Rollback compensatorio si falló el commit después de alterar stock o banco
+      for (const rb of stockRollbacks) {
+        await runTransaction(rb.ref, (cur) => round3((Number(cur) || 0) - rb.delta)).catch(() => {});
+      }
+      if (bankRollback) {
+        await runTransaction(bankRollback.ref, (cur) => round2((Number(cur) || 0) + bankRollback.amount)).catch(() => {});
+      }
       console.error(error);
-      toast.error("Error al procesar compra: " + error.message, { id: toastId });
+      toast.error("Error al procesar compra (cambios revertidos): " + error.message, { id: toastId });
     } finally {
       setIsSubmitting(false);
     }
@@ -1817,11 +1895,24 @@ export default function Compras() {
                           </td>
                           <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
                             <input
-                              type="number"
-                              min="1"
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               value={item.qty}
-                              onChange={(e) => updateCartItem(item.id, { qty: Math.max(1, parseInt(e.target.value) || 1) })}
-                              className="w-14 text-center font-bold border border-gray-200 rounded py-1 px-1 bg-white outline-none focus:ring-1 focus:ring-emerald-400"
+                              onChange={(e) => {
+                                const cleaned = sanitizeDecimalInput(e.target.value, 3);
+                                updateCartItem(item.id, { qty: cleaned });
+                              }}
+                              onBlur={() => {
+                                const parsed = parseDecimalInput(item.qty);
+                                if (!Number.isFinite(parsed) || parsed <= 0) {
+                                  updateCartItem(item.id, { qty: 1 });
+                                } else {
+                                  updateCartItem(item.id, { qty: round3(parsed) });
+                                }
+                              }}
+                              className="w-16 text-center font-bold border border-gray-200 rounded py-1 px-1 bg-white outline-none focus:ring-1 focus:ring-emerald-400 font-mono"
                             />
                           </td>
                           <td className="px-1.5 py-1.5 text-center whitespace-nowrap">

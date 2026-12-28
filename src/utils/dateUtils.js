@@ -174,14 +174,21 @@ export const getSaleBreakdown = (venta) => {
     let serviciosTaller = 0;
     let serviciosGenerales = 0;
 
+    const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+    let totalBruto = 0;
     venta.items.forEach((it) => {
-      const qty = Number(it.cantidad ?? it.qty ?? 1) || 0;
+      const qtyOrig = Number(it.cantidad ?? it.qty ?? 1) || 0;
+      const qtyDev = Math.max(0, Number(it.cantidad_devuelta || 0) || 0);
+      const qtyNet = Math.max(0, qtyOrig - qtyDev);
       const pu = Number(it.precio_unitario ?? it.price ?? 0) || 0;
       const desc = Number(it.descuento || 0) || 0;
-      const lineTotal =
+      const rawLineTotal =
         it.subtotal !== undefined && it.subtotal !== null
           ? Number(it.subtotal) || 0
-          : Math.max(0, qty * pu - desc);
+          : Math.max(0, qtyOrig * pu - desc);
+      totalBruto += rawLineTotal;
+      const factorNeto = qtyOrig > 0 ? (qtyNet / qtyOrig) : 1;
+      const lineTotal = round2(rawLineTotal * factorNeto);
 
       if (it.type === 'servicio') {
         if (it.requiere_mecanico === false) {
@@ -194,9 +201,10 @@ export const getSaleBreakdown = (venta) => {
       }
     });
 
-    const round2 = (n) => Math.round(n * 100) / 100;
+    const totalNeto = round2(Math.max(0, total - Number(venta?.total_devuelto || 0)));
     return {
-      total: round2(total),
+      total: totalNeto,
+      totalBruto: round2(totalBruto || total),
       productos: round2(productos),
       serviciosTotal: round2(serviciosTaller + serviciosGenerales),
       serviciosTaller: round2(serviciosTaller),

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, set, update, remove } from 'firebase/database';
+import { ref, onValue, set, update, remove, get } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { 
   Store, Plus, Edit2, Trash2, CheckCircle2, XCircle, UserCheck, 
@@ -50,6 +50,7 @@ export default function CajasManager({ user }) {
   const [sucursales, setSucursales] = useState([]);
   const [turnosAbiertos, setTurnosAbiertos] = useState({});
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCaja, setEditingCaja] = useState(null);
@@ -146,7 +147,11 @@ export default function CajasManager({ user }) {
       });
     } else {
       setEditingCaja(null);
-      const nextNum = cajas.length + 1;
+      const maxNum = cajas.reduce((max, c) => {
+        const m = String(c.id || c.codigo || '').match(/(\d+)$/);
+        return m ? Math.max(max, parseInt(m[1], 10)) : max;
+      }, 0);
+      const nextNum = maxNum + 1;
       const nextId = `CAJA-${nextNum.toString().padStart(2, '0')}`;
       setFormData({
         id: nextId,
@@ -163,6 +168,7 @@ export default function CajasManager({ user }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!formData.codigo.trim() || !formData.nombre.trim()) {
       return toast.error("Código y nombre de caja son obligatorios");
     }
@@ -172,24 +178,37 @@ export default function CajasManager({ user }) {
       .toUpperCase()
       .replace(/[^A-Z0-9_-]/g, '');
 
-    const assignedUser = usuarios.find(u => u.id === formData.usuario_asignado_id);
-    const assignedUserName = assignedUser ? (assignedUser.nombre_completo || assignedUser.usuario) : 'Sin Asignar';
-
-    const cajaData = {
-      id: cleanId,
-      codigo: formData.codigo.trim().toUpperCase(),
-      nombre: formData.nombre.trim(),
-      sucursal: formData.sucursal,
-      usuario_asignado_id: formData.usuario_asignado_id || '',
-      usuario_asignado_nombre: assignedUserName,
-      estado: formData.estado,
-      descripcion: formData.descripcion.trim(),
-      fecha_actualizacion: new Date().toISOString()
-    };
-
+    setSaving(true);
     try {
-      // 1. Guardar o actualizar la caja
-      await set(ref(rtdb, `configuracion/cajas/${cleanId}`), cajaData);
+      if (!editingCaja) {
+        const existingSnap = await get(ref(rtdb, `configuracion/cajas/${cleanId}`));
+        if (existingSnap.exists()) {
+          toast.error(`Ya existe una caja con ID "${cleanId}". Usa otro código.`);
+          return;
+        }
+      }
+
+      const assignedUser = usuarios.find(u => u.id === formData.usuario_asignado_id);
+      const assignedUserName = assignedUser ? (assignedUser.nombre_completo || assignedUser.usuario) : 'Sin Asignar';
+
+      const cajaData = {
+        id: cleanId,
+        codigo: formData.codigo.trim().toUpperCase(),
+        nombre: formData.nombre.trim(),
+        sucursal: formData.sucursal,
+        usuario_asignado_id: formData.usuario_asignado_id || '',
+        usuario_asignado_nombre: assignedUserName,
+        estado: formData.estado,
+        descripcion: formData.descripcion.trim(),
+        fecha_actualizacion: new Date().toISOString()
+      };
+
+      // 1. Guardar o actualizar la caja (update al editar para preservar campos de turno abierto)
+      if (editingCaja) {
+        await update(ref(rtdb, `configuracion/cajas/${cleanId}`), cajaData);
+      } else {
+        await set(ref(rtdb, `configuracion/cajas/${cleanId}`), cajaData);
+      }
 
       // 2. Si se cambió de usuario asignado, actualizar la ficha del usuario en 'usuarios'
       if (formData.usuario_asignado_id) {
@@ -209,19 +228,48 @@ export default function CajasManager({ user }) {
         });
       }
 
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: editingCaja ? 'EDITAR_CAJA' : 'CREAR_CAJA',
+        referencia: cleanId,
+        sucursal: cajaData.sucursal,
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `${editingCaja ? 'Editada' : 'Creada'} caja ${cajaData.nombre} (${cajaData.codigo}), asignada a: ${assignedUserName}.`
+      }).catch(() => {});
+
       toast.success(editingCaja ? 'Caja actualizada correctamente' : 'Nueva caja registradora creada');
       setIsModalOpen(false);
     } catch (err) {
       toast.error('Error al guardar: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleToggleEstado = async (caja) => {
     const nuevoEstado = caja.estado === 'Activa' ? 'Inactiva' : 'Activa';
+    if (nuevoEstado === 'Inactiva') {
+      const ok = await confirm({
+        title: `¿Desactivar caja ${caja.nombre}?`,
+        message: `La terminal ${caja.codigo || caja.id} no podrá abrir nuevos turnos mientras esté inactiva.`,
+        confirmText: 'Sí, desactivar',
+        cancelText: 'Cancelar',
+        isDanger: true
+      });
+      if (!ok) return;
+    }
     try {
       await update(ref(rtdb, `configuracion/cajas/${caja.id}`), {
         estado: nuevoEstado
       });
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: nuevoEstado === 'Activa' ? 'ACTIVAR_CAJA' : 'DESACTIVAR_CAJA',
+        referencia: caja.id,
+        sucursal: caja.sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `Caja ${caja.nombre} (${caja.codigo || caja.id}) marcada como ${nuevoEstado}.`
+      }).catch(() => {});
       toast.success(`Caja ${caja.nombre} marcada como ${nuevoEstado}`);
     } catch (err) {
       toast.error('Error al cambiar estado: ' + err.message);
@@ -267,6 +315,15 @@ export default function CajasManager({ user }) {
           codigo_caja_asignada: caja.codigo || caja.id
         });
       }
+
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'REASIGNAR_CAJERO_CAJA',
+        referencia: caja.id,
+        sucursal: caja.sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `Caja ${caja.nombre}: cajero asignado cambiado de "${caja.usuario_asignado_nombre || 'Sin Asignar'}" a "${assignedUserName}".`
+      }).catch(() => {});
 
       toast.success(`Asignación de ${caja.nombre} actualizada`);
     } catch (err) {
@@ -613,9 +670,10 @@ export default function CajasManager({ user }) {
                 </button>
                 <button
                   type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-xl font-bold text-xs shadow-md active:scale-95 transition-all"
+                  disabled={saving}
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2 rounded-xl font-bold text-xs shadow-md active:scale-95 transition-all"
                 >
-                  Guardar Caja
+                  {saving ? 'Guardando...' : 'Guardar Caja'}
                 </button>
               </div>
             </form>

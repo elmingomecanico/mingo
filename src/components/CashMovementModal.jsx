@@ -7,6 +7,7 @@ import { useReactToPrint } from 'react-to-print';
 import CashTicketPrinter from './CashTicketPrinter';
 import { formatTimeNI } from '../utils/dateUtils';
 import { isCashInflowMovement, recalculateTurnoTotals } from '../utils/cashTurnoService';
+import { round2 } from '../utils/numberUtils';
 import {
   getDefaultCategoriesState,
   subscribeAccountingCategories,
@@ -85,9 +86,9 @@ export default function CashMovementModal({
 
   if (!isOpen || !activeTurno) return null;
 
-  const numMonto = parseFloat(monto) || 0;
-  const tc = parseFloat(tipoCambio) || 36.62;
-  const montoCordobas = moneda === 'USD' ? (numMonto * tc) : numMonto;
+  const numMonto = round2(parseFloat(monto) || 0);
+  const tc = parseFloat(tipoCambio) || 36.624;
+  const montoCordobas = round2(moneda === 'USD' ? (numMonto * tc) : numMonto);
 
   const salidasOnly = movimientosList.filter((m) => !isCashInflowMovement(m));
   const totalRetiradoTurno = salidasOnly.reduce((sum, m) => sum + (parseFloat(m.monto_cordobas) || parseFloat(m.monto) || 0), 0);
@@ -129,9 +130,22 @@ export default function CashMovementModal({
       };
 
       const contabilidadKey = push(ref(rtdb, 'movimientos_contables')).key;
+      const auditKey = push(ref(rtdb, 'auditoria_sistema')).key;
       const atomicCashBatch = {
         [`turnos_caja/${activeTurno.id}/movimientos/${movKey}`]: movData,
         [`movimientos_caja/${movKey}`]: movData,
+        [`auditoria_sistema/${auditKey}`]: {
+          id: auditKey,
+          fecha: movData.fecha,
+          modulo: 'Caja POS',
+          accion: 'SALIDA_EFECTIVO_CAJA',
+          entidad_id: movKey,
+          referencia: activeTurno.numero_turno || movKey,
+          sucursal: movData.sucursal,
+          usuario: cajeroName,
+          monto: montoCordobas,
+          resumen: `${tipo}: ${motivo.trim()} (Recibe: ${recibidoPor.trim()}, Turno: ${activeTurno.numero_turno || 'N/A'}).`
+        },
         [`movimientos_contables/${contabilidadKey}`]: {
           fecha: movData.fecha,
           sucursal: movData.sucursal,

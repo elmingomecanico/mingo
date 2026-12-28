@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { DEFAULT_EMAIL_CONFIG, notifyMovementByEmail } from '../../utils/emailNotificationService';
 import { APP_FEATURE_FLAGS } from '../../config/appConfig';
 import { formatDateTimeNI, formatDateNI } from '../../utils/dateUtils';
+import { logSystemAudit } from '../../utils/integrityService';
 
 const APPS_SCRIPT_SNIPPET = `function doPost(e) {
   var data = JSON.parse(e.postData.contents);
@@ -86,6 +87,14 @@ export default function NotificacionesEmailManager({ user }) {
         actualizado_por: user?.nombre_completo || 'SuperAdmin',
         actualizado_en: new Date().toISOString()
       });
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'ACTUALIZAR_NOTIFICACIONES_EMAIL',
+        referencia: config.destinatario.trim(),
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `Notificaciones email actualizadas: activo=${config.activo !== false}, destinatario=${config.destinatario.trim()}, proveedor=${config.proveedor || 'auto'}.`
+      }).catch(() => {});
       toast.success('Configuración de notificaciones guardada.');
     } catch (err) {
       toast.error('Error al guardar: ' + err.message);

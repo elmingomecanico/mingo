@@ -304,7 +304,7 @@ export default function Catalogos() {
           {activeTab === 'sucursales' && <BranchManager user={user} />}
           {activeTab === 'cajas' && <CajasManager user={user} />}
           {activeTab === 'tasa_cambio' && <ExchangeRateManager user={user} />}
-          {activeTab === 'impresion' && <PrintFormatEditor />}
+          {activeTab === 'impresion' && <PrintFormatEditor user={user} />}
           {activeTab === 'consecutivos' && <ConsecutivosManager user={user} />}
           {activeTab === 'notificaciones' && <NotificacionesEmailManager user={user} />}
           {activeTab === 'tienda_online' && <TiendaOnlineManager user={user} />}

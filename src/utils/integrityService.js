@@ -141,31 +141,51 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', 
     }
   }
 
-  // 4. Eliminar Cuentas por Cobrar (CxC) vinculadas a esta factura
-  const cxcSnap = await get(ref(rtdb, 'cxc'));
+  // 4. Validar que CxC y Deudas de Empleados vinculadas NO tengan abonos previos antes de anular
+  const escapeReg = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const numFacturaRegex = numFactura ? new RegExp(`(?<![A-Za-z0-9])${escapeReg(numFactura)}(?![A-Za-z0-9])`) : null;
+
+  const [cxcSnap, deudasSnap] = await Promise.all([
+    get(ref(rtdb, 'cxc')),
+    get(ref(rtdb, 'deudas_empleados'))
+  ]);
+
+  const cxcKeysToDelete = [];
   if (cxcSnap.exists()) {
     const cxcData = cxcSnap.val();
     for (const [cxcId, cxc] of Object.entries(cxcData)) {
-      if (cxc.id_factura === saleId || (numFactura && cxc.numero_factura === numFactura)) {
-        multiUpdates[`cxc/${cxcId}`] = null;
+      if (cxc && (cxc.id_factura === saleId || (numFactura && cxc.numero_factura === numFactura))) {
+        const hist = Array.isArray(cxc.historial_abonos) ? cxc.historial_abonos : (cxc.historial_abonos ? Object.values(cxc.historial_abonos) : []);
+        if (hist.length > 0 || Number(cxc.saldo_pendiente || 0) < Number(cxc.monto_total || 0) - 0.01) {
+          throw new Error(`No se puede anular la factura ${numFactura || saleId}: su cuenta por cobrar (${cxcId}) ya tiene abonos registrados.`);
+        }
+        cxcKeysToDelete.push(cxcId);
       }
     }
   }
 
-  // 5. Eliminar Deudas de Empleados vinculadas a esta factura
-  const deudasSnap = await get(ref(rtdb, 'deudas_empleados'));
+  const deudaKeysToDelete = [];
   if (deudasSnap.exists()) {
     const deudasData = deudasSnap.val();
     for (const [dId, deuda] of Object.entries(deudasData)) {
       if (
-        deuda.id_factura === saleId ||
-        (numFactura && deuda.numero_factura === numFactura) ||
-        (deuda.motivo && numFactura && deuda.motivo.includes(numFactura))
+        deuda && (
+          deuda.id_factura === saleId ||
+          (numFactura && deuda.numero_factura === numFactura) ||
+          (deuda.motivo && numFacturaRegex && numFacturaRegex.test(deuda.motivo))
+        )
       ) {
-        multiUpdates[`deudas_empleados/${dId}`] = null;
+        const hist = Array.isArray(deuda.historial_abonos) ? deuda.historial_abonos : (deuda.historial_abonos ? Object.values(deuda.historial_abonos) : []);
+        if (hist.length > 0 || Number(deuda.saldo_pendiente || 0) < Number(deuda.monto_total || 0) - 0.01) {
+          throw new Error(`No se puede anular la factura ${numFactura || saleId}: la deuda de empleado vinculada (${dId}) ya tiene abonos o deducciones.`);
+        }
+        deudaKeysToDelete.push(dId);
       }
     }
   }
+
+  cxcKeysToDelete.forEach((cxcId) => { multiUpdates[`cxc/${cxcId}`] = null; });
+  deudaKeysToDelete.forEach((dId) => { multiUpdates[`deudas_empleados/${dId}`] = null; });
 
   // 6. Marcar Órdenes de Trabajo vinculadas como Cancelada (soft delete para trazabilidad)
   const otSnap = await get(ref(rtdb, 'ordenes_trabajo'));
@@ -370,7 +390,12 @@ export const reverseAndDeletePurchase = async (compra, usuarioNombre = 'SuperAdm
   if (movContSnap.exists()) {
     const movContData = movContSnap.val();
     for (const [mcId, mc] of Object.entries(movContData)) {
-      if (mc.id_referencia === compraId || (numFactura && mc.numero_comprobante === numFactura)) {
+      if (
+        mc && (
+          mc.id_referencia === compraId ||
+          (numFactura && mc.tipo === 'Egreso' && mc.numero_comprobante === numFactura && (!compra.nombre_proveedor || mc.beneficiario === compra.nombre_proveedor))
+        )
+      ) {
         multiUpdates[`movimientos_contables/${mcId}`] = null;
       }
     }
@@ -906,6 +931,21 @@ export const reverseAndDeleteEmployeeDebt = async (deuda, usuarioNombre = 'Super
 export const reverseAndDeleteContableMov = async (rawMov = {}, movId, movCajaList = [], usuarioNombre = 'SuperAdmin', motivo = '') => {
   if (!movId) throw new Error('ID de movimiento contable inválido');
 
+  // Proteger asientos originados en abonos CxC/CxP o nóminas para no dejar saldos desfasados
+  const catLower = String(rawMov.categoria || '').toLowerCase();
+  const isProtectedLink = Boolean(
+    rawMov.id_referencia && (
+      catLower.includes('cobro de crédito') ||
+      catLower.includes('cobro cliente') ||
+      catLower.includes('pago a proveedor') ||
+      catLower.includes('nómina') ||
+      catLower.includes('nomina')
+    )
+  );
+  if (isProtectedLink) {
+    throw new Error('Este asiento proviene de un abono CxC, pago CxP o nómina. Revierte la operación desde su módulo origen para mantener la integridad de saldos.');
+  }
+
   const multiUpdates = {
     [`movimientos_contables/${movId}`]: null
   };
@@ -1273,9 +1313,10 @@ export const processProductReturn = async ({
     };
   }
 
-  // Descontar de deuda existente (Crédito Empleado o CxC)
+  // Descontar de deuda existente (Crédito Empleado o CxC) con transacción atómica + historial + custodia
   if (metodoReembolso === 'descontar_credito' && montoDevolucion > 0) {
-    if (venta.metodo_pago === 'Crédito Empleado') {
+    const normMP = normalizePaymentMethod(venta.metodo_pago);
+    if (normMP === 'Crédito Empleado') {
       const deudasSnap = await get(ref(rtdb, 'deudas_empleados'));
       if (deudasSnap.exists()) {
         const dVal = deudasSnap.val();
@@ -1283,13 +1324,30 @@ export const processProductReturn = async ({
           (k) => dVal[k]?.id_factura === venta.id || (numFactura && dVal[k]?.numero_factura === numFactura)
         );
         if (foundKey) {
-          const curDeuda = dVal[foundKey];
-          const newSaldo = Math.max(0, Math.round((Number(curDeuda.saldo_pendiente || 0) - montoDevolucion) * 100) / 100);
-          multiUpdates[`deudas_empleados/${foundKey}/saldo_pendiente`] = newSaldo;
-          if (newSaldo <= 0) multiUpdates[`deudas_empleados/${foundKey}/estado`] = 'Pagado';
+          let applied = 0;
+          let excedente = 0;
+          await runTransaction(ref(rtdb, `deudas_empleados/${foundKey}`), (cur) => {
+            if (!cur) return cur;
+            const prev = Number(cur.saldo_pendiente || 0);
+            applied = Math.min(prev, montoDevolucion);
+            excedente = Math.max(0, Math.round((montoDevolucion - prev) * 100) / 100);
+            const newSaldo = Math.max(0, Math.round((prev - applied) * 100) / 100);
+            const hist = Array.isArray(cur.historial_abonos) ? cur.historial_abonos : (cur.historial_abonos ? Object.values(cur.historial_abonos) : []);
+            hist.push({
+              tipo: 'Devolución',
+              fecha: nowIso,
+              monto: applied,
+              excedente_no_aplicado: excedente,
+              motivo: `Devolución sobre ${numFactura}: ${motivo}`,
+              usuario: cajeroNombre
+            });
+            return { ...cur, saldo_pendiente: newSaldo, estado: newSaldo <= 0.009 ? 'Pagado' : (cur.estado || 'Activo'), historial_abonos: hist };
+          });
+          devSummary.excedente_credito = excedente;
+          multiUpdates[`devoluciones/${devKey}/excedente_credito`] = excedente;
         }
       }
-    } else if (venta.metodo_pago === 'Crédito') {
+    } else if (normMP === 'Crédito') {
       const cxcSnap = await get(ref(rtdb, 'cxc'));
       if (cxcSnap.exists()) {
         const cVal = cxcSnap.val();
@@ -1297,11 +1355,56 @@ export const processProductReturn = async ({
           (k) => cVal[k]?.id_factura === venta.id || (numFactura && cVal[k]?.numero_factura === numFactura)
         );
         if (foundKey) {
-          const curCxc = cVal[foundKey];
-          const newSaldo = Math.max(0, Math.round((Number(curCxc.saldo_pendiente || 0) - montoDevolucion) * 100) / 100);
-          multiUpdates[`cxc/${foundKey}/saldo_pendiente`] = newSaldo;
-          if (newSaldo <= 0) multiUpdates[`cxc/${foundKey}/estado`] = 'Pagado';
+          let applied = 0;
+          let excedente = 0;
+          await runTransaction(ref(rtdb, `cxc/${foundKey}`), (cur) => {
+            if (!cur) return cur;
+            const prev = Number(cur.saldo_pendiente || 0);
+            applied = Math.min(prev, montoDevolucion);
+            excedente = Math.max(0, Math.round((montoDevolucion - prev) * 100) / 100);
+            const newSaldo = Math.max(0, Math.round((prev - applied) * 100) / 100);
+            const hist = Array.isArray(cur.historial_abonos) ? cur.historial_abonos : (cur.historial_abonos ? Object.values(cur.historial_abonos) : []);
+            hist.push({
+              tipo: 'Devolución',
+              fecha: nowIso,
+              monto: applied,
+              excedente_no_aplicado: excedente,
+              motivo: `Devolución sobre ${numFactura}: ${motivo}`,
+              usuario: cajeroNombre
+            });
+            return { ...cur, saldo_pendiente: newSaldo, estado: newSaldo <= 0.009 ? 'Pagado' : (cur.estado || 'Pendiente'), historial_abonos: hist };
+          });
+          devSummary.excedente_credito = excedente;
+          multiUpdates[`devoluciones/${devKey}/excedente_credito`] = excedente;
         }
+      }
+    }
+  }
+
+  // Reducir pendientes_entrega (custodia) si la factura tenía artículos aún sin retirar
+  const entSnapDev = await get(ref(rtdb, 'pendientes_entrega'));
+  if (entSnapDev.exists()) {
+    for (const [eId, ent] of Object.entries(entSnapDev.val())) {
+      if (!ent || ent.estado === 'Entregado' || ent.estado === 'Cancelado') continue;
+      if (ent.id_venta_origen !== venta.id && !(numFactura && ent.numero_factura === numFactura)) continue;
+      const itemsEnt = Array.isArray(ent.items) ? ent.items.map((it) => ({ ...it })) : [];
+      let changed = false;
+      let restTotal = 0;
+      for (const it of itemsEnt) {
+        const devIt = processedItems.find((p) => p.id_producto === it.id_producto);
+        if (devIt && Number(it.cantidad_pendiente || 0) > 0) {
+          const dec = Math.min(Number(it.cantidad_pendiente || 0), Number(devIt.cantidad_devuelta || 0));
+          if (dec > 0) {
+            it.cantidad_pendiente = Math.max(0, Math.round((Number(it.cantidad_pendiente) - dec) * 1000) / 1000);
+            it.cantidad_total = Math.max(0, Math.round((Number(it.cantidad_total || 0) - dec) * 1000) / 1000);
+            changed = true;
+          }
+        }
+        restTotal += Number(it.cantidad_pendiente || 0);
+      }
+      if (changed) {
+        multiUpdates[`pendientes_entrega/${eId}/items`] = itemsEnt;
+        multiUpdates[`pendientes_entrega/${eId}/estado`] = restTotal <= 0 ? 'Entregado' : ent.estado;
       }
     }
   }
@@ -1869,6 +1972,20 @@ export const buildClienteMergePlan = async ({ sourceId, target }) => {
     if (!emp || !emp.id) throw new Error('Empleado destino inválido');
     targetId = `EMP_${emp.id}`;
     targetName = emp.nombre_completo || sourceName;
+    // Asegurar que el nodo clientes/EMP_{id} exista para evitar id_cliente huérfanos
+    if (!clientes[targetId]) {
+      updates[`clientes/${targetId}`] = {
+        nombre: targetName,
+        id_empleado: emp.id,
+        telefono1: emp.telefono || source.telefono1 || '',
+        cedula: emp.cedula || source.cedula || '',
+        credito_habilitado: true,
+        limite_credito: Number(source.limite_credito || 0),
+        descuento_fijo: Number(source.descuento_fijo || 0),
+        tipo_cliente: 'Empleado',
+        fecha_registro: new Date().toISOString()
+      };
+    }
     updates[`clientes/${sourceId}`] = null;
   }
 
@@ -2006,7 +2123,23 @@ export const reverseAndDeletePayroll = async (nomina, usuarioNombre = 'SuperAdmi
         if (nuevoSaldo > 0) {
           multiUpdates[`deudas_empleados/${deudaId}/estado`] = 'Activo';
         }
+        const prevHist = Array.isArray(d.historial_abonos) ? d.historial_abonos : (d.historial_abonos ? Object.values(d.historial_abonos) : []);
+        const filteredHist = prevHist.filter((h) => h?.id_nomina !== nomina.id);
+        if (filteredHist.length !== prevHist.length) {
+          multiUpdates[`deudas_empleados/${deudaId}/historial_abonos`] = filteredHist;
+        }
         restoredDebtsCount += 1;
+      }
+    }
+
+    // Liberar órdenes de trabajo marcadas con esta nómina para que sus comisiones puedan volver a liquidarse
+    const otSnapNom = await get(ref(rtdb, 'ordenes_trabajo'));
+    if (otSnapNom.exists()) {
+      for (const [otId, ot] of Object.entries(otSnapNom.val())) {
+        if (ot && ot.id_nomina === nomina.id) {
+          multiUpdates[`ordenes_trabajo/${otId}/id_nomina`] = null;
+          multiUpdates[`ordenes_trabajo/${otId}/fecha_pago_comision`] = null;
+        }
       }
     }
 
@@ -2156,12 +2289,48 @@ export const saveOrRectifyPayroll = async ({
           const maxTotal = Number(curr.monto_total || 0);
           const rawNext = round2Payroll(Number(curr.saldo_pendiente || 0) + delta);
           const clampedNext = maxTotal > 0 ? Math.min(maxTotal, Math.max(0, rawNext)) : Math.max(0, rawNext);
+          const prevHist = Array.isArray(curr.historial_abonos) ? curr.historial_abonos : (curr.historial_abonos ? Object.values(curr.historial_abonos) : []);
+          const nextHist = prevHist.filter((h) => h?.id_nomina !== finalNominaId);
+          if (delta < 0) {
+            nextHist.push({
+              tipo: 'Deducción Planilla',
+              id_nomina: finalNominaId,
+              fecha: nowIso,
+              monto: round2Payroll(Math.abs(delta)),
+              usuario: usuarioNombre
+            });
+          }
           return {
             ...curr,
             saldo_pendiente: clampedNext,
-            estado: clampedNext <= 0 ? 'Pagado' : 'Activo'
+            estado: clampedNext <= 0 ? 'Pagado' : 'Activo',
+            historial_abonos: nextHist
           };
         });
+      }
+    }
+
+    // Marcar órdenes de trabajo incluidas en la planilla para evitar doble pago de comisiones
+    const otSnapPayroll = await get(ref(rtdb, 'ordenes_trabajo'));
+    if (otSnapPayroll.exists()) {
+      const otData = otSnapPayroll.val();
+      const includedOtIds = new Set();
+      detalles.forEach((line) => {
+        if (Array.isArray(line?.ordenes_ids)) {
+          line.ordenes_ids.forEach((id) => id && includedOtIds.add(id));
+        }
+      });
+      if (includedOtIds.size > 0) {
+        for (const [otId, ot] of Object.entries(otData)) {
+          if (!ot) continue;
+          if (includedOtIds.has(otId)) {
+            multiUpdates[`ordenes_trabajo/${otId}/id_nomina`] = finalNominaId;
+            multiUpdates[`ordenes_trabajo/${otId}/fecha_pago_comision`] = nowIso;
+          } else if (ot.id_nomina === finalNominaId) {
+            multiUpdates[`ordenes_trabajo/${otId}/id_nomina`] = null;
+            multiUpdates[`ordenes_trabajo/${otId}/fecha_pago_comision`] = null;
+          }
+        }
       }
     }
 
@@ -2482,16 +2651,17 @@ export const executeProductMerge = async (plan, usuarioNombre = 'SuperAdmin', mo
       const kKey = push(ref(rtdb, 'kardex')).key;
       finalUpdates[`kardex/${kKey}`] = {
         fecha: nowIso,
+        id_sucursal: bm.sucursal,
         sucursal: bm.sucursal,
         id_producto: plan.target.id,
         codigo_visible: plan.target.codigo_visible,
         nombre_producto: plan.target.name,
-        tipo: 'UNIFICACION_CODIGO',
+        tipo_movimiento: 'Entrada por Ajuste',
         cantidad: bm.stockOrigen,
         stock_anterior: bm.stockDestinoAntes,
-        stock_resultante: bm.stockDestinoFinal,
-        referencia: `FUS-${plan.source.codigo_visible}→${plan.target.codigo_visible}`,
-        detalle: `Stock unificado desde código duplicado ${plan.source.codigo_visible} (${plan.source.name}). ${motivo ? `Motivo: ${motivo}` : ''}`,
+        stock_nuevo: bm.stockDestinoFinal,
+        id_referencia: `FUS-${plan.source.codigo_visible}→${plan.target.codigo_visible}`,
+        motivo: `Unificación desde código duplicado ${plan.source.codigo_visible} (${plan.source.name}). ${motivo ? `Motivo: ${motivo}` : ''}`,
         usuario: usuarioNombre
       };
     }

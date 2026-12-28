@@ -94,7 +94,7 @@ export default function Kardex() {
           }
 
           const movItem = {
-            id: node.id || Math.random().toString(36).substring(2, 9),
+            id: node.id || `${suc}_${prodId}_${node.fecha || ''}_${allMovs.length}`,
             fecha: node.fecha,
             id_sucursal: suc,
             id_producto: prodId,
@@ -227,6 +227,8 @@ export default function Kardex() {
     if (filtroTipo === 'Compras' && !m.tipo_movimiento.toLowerCase().includes('compra')) return false;
     if (filtroTipo === 'Traspasos' && !m.tipo_movimiento.toLowerCase().includes('traspaso')) return false;
     if (filtroTipo === 'Ajustes' && !m.tipo_movimiento.toLowerCase().includes('ajuste')) return false;
+    if (filtroTipo === 'Devoluciones' && !/devoluci[oó]n/i.test(m.tipo_movimiento || '')) return false;
+    if (filtroTipo === 'Anulaciones' && !/anulaci[oó]n/i.test(m.tipo_movimiento || '')) return false;
 
     // Filtro por texto
     if (!search.trim()) return true;
@@ -309,6 +311,8 @@ export default function Kardex() {
               <option value="Compras">Solo Compras (Entradas)</option>
               <option value="Traspasos">Solo Traspasos entre Sucursales</option>
               <option value="Ajustes">Solo Ajustes de Inventario</option>
+              <option value="Devoluciones">Solo Devoluciones</option>
+              <option value="Anulaciones">Solo Anulaciones</option>
             </select>
 
             <select

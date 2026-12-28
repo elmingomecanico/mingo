@@ -5,9 +5,11 @@ import { rtdb } from '../../firebase';
 import toast from 'react-hot-toast';
 import { formatDateTimeNI } from '../../utils/dateUtils';
 import { sanitizeDecimalInput, parseDecimalInput, formatDecimalUS } from '../../utils/numberUtils';
+import { logSystemAudit } from '../../utils/integrityService';
 
 export default function ExchangeRateManager({ user }) {
   const [tasa, setTasa] = useState('36.6240');
+  const [prevTasa, setPrevTasa] = useState(null);
   const [fechaActualizacion, setFechaActualizacion] = useState('');
   const [actualizadoPor, setActualizadoPor] = useState('');
   const [loading, setLoading] = useState(true);
@@ -19,11 +21,15 @@ export default function ExchangeRateManager({ user }) {
       if (snap.exists()) {
         const val = snap.val();
         if (typeof val === 'object' && val !== null) {
-          setTasa(val.valor !== undefined && val.valor !== null ? sanitizeDecimalInput(val.valor, 4) : '36.6240');
+          const parsedVal = val.valor !== undefined && val.valor !== null ? sanitizeDecimalInput(val.valor, 4) : '36.6240';
+          setTasa(parsedVal);
+          setPrevTasa(Number(val.valor) || null);
           setFechaActualizacion(val.fecha_actualizacion || '');
           setActualizadoPor(val.actualizado_por || '');
         } else {
-          setTasa(val !== undefined && val !== null ? sanitizeDecimalInput(val, 4) : '36.6240');
+          const parsedVal = val !== undefined && val !== null ? sanitizeDecimalInput(val, 4) : '36.6240';
+          setTasa(parsedVal);
+          setPrevTasa(Number(val) || null);
         }
       }
       setLoading(false);
@@ -48,6 +54,15 @@ export default function ExchangeRateManager({ user }) {
         fecha_actualizacion: now,
         actualizado_por: userName
       });
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'ACTUALIZAR_TASA_CAMBIO',
+        referencia: 'USD/NIO',
+        sucursal: 'GLOBAL',
+        usuario: userName,
+        resumen: `Tasa oficial actualizada de ${prevTasa !== null ? formatDecimalUS(prevTasa, 4) : 'N/A'} a ${formatDecimalUS(num, 4)} C$/USD.`
+      }).catch(() => {});
+      setPrevTasa(num);
       setTasa(sanitizeDecimalInput(num, 4));
       setFechaActualizacion(now);
       setActualizadoPor(userName);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ref, push, set, runTransaction } from 'firebase/database';
+import { ref, push, set, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { 
   Building2, Plus, ArrowRightLeft, DollarSign, CreditCard, 
@@ -10,6 +10,8 @@ import {
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { getLocalDateKey, formatDateTimeNI } from '../../utils/dateUtils';
+import { round2, sanitizeDecimalInput, parseDecimalInput } from '../../utils/numberUtils';
+import { logSystemAudit } from '../../utils/integrityService';
 import ModuleStatusBar from '../ui/ModuleStatusBar';
 
 export const BANCOS_NICARAGUA = [
@@ -23,7 +25,16 @@ export const BANCOS_NICARAGUA = [
   'Otro Banco'
 ];
 
-export default function BancosManager({ cuentasBancarias = [], movimientosBancarios = [], user }) {
+export default function BancosManager({ cuentasBancarias = [], movimientosBancarios = [], sucursalesList = [], user }) {
+  const { confirm } = useConfirm();
+  const [saving, setSaving] = useState(false);
+  const effectiveBranches = Array.isArray(sucursalesList) && sucursalesList.length > 0
+    ? sucursalesList
+    : [
+        { id: 'SUC-01', nombre: 'Sucursal Principal' },
+        { id: 'SUC-02', nombre: 'Sucursal Norte' }
+      ];
+  const defaultBranchId = effectiveBranches[0]?.id || 'SUC-01';
   // Filtros
   const [selectedCuentaFilter, setSelectedCuentaFilter] = useState('Todas');
   const [tipoMovFilter, setTipoMovFilter] = useState('Todos');
@@ -122,17 +133,19 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
   // Guardar Cuenta Bancaria
   const handleSaveCuenta = async (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!cuentaForm.alias.trim()) return toast.error('Ingrese un nombre o alias para la cuenta');
     if (!cuentaForm.numero_cuenta.trim()) return toast.error('Ingrese el número de cuenta');
 
+    setSaving(true);
     try {
-      const saldoInicialNum = Number(cuentaForm.saldo_inicial) || 0;
+      const parsedInicial = parseDecimalInput(cuentaForm.saldo_inicial);
+      const saldoInicialNum = Number.isFinite(parsedInicial) ? round2(parsedInicial) : 0;
 
       if (editingCuenta) {
-        // Actualizar cuenta existente
+        // Actualizar cuenta existente sin sobrescribir saldo_actual concurrente
         const cuentaRef = ref(rtdb, `cuentas_bancarias/${editingCuenta.id}`);
-        await set(cuentaRef, {
-          ...editingCuenta,
+        await update(cuentaRef, {
           banco: cuentaForm.banco,
           alias: cuentaForm.alias.trim(),
           numero_cuenta: cuentaForm.numero_cuenta.trim(),
@@ -144,6 +157,14 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
           titular: cuentaForm.titular.trim(),
           notas: cuentaForm.notas.trim()
         });
+        await logSystemAudit({
+          modulo: 'Bancos',
+          accion: 'EDITAR_CUENTA_BANCARIA',
+          referencia: editingCuenta.id,
+          sucursal: cuentaForm.sucursal,
+          usuario: user?.nombre_completo || 'Administración',
+          resumen: `Editada cuenta ${cuentaForm.alias.trim()} (${cuentaForm.banco}, ${cuentaForm.moneda}).`
+        }).catch(() => {});
         toast.success('Cuenta bancaria actualizada');
       } else {
         // Nueva cuenta bancaria
@@ -191,37 +212,50 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
           });
         }
 
+        await logSystemAudit({
+          modulo: 'Bancos',
+          accion: 'CREAR_CUENTA_BANCARIA',
+          referencia: newId,
+          sucursal: cuentaForm.sucursal,
+          usuario: user?.nombre_completo || 'Administración',
+          resumen: `Creada cuenta ${cuentaForm.alias.trim()} (${cuentaForm.banco}, ${cuentaForm.moneda}) con saldo inicial ${saldoInicialNum.toFixed(2)}.`
+        }).catch(() => {});
+
         toast.success('Cuenta bancaria creada exitosamente');
       }
 
       setIsCuentaModalOpen(false);
     } catch (err) {
       toast.error('Error al guardar cuenta bancaria: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   // Guardar Depósito / Remesa de Efectivo a Banco
   const handleSaveRemesa = async (e) => {
     e.preventDefault();
-    const montoNum = Number(remesaForm.monto);
+    if (saving) return;
+    const montoNum = round2(parseDecimalInput(remesaForm.monto));
     if (!remesaForm.id_cuenta_destino) return toast.error('Seleccione la cuenta bancaria destino');
-    if (!montoNum || montoNum <= 0) return toast.error('El monto debe ser mayor a 0');
+    if (!Number.isFinite(montoNum) || montoNum <= 0) return toast.error('El monto debe ser mayor a 0');
     if (!remesaForm.minuta_deposito.trim()) return toast.error('Ingrese el número de boleta o minuta de depósito');
 
     const cuentaDestino = cuentasBancarias.find(c => c.id === remesaForm.id_cuenta_destino);
     if (!cuentaDestino) return toast.error('Cuenta bancaria no encontrada');
 
+    setSaving(true);
     try {
       const nowIso = new Date().toISOString();
-      const fechaRegistro = remesaForm.fecha ? new Date(remesaForm.fecha).toISOString() : nowIso;
-      const saldoAnterior = Number(cuentaDestino.saldo_actual) || 0;
-      const saldoPosterior = saldoAnterior + montoNum;
+      const fechaRegistro = remesaForm.fecha ? new Date(`${remesaForm.fecha}T12:00:00-06:00`).toISOString() : nowIso;
 
-      // 1. Aumentar saldo en la cuenta bancaria
+      // 1. Aumentar saldo en la cuenta bancaria usando transacción real
       const cuentaRef = ref(rtdb, `cuentas_bancarias/${cuentaDestino.id}/saldo_actual`);
-      await runTransaction(cuentaRef, (current) => {
-        return (Number(current) || 0) + montoNum;
+      const txRes = await runTransaction(cuentaRef, (current) => {
+        return round2((Number(current) || 0) + montoNum);
       });
+      const saldoPosterior = round2(txRes.snapshot.val());
+      const saldoAnterior = round2(saldoPosterior - montoNum);
 
       // 2. Registrar en movimientos bancarios
       const movBancarioRef = push(ref(rtdb, 'movimientos_bancarios'));
@@ -241,7 +275,7 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
         saldo_posterior: saldoPosterior,
         beneficiario_o_depositante: remesaForm.depositante.trim(),
         usuario: user?.nombre_completo || 'Administración',
-        sucursal: remesaForm.sucursal_origen,
+        sucursal: remesaForm.sucursal_origen || defaultBranchId,
         notas: remesaForm.notas.trim()
       });
 
@@ -256,11 +290,21 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
         metodo_pago: 'Efectivo',
         numero_comprobante: remesaForm.minuta_deposito.trim(),
         beneficiario: cuentaDestino.banco,
-        sucursal: remesaForm.sucursal_origen,
+        sucursal: remesaForm.sucursal_origen || defaultBranchId,
         id_cuenta_bancaria: cuentaDestino.id,
+        id_movimiento_bancario: movBancarioRef.key,
         notas: `Depositado por: ${remesaForm.depositante}. ${remesaForm.notas.trim()}`,
         usuario: user?.nombre_completo || 'Administración'
       });
+
+      await logSystemAudit({
+        modulo: 'Bancos',
+        accion: 'REMESA_DEPOSITO_BANCO',
+        referencia: remesaForm.minuta_deposito.trim(),
+        sucursal: remesaForm.sucursal_origen || defaultBranchId,
+        usuario: user?.nombre_completo || 'Administración',
+        resumen: `Remesa de ${montoNum.toFixed(2)} ${cuentaDestino.moneda} a ${cuentaDestino.banco} (${cuentaDestino.alias}), minuta #${remesaForm.minuta_deposito.trim()}.`
+      }).catch(() => {});
 
       toast.success(`✨ Remesa de C$ ${montoNum.toLocaleString('es-NI', { minimumFractionDigits: 2 })} depositada en ${cuentaDestino.banco}`);
       setIsRemesaModalOpen(false);
@@ -270,35 +314,42 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
         minuta_deposito: '',
         fecha: getLocalDateKey(),
         depositante: user?.nombre_completo || 'Administración',
-        sucursal_origen: 'SUC-01',
+        sucursal_origen: defaultBranchId,
         notas: ''
       });
     } catch (err) {
       toast.error('Error al registrar remesa: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   // Guardar Transferencia entre Cuentas Bancarias
   const handleSaveTransfer = async (e) => {
     e.preventDefault();
-    const montoNum = Number(transferForm.monto);
+    if (saving) return;
+    const montoNum = round2(parseDecimalInput(transferForm.monto));
     if (!transferForm.id_cuenta_origen || !transferForm.id_cuenta_destino) {
       return toast.error('Seleccione la cuenta de origen y destino');
     }
     if (transferForm.id_cuenta_origen === transferForm.id_cuenta_destino) {
       return toast.error('Las cuentas de origen y destino deben ser diferentes');
     }
-    if (!montoNum || montoNum <= 0) return toast.error('El monto debe ser mayor a 0');
+    if (!Number.isFinite(montoNum) || montoNum <= 0) return toast.error('El monto debe ser mayor a 0');
     if (!transferForm.referencia_bancaria.trim()) return toast.error('Ingrese el número de transferencia o referencia bancaria');
 
     const cuentaOrigen = cuentasBancarias.find(c => c.id === transferForm.id_cuenta_origen);
     const cuentaDestino = cuentasBancarias.find(c => c.id === transferForm.id_cuenta_destino);
     if (!cuentaOrigen || !cuentaDestino) return toast.error('Cuentas no encontradas');
 
+    if ((cuentaOrigen.moneda || 'NIO') !== (cuentaDestino.moneda || 'NIO')) {
+      return toast.error('No se permiten transferencias directas entre cuentas de distinta moneda (NIO/USD) sin conversión.');
+    }
+
     if ((Number(cuentaOrigen.saldo_actual) || 0) < montoNum) {
       const ok = await confirm({
         title: 'Advertencia de Saldo Insuficiente',
-        message: `La cuenta origen tiene C$ ${Number(cuentaOrigen.saldo_actual || 0).toFixed(2)}, menor al monto a transferir (${montoNum.toFixed(2)}).\n\n¿Desea proceder con saldo negativo?`,
+        message: `La cuenta origen tiene ${cuentaOrigen.moneda === 'USD' ? '$' : 'C$'} ${Number(cuentaOrigen.saldo_actual || 0).toFixed(2)}, menor al monto a transferir (${montoNum.toFixed(2)}).\n\n¿Desea proceder con saldo negativo?`,
         confirmText: 'Proceder con saldo negativo',
         cancelText: 'Cancelar',
         isDanger: true
@@ -306,23 +357,24 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
       if (!ok) return;
     }
 
+    setSaving(true);
     try {
       const nowIso = new Date().toISOString();
-      const fechaRegistro = transferForm.fecha ? new Date(transferForm.fecha).toISOString() : nowIso;
+      const fechaRegistro = transferForm.fecha ? new Date(`${transferForm.fecha}T12:00:00-06:00`).toISOString() : nowIso;
 
       // 1. Descontar en Cuenta Origen
-      const saldoAntOrigen = Number(cuentaOrigen.saldo_actual) || 0;
-      const saldoPostOrigen = saldoAntOrigen - montoNum;
-      await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaOrigen.id}/saldo_actual`), (cur) => {
-        return (Number(cur) || 0) - montoNum;
+      const txOrigen = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaOrigen.id}/saldo_actual`), (cur) => {
+        return round2((Number(cur) || 0) - montoNum);
       });
+      const saldoPostOrigen = round2(txOrigen.snapshot.val());
+      const saldoAntOrigen = round2(saldoPostOrigen + montoNum);
 
       // 2. Aumentar en Cuenta Destino
-      const saldoAntDestino = Number(cuentaDestino.saldo_actual) || 0;
-      const saldoPostDestino = saldoAntDestino + montoNum;
-      await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaDestino.id}/saldo_actual`), (cur) => {
-        return (Number(cur) || 0) + montoNum;
+      const txDestino = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaDestino.id}/saldo_actual`), (cur) => {
+        return round2((Number(cur) || 0) + montoNum);
       });
+      const saldoPostDestino = round2(txDestino.snapshot.val());
+      const saldoAntDestino = round2(saldoPostDestino - montoNum);
 
       // 3. Registrar movimiento de egreso en cuenta origen
       const movOrigenRef = push(ref(rtdb, 'movimientos_bancarios'));
@@ -370,6 +422,15 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
         notas: `${transferForm.motivo}. ${transferForm.notas.trim()}`
       });
 
+      await logSystemAudit({
+        modulo: 'Bancos',
+        accion: 'TRANSFERENCIA_ENTRE_CUENTAS',
+        referencia: transferForm.referencia_bancaria.trim(),
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || 'Administración',
+        resumen: `Transferencia de ${montoNum.toFixed(2)} ${cuentaOrigen.moneda} desde ${cuentaOrigen.alias} hacia ${cuentaDestino.alias} (Ref: ${transferForm.referencia_bancaria.trim()}).`
+      }).catch(() => {});
+
       toast.success(`⇆ Transferencia realizada exitosamente entre ${cuentaOrigen.alias} y ${cuentaDestino.alias}`);
       setIsTransferModalOpen(false);
       setTransferForm({
@@ -383,30 +444,34 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
       });
     } catch (err) {
       toast.error('Error al transferir fondos: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   // Guardar Comisión Bancaria de POS
   const handleSaveComision = async (e) => {
     e.preventDefault();
-    const montoNum = Number(comisionForm.monto);
+    if (saving) return;
+    const montoNum = round2(parseDecimalInput(comisionForm.monto));
     if (!comisionForm.id_cuenta) return toast.error('Seleccione la cuenta bancaria');
-    if (!montoNum || montoNum <= 0) return toast.error('El monto de la comisión debe ser mayor a 0');
+    if (!Number.isFinite(montoNum) || montoNum <= 0) return toast.error('El monto de la comisión debe ser mayor a 0');
     if (!comisionForm.referencia_liquidacion.trim()) return toast.error('Ingrese la referencia o número de liquidación bancaria');
 
     const cuenta = cuentasBancarias.find(c => c.id === comisionForm.id_cuenta);
     if (!cuenta) return toast.error('Cuenta bancaria no encontrada');
 
+    setSaving(true);
     try {
       const nowIso = new Date().toISOString();
-      const fechaRegistro = comisionForm.fecha ? new Date(comisionForm.fecha).toISOString() : nowIso;
-      const saldoAnterior = Number(cuenta.saldo_actual) || 0;
-      const saldoPosterior = saldoAnterior - montoNum;
+      const fechaRegistro = comisionForm.fecha ? new Date(`${comisionForm.fecha}T12:00:00-06:00`).toISOString() : nowIso;
 
       // 1. Descontar saldo en la cuenta bancaria
-      await runTransaction(ref(rtdb, `cuentas_bancarias/${cuenta.id}/saldo_actual`), (cur) => {
-        return (Number(cur) || 0) - montoNum;
+      const txRes = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuenta.id}/saldo_actual`), (cur) => {
+        return round2((Number(cur) || 0) - montoNum);
       });
+      const saldoPosterior = round2(txRes.snapshot.val());
+      const saldoAnterior = round2(saldoPosterior + montoNum);
 
       // 2. Registrar en movimientos bancarios
       const movBancarioRef = push(ref(rtdb, 'movimientos_bancarios'));
@@ -441,11 +506,21 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
         metodo_pago: 'Tarjeta',
         numero_comprobante: comisionForm.referencia_liquidacion.trim(),
         beneficiario: cuenta.banco,
-        sucursal: 'SUC-01',
+        sucursal: cuenta.sucursal && cuenta.sucursal !== 'Todas' ? cuenta.sucursal : defaultBranchId,
         id_cuenta_bancaria: cuenta.id,
+        id_movimiento_bancario: movBancarioRef.key,
         notas: comisionForm.notas.trim(),
         usuario: user?.nombre_completo || 'Administración'
       });
+
+      await logSystemAudit({
+        modulo: 'Bancos',
+        accion: 'COMISION_BANCARIA_POS',
+        referencia: comisionForm.referencia_liquidacion.trim(),
+        sucursal: cuenta.sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || 'Administración',
+        resumen: `Comisión bancaria de ${montoNum.toFixed(2)} ${cuenta.moneda} en ${cuenta.alias} (Liq: ${comisionForm.referencia_liquidacion.trim()}).`
+      }).catch(() => {});
 
       toast.success(`Comisión bancaria de C$ ${montoNum.toLocaleString('es-NI', { minimumFractionDigits: 2 })} registrada y deducida`);
       setIsComisionModalOpen(false);
@@ -460,6 +535,8 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
       });
     } catch (err) {
       toast.error('Error al registrar comisión: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -933,8 +1010,9 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                       className="w-full border p-2.5 rounded-xl bg-gray-50 text-xs font-medium outline-none"
                     >
                       <option value="Todas">Todas las Sedes</option>
-                      <option value="SUC-01">Sucursal Principal</option>
-                      <option value="SUC-02">Sucursal Norte</option>
+                      {effectiveBranches.map(b => (
+                        <option key={b.id} value={b.id}>{b.nombre || b.name || b.id}</option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -943,12 +1021,13 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                   <div>
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Saldo Inicial de Apertura</label>
                     <input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={cuentaForm.saldo_inicial}
-                      onChange={e => setCuentaForm({ ...cuentaForm, saldo_inicial: e.target.value })}
+                      onChange={e => setCuentaForm({ ...cuentaForm, saldo_inicial: sanitizeDecimalInput(e.target.value, 2) })}
                       className="w-full border p-2.5 rounded-xl text-base font-black text-gray-800 outline-none focus:ring-2 focus:ring-blue-500 font-mono"
                     />
                     <p className="text-[11px] text-gray-400 mt-0.5">
@@ -991,9 +1070,10 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                 </button>
                 <button
                   type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
+                  disabled={saving}
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
                 >
-                  {editingCuenta ? 'Guardar Cambios' : 'Crear Cuenta Bancaria'}
+                  {saving ? 'Guardando...' : (editingCuenta ? 'Guardar Cambios' : 'Crear Cuenta Bancaria')}
                 </button>
               </div>
             </form>
@@ -1111,9 +1191,10 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                 </button>
                 <button
                   type="submit"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
+                  disabled={saving}
+                  className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
                 >
-                  Confirmar Depósito a Banco
+                  {saving ? 'Registrando...' : 'Confirmar Depósito a Banco'}
                 </button>
               </div>
             </form>
@@ -1225,9 +1306,10 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                 </button>
                 <button
                   type="submit"
-                  className="bg-purple-600 hover:bg-purple-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
+                  disabled={saving}
+                  className="bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
                 >
-                  Ejecutar Transferencia
+                  {saving ? 'Transfiriendo...' : 'Ejecutar Transferencia'}
                 </button>
               </div>
             </form>
@@ -1347,9 +1429,10 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                 </button>
                 <button
                   type="submit"
-                  className="bg-amber-600 hover:bg-amber-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
+                  disabled={saving}
+                  className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
                 >
-                  Registrar Comisión
+                  {saving ? 'Registrando...' : 'Registrar Comisión'}
                 </button>
               </div>
             </form>

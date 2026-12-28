@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, set, update } from 'firebase/database';
+import { ref, onValue, set, update, get } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { 
   Building2, Plus, Edit2, CheckCircle2, XCircle, MapPin, 
   Phone, User, Hash, Palette, ShieldCheck, Sparkles, AlertCircle, Lock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useConfirm } from '../../context/ConfirmContext';
+import { logSystemAudit } from '../../utils/integrityService';
 
 export const DEFAULT_SUCURSALES = [
   {
@@ -33,8 +35,10 @@ export const DEFAULT_SUCURSALES = [
 ];
 
 export default function BranchManager({ user }) {
+  const { confirm } = useConfirm();
   const [sucursales, setSucursales] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState(null);
 
@@ -93,8 +97,12 @@ export default function BranchManager({ user }) {
         estado: branch.estado || 'Activa'
       });
     } else {
-      // Proponer siguiente ID disponible (ej: SUC-03) y código visible (ej: SUC-3)
-      const nextNum = sucursales.length + 1;
+      // Proponer siguiente ID disponible usando el máximo sufijo numérico existente + 1
+      const maxNum = sucursales.reduce((max, s) => {
+        const m = String(s.id || '').match(/(\d+)$/);
+        return m ? Math.max(max, parseInt(m[1], 10)) : max;
+      }, 0);
+      const nextNum = maxNum + 1;
       const suggestedId = `SUC-${nextNum.toString().padStart(2, '0')}`;
       const suggestedCodigoVisible = `SUC-${nextNum}`;
 
@@ -117,6 +125,7 @@ export default function BranchManager({ user }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const cleanId = (editingBranch ? editingBranch.id : formData.id).trim().toUpperCase().replace(/\s+/g, '-');
     const cleanCodigoVisible = (formData.codigo_visible || cleanId).trim().toUpperCase();
 
@@ -132,8 +141,16 @@ export default function BranchManager({ user }) {
       return toast.error(`El código visible "${cleanCodigoVisible}" ya pertenece a otra sucursal. Ingrese uno diferente.`);
     }
 
+    setSaving(true);
     try {
       const branchRef = ref(rtdb, `configuracion/sucursales/${cleanId}`);
+      if (!editingBranch) {
+        const existingSnap = await get(branchRef);
+        if (existingSnap.exists()) {
+          toast.error(`Ya existe una sucursal con el ID interno "${cleanId}". Usa otro código.`);
+          return;
+        }
+      }
       const payload = {
         id: cleanId,
         codigo_visible: cleanCodigoVisible,
@@ -151,20 +168,48 @@ export default function BranchManager({ user }) {
       };
 
       await update(branchRef, payload);
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: editingBranch ? 'EDITAR_SUCURSAL' : 'CREAR_SUCURSAL',
+        referencia: cleanId,
+        sucursal: cleanId,
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `${editingBranch ? 'Editada' : 'Creada'} sucursal ${payload.nombre} (${cleanCodigoVisible}), prefijo "${payload.prefijo_factura}".`
+      }).catch(() => {});
 
       toast.success(editingBranch ? `Sucursal actualizada con éxito (${cleanCodigoVisible})` : `Nueva sucursal registrada (${cleanCodigoVisible})`);
       setIsModalOpen(false);
     } catch (err) {
       toast.error('Error al guardar sucursal: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleToggleEstado = async (branch) => {
     const nuevoEstado = branch.estado === 'Activa' ? 'Inactiva' : 'Activa';
+    if (nuevoEstado === 'Inactiva') {
+      const ok = await confirm({
+        title: `¿Desactivar sucursal ${branch.nombre}?`,
+        message: `La sucursal ${branch.codigo_visible || branch.id} dejará de aparecer como activa para nuevas operaciones.`,
+        confirmText: 'Sí, desactivar',
+        cancelText: 'Cancelar',
+        isDanger: true
+      });
+      if (!ok) return;
+    }
     try {
       await update(ref(rtdb, `configuracion/sucursales/${branch.id}`), {
         estado: nuevoEstado
       });
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: nuevoEstado === 'Activa' ? 'ACTIVAR_SUCURSAL' : 'DESACTIVAR_SUCURSAL',
+        referencia: branch.id,
+        sucursal: branch.id,
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `Sucursal ${branch.nombre} marcada como ${nuevoEstado}.`
+      }).catch(() => {});
       toast.success(`Sucursal ${branch.nombre} marcada como ${nuevoEstado}`);
     } catch (err) {
       toast.error('Error al cambiar estado: ' + err.message);
@@ -479,9 +524,10 @@ export default function BranchManager({ user }) {
                 </button>
                 <button
                   type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
+                  disabled={saving}
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95"
                 >
-                  {editingBranch ? 'Guardar Cambios' : 'Registrar Sucursal'}
+                  {saving ? 'Guardando...' : (editingBranch ? 'Guardar Cambios' : 'Registrar Sucursal')}
                 </button>
               </div>
             </form>

@@ -14,7 +14,8 @@ import {
 import { exportToCSV } from '../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
-import { reverseAndDeletePayroll, saveOrRectifyPayroll, reverseAndDeleteEmployeeDebt } from '../utils/integrityService';
+import { reverseAndDeletePayroll, saveOrRectifyPayroll, reverseAndDeleteEmployeeDebt, logSystemAudit } from '../utils/integrityService';
+import { round2, parseDecimalInput } from '../utils/numberUtils';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
 import { formatSucursalLabel, getDocBranch, getLocalDateKey, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
@@ -57,6 +58,7 @@ export default function RRHH() {
   const { confirm, confirmWithReason } = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const [savingAction, setSavingAction] = useState(false);
   const [activeTab, setActiveTab] = useState(() => {
     const t = searchParams.get('tab');
     return t && VALID_RRHH_TABS.includes(t) ? t : 'expedientes';
@@ -376,10 +378,15 @@ export default function RRHH() {
       return { aguinaldoAcumulado: 0, indemnizacionMonto: 0, mesesIndemnizacion: 0 };
     }
 
-    // Aguinaldo (Décimo Tercer Mes): 1 mes de salario por año trabajado o proporcional
+    // Aguinaldo (Décimo Tercer Mes, Ley laboral de Nicaragua): ciclo 1 dic → 30 nov (tope 12 meses)
     const hoy = new Date();
-    const mesesPeriodoAguinaldo = hoy.getMonth() + 1; // del 1 de dic a la fecha
-    const aguinaldoAcumulado = Number(((salarioBase / 12) * mesesPeriodoAguinaldo).toFixed(2));
+    const dicYear = hoy.getMonth() === 11 ? hoy.getFullYear() : hoy.getFullYear() - 1;
+    const inicioCiclo = new Date(dicYear, 11, 1);
+    const fechaIngreso = emp?.fecha_ingreso ? new Date(`${String(emp.fecha_ingreso).slice(0, 10)}T00:00:00-06:00`) : inicioCiclo;
+    const baseInicio = fechaIngreso > inicioCiclo ? fechaIngreso : inicioCiclo;
+    const diffMs = Math.max(0, hoy.getTime() - baseInicio.getTime());
+    const mesesPeriodoAguinaldo = Math.min(12, Math.max(0, Math.round((diffMs / (1000 * 60 * 60 * 24 * 30.4375)) * 100) / 100));
+    const aguinaldoAcumulado = round2((salarioBase / 12) * mesesPeriodoAguinaldo);
 
     // Indemnización por Años de Servicio (Art. 45): 1 mes por cada uno de los primeros 3 años, y 20 días por año adicional (máx 5 meses)
     const fracAnos = anos + (meses / 12) + (dias / 365);
@@ -438,8 +445,9 @@ export default function RRHH() {
   // Guardar Edición de Expediente
   const handleSaveExpediente = async (e) => {
     e.preventDefault();
-    if (!selectedExpediente) return;
+    if (savingAction || !selectedExpediente) return;
 
+    setSavingAction(true);
     try {
       const activeEmp = usuarios.find(u => u.id === selectedExpediente.id) || selectedExpediente;
       const periodos = getPeriodosVacaciones(activeEmp);
@@ -487,11 +495,21 @@ export default function RRHH() {
         nombre_caja_asignada: resolvedCajaNombre
       };
 
-      if (formExpediente.password && formExpediente.password.trim()) {
+      // No sobrescribir password en texto plano si la cuenta ya fue migrada a Firebase Auth
+      if (formExpediente.password && formExpediente.password.trim() && !selectedExpediente.auth_uid) {
         updateData.password = formExpediente.password.trim();
       }
 
       await update(ref(rtdb, `usuarios/${selectedExpediente.id}`), updateData);
+      await logSystemAudit({
+        modulo: 'RRHH / Personal',
+        accion: 'EDITAR_EXPEDIENTE_EMPLEADO',
+        entidadId: selectedExpediente.id,
+        referencia: updateData.nombre_completo,
+        sucursal: updateData.id_sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || 'Gerencia',
+        resumen: `Expediente actualizado: rol "${selectedExpediente.rol}" → "${updateData.rol}", salario=${updateData.salario_base}, comisión=${updateData.porcentaje_comision}%, estado=${updateData.estado}.`
+      }).catch(() => {});
 
       // Sincronizar cuenta de acceso y rol por UID si el colaborador ya está vinculado
       const targetUsername = updateData.usuario || selectedExpediente.usuario || '';
@@ -553,6 +571,8 @@ export default function RRHH() {
       setIsExpedienteModalOpen(false);
     } catch (err) {
       toast.error('Error al actualizar expediente: ' + err.message);
+    } finally {
+      setSavingAction(false);
     }
   };
 
@@ -588,6 +608,7 @@ export default function RRHH() {
 
   const handleSaveNuevoColaborador = async (e) => {
     e.preventDefault();
+    if (savingAction) return;
     if (!nuevoUsuarioForm.nombre_completo.trim()) {
       return toast.error("El nombre completo es requerido");
     }
@@ -599,6 +620,7 @@ export default function RRHH() {
       return toast.error("El nombre de usuario ya está registrado en el sistema");
     }
 
+    setSavingAction(true);
     try {
       const itemRef = push(ref(rtdb, 'usuarios'));
       const userId = itemRef.key;
@@ -645,6 +667,15 @@ export default function RRHH() {
       };
 
       await set(itemRef, payload);
+      await logSystemAudit({
+        modulo: 'RRHH / Personal',
+        accion: 'CREAR_COLABORADOR',
+        entidadId: userId,
+        referencia: payload.nombre_completo,
+        sucursal: payload.id_sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || 'Gerencia',
+        resumen: `Colaborador creado: ${payload.nombre_completo} (usuario: ${payload.usuario}, rol: ${payload.rol}, salario: ${payload.salario_base}).`
+      }).catch(() => {});
 
       // Auto-aprovisionar en Firebase Auth sin cerrar la sesión del administrador
       try {
@@ -683,6 +714,8 @@ export default function RRHH() {
       setIsNuevoUsuarioModalOpen(false);
     } catch (err) {
       toast.error("Error al registrar colaborador: " + err.message);
+    } finally {
+      setSavingAction(false);
     }
   };
 
@@ -720,7 +753,7 @@ export default function RRHH() {
 
   const handleGuardarPeriodoVacaciones = async (e) => {
     e.preventDefault();
-    if (!selectedExpediente) return;
+    if (savingAction || !selectedExpediente) return;
     const activeEmp = usuarios.find(u => u.id === selectedExpediente.id) || selectedExpediente;
     const empHireDate = formExpediente.fecha_ingreso || activeEmp.fecha_ingreso;
 
@@ -747,6 +780,7 @@ export default function RRHH() {
       return toast.error('La cantidad de días debe ser mayor a 0.');
     }
 
+    setSavingAction(true);
     try {
       const nuevoRef = push(ref(rtdb, `usuarios/${activeEmp.id}/periodos_vacaciones`));
       await set(nuevoRef, {
@@ -780,13 +814,16 @@ export default function RRHH() {
       setIsPeriodoModalOpen(false);
     } catch (err) {
       toast.error('Error al registrar período: ' + err.message);
+    } finally {
+      setSavingAction(false);
     }
   };
 
   const handleConfirmarEliminarPeriodo = async () => {
-    if (!selectedExpediente || !periodoAEliminar) return;
+    if (savingAction || !selectedExpediente || !periodoAEliminar) return;
     const activeEmp = usuarios.find(u => u.id === selectedExpediente.id) || selectedExpediente;
 
+    setSavingAction(true);
     try {
       await remove(ref(rtdb, `usuarios/${activeEmp.id}/periodos_vacaciones/${periodoAEliminar.id}`));
 
@@ -807,13 +844,26 @@ export default function RRHH() {
       setPeriodoAEliminar(null);
     } catch (err) {
       toast.error('Error al eliminar período: ' + err.message);
+    } finally {
+      setSavingAction(false);
     }
   };
 
   // Pase de asistencia rápido (Marcar todos presentes)
   const handleMarcarTodosPresentes = async () => {
+    if (savingAction) return;
+    const empleadosSucursal = usuarios.filter(u => u.estado === 'Activo' && (u.id_sucursal === sucursal || !u.id_sucursal));
+    const ok = await confirm({
+      title: '¿Marcar todos como Presentes?',
+      message: `Se sobrescribirán los registros de asistencia del ${formatDateNI(fechaAsistencia)} para ${empleadosSucursal.length} colaborador(es) de esta sucursal (08:00 AM - 05:00 PM).`,
+      confirmText: 'Sí, marcar todos',
+      cancelText: 'Cancelar',
+      isDanger: false
+    });
+    if (!ok) return;
+
+    setSavingAction(true);
     try {
-      const empleadosSucursal = usuarios.filter(u => u.estado === 'Activo' && (u.id_sucursal === sucursal || !u.id_sucursal));
       const horaActual = '08:00 AM';
 
       for (const emp of empleadosSucursal) {
@@ -829,9 +879,19 @@ export default function RRHH() {
           registrado_por: user?.nombre_completo || 'Gerencia'
         });
       }
+      await logSystemAudit({
+        modulo: 'RRHH / Asistencia',
+        accion: 'MARCAR_TODOS_PRESENTES',
+        referencia: fechaAsistencia,
+        sucursal,
+        usuario: user?.nombre_completo || 'Gerencia',
+        resumen: `Pase general de asistencia (${empleadosSucursal.length} colaboradores marcados Presentes).`
+      }).catch(() => {});
       toast.success(`Asistencia registrada para ${empleadosSucursal.length} empleados.`);
     } catch (err) {
       toast.error('Error al registrar asistencia: ' + err.message);
+    } finally {
+      setSavingAction(false);
     }
   };
 
@@ -958,7 +1018,10 @@ export default function RRHH() {
 
       const movBanRef = push(ref(rtdb, 'movimientos_bancarios'));
       await set(movBanRef, {
-        id_cuenta_bancaria: cuenta.id,
+        id_cuenta: cuenta.id,
+        nombre_cuenta: bancoLabel,
+        banco: cuenta.banco || bancoLabel,
+        moneda: cuenta.moneda || 'NIO',
         fecha: nowIso,
         tipo: 'Egreso',
         razon_movimiento: 'Nómina y Adelantos de Salario',
@@ -985,6 +1048,7 @@ export default function RRHH() {
         monto: numMonto,
         metodo_pago: 'Transferencia',
         id_cuenta_bancaria: cuenta.id,
+        id_movimiento_bancario: movBanRef.key,
         nombre_cuenta_bancaria: bancoLabel,
         numero_comprobante: cleanComp || 'TRANSF',
         beneficiario: empleadoNombre,
@@ -1141,13 +1205,20 @@ export default function RRHH() {
 
   const handleSaveEditDeuda = async (e) => {
     e.preventDefault();
-    if (!editingDeuda || user?.rol !== 'SuperAdmin') return;
-    const montoTotal = Number(editDeudaForm.monto_total || 0);
-    const cuotaPago = Number(editDeudaForm.cuota_por_pago || 0);
-    const saldoPend = Number(editDeudaForm.saldo_pendiente || 0);
-    if (montoTotal <= 0 || saldoPend < 0) {
+    if (savingAction || !editingDeuda || user?.rol !== 'SuperAdmin') return;
+    const montoTotal = round2(parseDecimalInput(editDeudaForm.monto_total));
+    const cuotaPago = round2(parseDecimalInput(editDeudaForm.cuota_por_pago) || 0);
+    const saldoPend = round2(parseDecimalInput(editDeudaForm.saldo_pendiente));
+    if (!Number.isFinite(montoTotal) || montoTotal <= 0 || !Number.isFinite(saldoPend) || saldoPend < 0) {
       return toast.error('Verifica el monto original y saldo pendiente');
     }
+    if (saldoPend > montoTotal + 0.009) {
+      return toast.error('El saldo pendiente no puede superar el monto original');
+    }
+    if (editingDeuda.desembolso_registrado && Math.abs(montoTotal - round2(Number(editingDeuda.monto_total || 0))) > 0.009) {
+      return toast.error('No se puede cambiar el monto original de una deuda ya desembolsada. Elimina y vuelve a registrarla.');
+    }
+    setSavingAction(true);
     try {
       const emp = usuarios.find(u => u.id === editDeudaForm.id_empleado);
       await update(ref(rtdb, `deudas_empleados/${editingDeuda.id}`), {
@@ -1163,10 +1234,22 @@ export default function RRHH() {
         editado_por: user?.nombre_completo || 'SuperAdmin',
         fecha_edicion: new Date().toISOString()
       });
+      await logSystemAudit({
+        modulo: 'RRHH / Deudas',
+        accion: 'EDITAR_DEUDA_EMPLEADO',
+        entidadId: editingDeuda.id,
+        referencia: emp?.nombre_completo || editingDeuda.nombre_empleado || '',
+        sucursal: editDeudaForm.sucursal,
+        usuario: user?.nombre_completo || 'SuperAdmin',
+        monto: saldoPend,
+        resumen: `Deuda editada (${editDeudaForm.tipo}): total=${montoTotal.toFixed(2)}, saldo=${saldoPend.toFixed(2)}.`
+      }).catch(() => {});
       toast.success('Deuda de empleado corregida correctamente');
       setEditingDeuda(null);
     } catch (err) {
       toast.error('Error al actualizar deuda: ' + err.message);
+    } finally {
+      setSavingAction(false);
     }
   };
 
@@ -1215,6 +1298,8 @@ export default function RRHH() {
   // APROBACIÓN DE SOLICITUDES DE EMPLEADOS
   const handleAprobarSolicitud = async (sol) => {
     if (sol.tipo === 'Vacaciones') {
+      if (savingAction) return;
+      setSavingAction(true);
       try {
         await update(ref(rtdb, `solicitudes_empleados/${sol.id}`), {
           estado: 'Aprobada',
@@ -1246,9 +1331,20 @@ export default function RRHH() {
         await update(ref(rtdb, `usuarios/${sol.id_empleado}`), {
           dias_vacaciones_tomados: Number(nuevoTotalTomados.toFixed(1))
         });
+        await logSystemAudit({
+          modulo: 'RRHH / Solicitudes',
+          accion: 'APROBAR_VACACIONES',
+          entidadId: sol.id,
+          referencia: sol.nombre_empleado || sol.id_empleado,
+          sucursal: sol.sucursal || emp?.id_sucursal || 'GLOBAL',
+          usuario: user?.nombre_completo || 'Gerencia',
+          resumen: `Solicitud de vacaciones aprobada: ${diasSol} días (${sol.fecha_inicio} al ${sol.fecha_fin}).`
+        }).catch(() => {});
         toast.success(`Vacaciones aprobadas. Se registraron ${diasSol} días en la bitácora del colaborador.`);
       } catch (err) {
         toast.error('Error al aprobar solicitud: ' + err.message);
+      } finally {
+        setSavingAction(false);
       }
       return;
     }
@@ -1361,7 +1457,8 @@ export default function RRHH() {
 
   // RECHAZO DE SOLICITUD
   const handleConfirmarRechazo = async () => {
-    if (!solicitudARechazar) return;
+    if (savingAction || !solicitudARechazar) return;
+    setSavingAction(true);
     try {
       await update(ref(rtdb, `solicitudes_empleados/${solicitudARechazar.id}`), {
         estado: 'Rechazada',
@@ -1369,11 +1466,23 @@ export default function RRHH() {
         resuelta_por: user?.nombre_completo || 'Gerencia',
         observaciones_resolucion: motivoRechazo.trim() || 'No autorizada por gerencia en este momento'
       });
+      await logSystemAudit({
+        modulo: 'RRHH / Solicitudes',
+        accion: 'RECHAZAR_SOLICITUD',
+        entidadId: solicitudARechazar.id,
+        referencia: solicitudARechazar.nombre_empleado || solicitudARechazar.id_empleado,
+        sucursal: solicitudARechazar.sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || 'Gerencia',
+        motivo: motivoRechazo.trim() || 'No autorizada por gerencia',
+        resumen: `Solicitud de ${solicitudARechazar.tipo} rechazada.`
+      }).catch(() => {});
       toast.success('Solicitud rechazada');
       setSolicitudARechazar(null);
       setMotivoRechazo('');
     } catch (err) {
       toast.error('Error: ' + err.message);
+    } finally {
+      setSavingAction(false);
     }
   };
 
@@ -1443,11 +1552,12 @@ export default function RRHH() {
         }
       }
 
-      // 2. Calcular Comisiones en el rango de fechas (Servicios Listos o Completados)
+      // 2. Calcular Comisiones en el rango de fechas (Servicios Listos/Completados aún NO liquidados en otra nómina)
       const susOrdenes = ordenes.filter(ot => {
         const otDate = new Date(ot.fecha_finalizacion || ot.fecha_creacion || 0);
         const estaFinalizada = ot.estado === 'Listo' || ot.estado === 'Completado';
-        return ot.id_mecanico === emp.id && otDate >= start && otDate <= end && estaFinalizada;
+        const yaPagadaEnOtra = Boolean(ot.id_nomina && ot.id_nomina !== editingNomina?.id);
+        return ot.id_mecanico === emp.id && otDate >= start && otDate <= end && estaFinalizada && !yaPagadaEnOtra;
       });
       const totalComisiones = susOrdenes.reduce((sum, ot) => {
         const comisionMonto = Number(ot.comision_mecanico_monto) || 
@@ -1513,6 +1623,7 @@ export default function RRHH() {
         otros_descuentos: otrosDescuentos,
         deducciones: totalDeducciones,
         detalles_deducciones: detallesDeducciones,
+        ordenes_ids: susOrdenes.map(ot => ot.id).filter(Boolean),
         nota_ajuste: '',
         neto: Number(netoPagar.toFixed(2))
       };
@@ -1548,18 +1659,28 @@ export default function RRHH() {
         return { ...line, nota_ajuste: val };
       }
 
-      const numVal = Math.max(0, Number(val) || 0);
+      const numValRaw = Math.max(0, parseDecimalInput(val) || 0);
+      const maxDeudaSaldo = field === 'deducciones_deudas'
+        ? round2(
+            deudas
+              .filter(d => d.id_empleado === id_empleado && d.estado === 'Activo' && Number(d.saldo_pendiente || 0) > 0)
+              .reduce((s, d) => s + Number(d.saldo_pendiente || 0), 0)
+          )
+        : null;
+      const numVal = (field === 'deducciones_deudas' && maxDeudaSaldo !== null)
+        ? Math.min(numValRaw, maxDeudaSaldo)
+        : numValRaw;
       const updated = { ...line, [field]: numVal };
 
-      // Si se modificó sueldo base o comisiones, recalcular INSS e IR si están activos
-      if (field === 'sueldo_base' || field === 'comisiones') {
-        if (updated.aplica_inss) {
+      // Si se modificó sueldo base, comisiones o bonos extra, recalcular INSS e IR si están activos
+      if (field === 'sueldo_base' || field === 'comisiones' || field === 'bonos_extra') {
+        if (updated.aplica_inss && field !== 'bonos_extra') {
           const base = updated.base_calculo_inss === 'salario_base'
             ? (updated.sueldo_base > 0 ? updated.sueldo_base : updated.comisiones)
             : updated.base_calculo_inss === 'comisiones'
             ? updated.comisiones
             : (updated.sueldo_base + updated.comisiones);
-          updated.inss_laboral = Number((base * 0.07).toFixed(2));
+          updated.inss_laboral = round2(base * 0.07);
         }
         if (updated.aplica_ir) {
           const totalIngIr = Number(updated.sueldo_base || 0) + Number(updated.comisiones || 0) + Number(updated.bonos_extra || 0);

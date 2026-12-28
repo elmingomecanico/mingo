@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ref, onValue, set } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { 
@@ -8,7 +8,7 @@ import {
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { APP_FEATURE_FLAGS } from '../../config/appConfig';
-import { buildInvoiceFolioMigrationPlan, executeInvoiceFolioMigration } from '../../utils/integrityService';
+import { buildInvoiceFolioMigrationPlan, executeInvoiceFolioMigration, logSystemAudit } from '../../utils/integrityService';
 
 export const DEFAULT_CONSECUTIVOS = {
   ventas: {
@@ -79,6 +79,7 @@ export default function ConsecutivosManager({ user }) {
   const [analyzingFolios, setAnalyzingFolios] = useState(false);
   const [applyingFolios, setApplyingFolios] = useState(false);
   const [migrationPlan, setMigrationPlan] = useState(null);
+  const initialVentasNextRef = useRef(null);
   const isSuperAdmin = user?.rol === 'SuperAdmin';
 
   const handleAnalyzeFolios = async () => {
@@ -128,6 +129,10 @@ export default function ConsecutivosManager({ user }) {
     const unsub = onValue(consRef, (snap) => {
       if (snap.exists()) {
         const val = snap.val();
+        const ventasNext = Number(val.ventas?.siguiente_numero ?? DEFAULT_CONSECUTIVOS.ventas.siguiente_numero);
+        if (initialVentasNextRef.current === null) {
+          initialVentasNextRef.current = ventasNext;
+        }
         setConfig({
           ventas: { ...DEFAULT_CONSECUTIVOS.ventas, ...(val.ventas || {}) },
           productos: { ...DEFAULT_CONSECUTIVOS.productos, ...(val.productos || {}) },
@@ -137,6 +142,9 @@ export default function ConsecutivosManager({ user }) {
           entregas: { ...DEFAULT_CONSECUTIVOS.entregas, ...(val.entregas || {}) }
         });
       } else {
+        if (initialVentasNextRef.current === null) {
+          initialVentasNextRef.current = DEFAULT_CONSECUTIVOS.ventas.siguiente_numero;
+        }
         setConfig(DEFAULT_CONSECUTIVOS);
       }
       setLoading(false);
@@ -147,6 +155,27 @@ export default function ConsecutivosManager({ user }) {
 
   const handleSave = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (saving) return;
+
+    const newVentasNext = Number(config.ventas?.siguiente_numero);
+    const oldVentasNext = initialVentasNextRef.current;
+    const ventasChanged =
+      Number.isFinite(newVentasNext) &&
+      newVentasNext > 0 &&
+      oldVentasNext !== null &&
+      newVentasNext !== oldVentasNext;
+
+    if (ventasChanged && newVentasNext < oldVentasNext) {
+      const ok = await confirm({
+        title: '⚠️ ¿Retroceder correlativo de facturas?',
+        message: `Estás bajando el siguiente número de ventas de ${oldVentasNext} a ${newVentasNext}. Esto podría generar folios duplicados si ya existen facturas con esos números.\n\n¿Deseas continuar?`,
+        confirmText: 'Sí, cambiar contador',
+        cancelText: 'Cancelar',
+        isDanger: true
+      });
+      if (!ok) return;
+    }
+
     setSaving(true);
     try {
       const consRef = ref(rtdb, 'configuracion/consecutivos');
@@ -156,10 +185,20 @@ export default function ConsecutivosManager({ user }) {
         actualizado_por: user?.nombre_completo || 'SuperAdmin'
       });
 
-      // Sincronizar el contador de ventas en RTDB si el SuperAdmin modificó de dónde arranca
-      if (config.ventas?.siguiente_numero) {
-        await set(ref(rtdb, 'counters/ventas'), Number(config.ventas.siguiente_numero) - 1);
+      // Solo sincronizar counters/ventas si el usuario cambió explícitamente ventas.siguiente_numero
+      if (ventasChanged) {
+        await set(ref(rtdb, 'counters/ventas'), newVentasNext - 1);
+        initialVentasNextRef.current = newVentasNext;
       }
+
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'ACTUALIZAR_CONSECUTIVOS',
+        referencia: 'configuracion/consecutivos',
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `Folios actualizados. Ventas prefijo="${config.ventas?.prefijo || ''}"${ventasChanged ? `, siguiente #${oldVentasNext} → #${newVentasNext}` : ''}. Productos="${config.productos?.prefijo || ''}", Servicios="${config.servicios?.prefijo || ''}", OT="${config.ordenes_taller?.prefijo || ''}".`
+      }).catch(() => {});
 
       toast.success('✨ Configuración de folios y consecutivos guardada exitosamente');
     } catch (err) {

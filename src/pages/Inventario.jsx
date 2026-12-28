@@ -233,13 +233,16 @@ export default function Inventario() {
 
   // Modal State para Agregar Rápidamente (Categorías, Unidades de Medida, Modelos, Ubicaciones) sin salir del formulario
   const [quickAddModal, setQuickAddModal] = useState({ isOpen: false, type: 'categoria', value: '', desc: '' });
+  const [savingQuick, setSavingQuick] = useState(false);
 
   const handleQuickAddSave = async (e) => {
     e?.preventDefault();
+    if (savingQuick) return;
     if (!quickAddModal.value.trim()) return toast.error("El nombre es requerido");
     const name = quickAddModal.value.trim();
     const desc = quickAddModal.desc?.trim() || '';
 
+    setSavingQuick(true);
     try {
       if (quickAddModal.type === 'categoria') {
         await push(ref(rtdb, 'catalogos/categorias'), { nombre: name, descripcion: desc });
@@ -283,6 +286,8 @@ export default function Inventario() {
       setQuickAddModal({ isOpen: false, type: 'categoria', value: '', desc: '' });
     } catch (err) {
       toast.error("Error al registrar: " + err.message);
+    } finally {
+      setSavingQuick(false);
     }
   };
 
@@ -416,6 +421,14 @@ export default function Inventario() {
     setSavingPoliticas(true);
     try {
       await set(ref(rtdb, 'configuracion/inventario'), newPoliticas);
+      await logSystemAudit({
+        modulo: 'Inventario',
+        accion: 'ACTUALIZAR_POLITICAS_GLOBALES',
+        referencia: 'configuracion/inventario',
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        resumen: `Políticas globales actualizadas: venta_negativo=${!!newPoliticas.permitir_venta_negativo}, desc_global=${newPoliticas.tipo_descuento_global || 'porcentaje'} (${newPoliticas.descuento_maximo_global ?? ''}% / C$ ${newPoliticas.descuento_maximo_cordobas_global ?? ''}).`
+      }).catch(() => {});
       toast.success('Políticas globales de inventario guardadas');
     } catch (e) {
       toast.error('Error al guardar políticas: ' + e.message);
@@ -427,6 +440,15 @@ export default function Inventario() {
   const handleUpdateProductPolitica = async (productId, field, value) => {
     try {
       await update(ref(rtdb, `productos/${productId}`), { [field]: value });
+      await logSystemAudit({
+        modulo: 'Inventario',
+        accion: 'ACTUALIZAR_POLITICA_PRODUCTO',
+        entidadId: productId,
+        referencia: productId,
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        resumen: `Política de producto actualizada: ${field} = ${String(value)}.`
+      }).catch(() => {});
       toast.success('Condición de producto actualizada', { id: `pol_${productId}` });
     } catch (e) {
       toast.error('Error al actualizar: ' + e.message);
@@ -436,6 +458,15 @@ export default function Inventario() {
   const handleUpdateProductPoliticaFields = async (productId, fieldsObj) => {
     try {
       await update(ref(rtdb, `productos/${productId}`), fieldsObj);
+      await logSystemAudit({
+        modulo: 'Inventario',
+        accion: 'ACTUALIZAR_POLITICA_PRODUCTO',
+        entidadId: productId,
+        referencia: productId,
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        resumen: `Políticas de producto actualizadas: ${Object.keys(fieldsObj || {}).join(', ')}.`
+      }).catch(() => {});
       toast.success('Condición de producto actualizada', { id: `pol_${productId}` });
     } catch (e) {
       toast.error('Error al actualizar: ' + e.message);
@@ -484,6 +515,14 @@ export default function Inventario() {
         }
       });
       await update(ref(rtdb), updates);
+      await logSystemAudit({
+        modulo: 'Inventario',
+        accion: 'ACTUALIZAR_POLITICAS_MASIVAS',
+        referencia: actionType,
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        resumen: `Política masiva "${actionType}" aplicada a ${products.length} producto(s).`
+      }).catch(() => {});
       toast.success('Catálogo actualizado masivamente');
     } catch (e) {
       toast.error('Error en actualización masiva: ' + e.message);
@@ -717,6 +756,15 @@ export default function Inventario() {
   const handleReactivarProduct = async (prod) => {
     try {
       await update(ref(rtdb, `productos/${prod.id}`), { estado: 'Activo' });
+      await logSystemAudit({
+        modulo: 'Inventario',
+        accion: 'REACTIVAR_PRODUCTO',
+        entidadId: prod.id,
+        referencia: prod.codigo_visible || prod.id,
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Administrador',
+        resumen: `Producto "${prod.name}" reactivado.`
+      }).catch(() => {});
       toast.success(`Producto "${prod.name}" reactivado`);
     } catch (err) {
       toast.error('Error al reactivar: ' + err.message);
@@ -1046,6 +1094,8 @@ export default function Inventario() {
 
       const ajusteKey = push(ref(rtdb, `ajustes_inventario/${sucursal}`)).key;
       const kardexKey = push(ref(rtdb, 'kardex')).key;
+      const auditAjKey = push(ref(rtdb, 'auditoria_sistema')).key;
+      const nowAjIso = new Date().toISOString();
 
       await update(ref(rtdb), {
         [`ajustes_inventario/${sucursal}/${ajusteKey}`]: {
@@ -1055,11 +1105,11 @@ export default function Inventario() {
           stock_nuevo: nuevo,
           diferencia: diff,
           motivo: ajusteForm.motivo,
-          fecha: new Date().toISOString(),
+          fecha: nowAjIso,
           usuario: usuarioNombre
         },
         [`kardex/${kardexKey}`]: {
-          fecha: new Date().toISOString(),
+          fecha: nowAjIso,
           id_sucursal: sucursal,
           id_producto: pid,
           nombre_producto: pname,
@@ -1069,6 +1119,18 @@ export default function Inventario() {
           stock_anterior: stockAnteriorReal,
           stock_nuevo: nuevo,
           usuario: usuarioNombre
+        },
+        [`auditoria_sistema/${auditAjKey}`]: {
+          id: auditAjKey,
+          fecha: nowAjIso,
+          modulo: 'Inventario',
+          accion: 'AJUSTE_MANUAL_STOCK',
+          entidad_id: pid,
+          referencia: pname,
+          sucursal,
+          usuario: usuarioNombre,
+          motivo: ajusteForm.motivo,
+          resumen: `Ajuste manual "${pname}": ${stockAnteriorReal} → ${nuevo} (dif: ${diff > 0 ? `+${diff}` : diff}).`
         }
       });
 

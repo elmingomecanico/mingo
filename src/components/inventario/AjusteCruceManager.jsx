@@ -76,6 +76,16 @@ export default function AjusteCruceManager({
     if (prodOrigen.id === prodDestino.id) return toast.error('Los dos productos deben ser diferentes.');
     if (!(qtyNum > 0)) return toast.error('La cantidad a cruzar debe ser mayor a cero.');
     if (!motivo.trim()) return toast.error('Escribe el motivo del cruce.');
+    if (stockOrigenFinal < 0) {
+      const okNeg = await confirm({
+        title: '⚠️ Stock quedará en negativo',
+        message: `El producto origen "${prodOrigen.name || prodOrigen.nombre}" pasará de ${stockOrigen} a ${stockOrigenFinal} unidades en ${sucursal}.\n\n¿Deseas confirmar el cruce?`,
+        confirmText: 'Sí, continuar',
+        cancelText: 'Cancelar',
+        isDanger: true
+      });
+      if (!okNeg) return;
+    }
 
     setIsSubmitting(true);
     try {

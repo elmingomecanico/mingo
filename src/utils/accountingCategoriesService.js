@@ -1,5 +1,23 @@
-import { ref, onValue, set } from 'firebase/database';
+import { ref, onValue, set, push } from 'firebase/database';
 import { rtdb } from '../firebase';
+
+const auditCategoryChange = async (accion, referencia, resumen) => {
+  try {
+    const key = push(ref(rtdb, 'auditoria_sistema')).key;
+    await set(ref(rtdb, `auditoria_sistema/${key}`), {
+      id: key,
+      fecha: new Date().toISOString(),
+      modulo: 'Contabilidad / Categorías',
+      accion,
+      referencia: String(referencia || ''),
+      sucursal: 'GLOBAL',
+      usuario: 'Administración',
+      resumen
+    });
+  } catch {
+    // non-blocking
+  }
+};
 
 export const DEFAULT_CATEGORIAS_EGRESOS = [
   'Servicios Básicos (Luz, Agua, Internet)',
@@ -151,6 +169,7 @@ export async function addAccountingCategory(tipo, nombre, currentState) {
   });
 
   await saveAccountingCategories({ ...base, [bucket]: list });
+  await auditCategoryChange('CREAR_CATEGORIA_CONTABLE', trimmed, `Categoría de ${tipo} creada: "${trimmed}".`);
   return trimmed;
 }
 
@@ -169,6 +188,7 @@ export async function renameAccountingCategory(tipo, id, nuevoNombre, currentSta
 
   const updated = list.map((c) => (c.id === id ? { ...c, nombre: trimmed } : c));
   await saveAccountingCategories({ ...base, [bucket]: updated });
+  await auditCategoryChange('RENOMBRAR_CATEGORIA_CONTABLE', trimmed, `Categoría de ${tipo} renombrada: "${target.nombre}" → "${trimmed}".`);
   return { oldName: target.nombre, newName: trimmed };
 }
 
@@ -182,14 +202,17 @@ export async function toggleAccountingCategory(tipo, id, currentState) {
   const nextActiva = target.activa === false;
   const updated = list.map((c) => (c.id === id ? { ...c, activa: nextActiva } : c));
   await saveAccountingCategories({ ...base, [bucket]: updated });
+  await auditCategoryChange(nextActiva ? 'ACTIVAR_CATEGORIA_CONTABLE' : 'OCULTAR_CATEGORIA_CONTABLE', target.nombre, `Categoría de ${tipo} "${target.nombre}" ${nextActiva ? 'activada' : 'ocultada'}.`);
   return { ...target, activa: nextActiva };
 }
 
 export async function deleteAccountingCategory(tipo, id, currentState) {
   const base = normalizeCategoriesState(currentState);
   const bucket = getBucketKey(tipo);
+  const target = base[bucket].find((c) => c.id === id);
   const updated = base[bucket].filter((c) => c.id !== id);
   await saveAccountingCategories({ ...base, [bucket]: updated });
+  await auditCategoryChange('ELIMINAR_CATEGORIA_CONTABLE', target?.nombre || id, `Categoría de ${tipo} eliminada: "${target?.nombre || id}".`);
   return updated;
 }
 

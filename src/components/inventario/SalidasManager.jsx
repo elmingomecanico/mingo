@@ -103,6 +103,16 @@ export default function SalidasManager({
     if (!selectedProd) return toast.error('Selecciona el producto que sale.');
     if (!(qtyNum > 0)) return toast.error('La cantidad debe ser mayor a cero.');
     if (!motivo.trim()) return toast.error('Escribe el motivo u observación de la salida.');
+    if (stockFinal < 0) {
+      const okNeg = await confirm({
+        title: '⚠️ Stock quedará en negativo',
+        message: `El producto "${selectedProd.name || selectedProd.nombre}" pasará de ${stockActual} a ${stockFinal} unidades en ${sucursal}.\n\n¿Deseas registrar esta salida?`,
+        confirmText: 'Sí, continuar',
+        cancelText: 'Cancelar',
+        isDanger: true
+      });
+      if (!okNeg) return;
+    }
 
     setIsSubmitting(true);
     try {

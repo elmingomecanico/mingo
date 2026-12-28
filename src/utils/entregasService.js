@@ -2,6 +2,8 @@ import { ref, push, set, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { consumeNextConsecutiveAtomic } from './consecutivosService';
 import { notifyMovementByEmail } from './emailNotificationService';
+import { logSystemAudit } from './integrityService';
+import { round3 } from './numberUtils';
 
 /**
  * Servicio para Repositorio de Productos Pendientes de Entrega y Órdenes de Despacho
@@ -71,6 +73,16 @@ export async function registrarPendienteEntrega({
 
   await set(ref(rtdb, `pendientes_entrega/${id}`), record);
 
+  await logSystemAudit({
+    modulo: 'Entregas en Custodia',
+    accion: 'REGISTRAR_CUSTODIA',
+    entidadId: id,
+    referencia: codigoVisible,
+    sucursal,
+    usuario: usuario_registro,
+    resumen: `Custodia registrada para ${cliente_nombre}: ${itemsNormalizados.map((it) => `${it.cantidad_total}x ${it.nombre}`).join(', ')}.`
+  }).catch(() => {});
+
   // Notificación por correo (no bloqueante)
   notifyMovementByEmail({
     evento: 'ordenes_entrega',
@@ -125,13 +137,17 @@ export async function procesarDespachoEntrega({
 
     currentItems.forEach((item) => {
       const entregaReq = despacho_items.find((d) => d.id_producto === item.id_producto);
-      const cantEntregar = entregaReq ? Math.max(0, Number(entregaReq.cantidad_a_entregar || 0)) : 0;
-      const pend = Math.max(0, Number(item.cantidad_pendiente ?? (Number(item.cantidad_total || 0) - Number(item.cantidad_entregada || 0))));
+      const cantEntregar = entregaReq ? Math.max(0, round3(Number(entregaReq.cantidad_a_entregar || 0))) : 0;
+      const pend = Math.max(0, round3(Number(item.cantidad_pendiente ?? (Number(item.cantidad_total || 0) - Number(item.cantidad_entregada || 0)))));
+      if (cantEntregar > pend + 0.0001) {
+        txError = `La cantidad solicitada para "${item.nombre}" (${cantEntregar}) supera el saldo pendiente (${pend}).`;
+        return;
+      }
       const entregaEfectiva = Math.min(pend, cantEntregar);
 
       if (entregaEfectiva > 0) {
-        item.cantidad_entregada = Math.round((Number(item.cantidad_entregada || 0) + entregaEfectiva) * 1000) / 1000;
-        item.cantidad_pendiente = Math.max(0, Math.round((Number(item.cantidad_total || 0) - item.cantidad_entregada) * 1000) / 1000);
+        item.cantidad_entregada = round3(Number(item.cantidad_entregada || 0) + entregaEfectiva);
+        item.cantidad_pendiente = Math.max(0, round3(Number(item.cantidad_total || 0) - item.cantidad_entregada));
 
         itemsDespachadosFinal.push({
           id_producto: item.id_producto,
@@ -142,7 +158,7 @@ export async function procesarDespachoEntrega({
         });
       }
 
-      itemsRestantesTotal += Math.max(0, Number(item.cantidad_pendiente || 0));
+      itemsRestantesTotal = round3(itemsRestantesTotal + Math.max(0, Number(item.cantidad_pendiente || 0)));
     });
 
     if (itemsDespachadosFinal.length === 0) {
@@ -191,6 +207,16 @@ export async function procesarDespachoEntrega({
   }
 
   const { record, nuevoEstado, detalleDespacho, itemsRestantesTotal, itemsDespachadosFinal } = txResult;
+
+  await logSystemAudit({
+    modulo: 'Entregas en Custodia',
+    accion: 'DESPACHAR_CUSTODIA',
+    entidadId: id_registro,
+    referencia: detalleDespacho.id_despacho,
+    sucursal: record.sucursal || 'SUC-01',
+    usuario: detalleDespacho.despachado_por,
+    resumen: `Despacho (${nuevoEstado}) a ${detalleDespacho.recibido_por}: ${itemsDespachadosFinal.map((it) => `${it.cantidad_despachada}x ${it.nombre}`).join(', ')}. Restan ${itemsRestantesTotal}.`
+  }).catch(() => {});
 
   // Notificación por correo del despacho realizado (no bloqueante)
   notifyMovementByEmail({

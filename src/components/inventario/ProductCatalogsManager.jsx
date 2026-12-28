@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, set, push, remove, update } from 'firebase/database';
+import { ref, onValue, set, push, remove, update, get } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { 
   Layers, Tag, MapPin, Plus, Trash2, Edit2, Search, 
@@ -7,12 +7,16 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../ConfirmModal';
+import { useConfirm } from '../../context/ConfirmContext';
 import { DEFAULT_UNIDADES_CATALOG } from '../../config/appConfig';
 
 export default function ProductCatalogsManager() {
+  const { confirm } = useConfirm();
   const [activeCatalog, setActiveCatalog] = useState('categorias');
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [search, setSearch] = useState('');
 
   // Modales
@@ -95,8 +99,10 @@ export default function ProductCatalogsManager() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!formData.nombre.trim()) return toast.error("El nombre es requerido");
 
+    setSaving(true);
     try {
       let itemRef;
       if (!editingId) {
@@ -114,6 +120,8 @@ export default function ProductCatalogsManager() {
       setIsModalOpen(false);
     } catch (error) {
       toast.error('Error al guardar: ' + error.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -129,42 +137,70 @@ export default function ProductCatalogsManager() {
   };
 
   const handleDelete = async (id) => {
+    if (deleting) return;
+    setDeleting(true);
     try {
       await remove(ref(rtdb, `catalogos/${activeCatalog}/${id}`));
       toast.success("Eliminado correctamente");
     } catch (error) {
       toast.error("Error al eliminar: " + error.message);
     } finally {
-      setConfirmModal({ ...confirmModal, isOpen: false });
+      setDeleting(false);
+      setConfirmModal(prev => ({ ...prev, isOpen: false }));
     }
   };
 
   const seedSampleData = async () => {
+    const ok = await confirm({
+      title: '¿Cargar catálogos iniciales faltantes?',
+      message: 'Solo se agregarán categorías, modelos, ubicaciones y unidades que aún no existan. No se sobrescribirán tus registros personalizados.',
+      confirmText: 'Sí, cargar faltantes',
+      cancelText: 'Cancelar',
+      isDanger: false
+    });
+    if (!ok) return;
+
     try {
-      await set(ref(rtdb, 'catalogos/categorias'), {
-        "cat_llantas": { nombre: "Llantas", descripcion: "Llantas delanteras y traseras para moto" },
-        "cat_neumaticos": { nombre: "Neumáticos", descripcion: "Neumáticos, tubos, cámaras interiores y parches" },
-        "cat_lubricantes": { nombre: "Lubricantes", descripcion: "Aceites para motor 4T, 2T, transmisión y lubricantes" },
-        "cat_frenos": { nombre: "Frenos", descripcion: "Pastillas, zapatas, bombas y discos" },
-        "cat_electrico": { nombre: "Sistema Eléctrico", descripcion: "Baterías, bujías, CDI, focos y componentes eléctricos" },
-        "cat_transmision": { nombre: "Transmisión y Cadena", descripcion: "Kit de arrastre, sprockets, coronas y cadenas" }
-      });
-      await set(ref(rtdb, 'catalogos/modelos'), {
-        "m1": { nombre: "Pulsar NS 200", descripcion: "Bajaj" },
-        "m2": { nombre: "Yamaha YBR 125", descripcion: "Yamaha" },
-        "m3": { nombre: "Honda CB 190R", descripcion: "Honda" },
-        "m4": { nombre: "Boxer BM 150", descripcion: "Bajaj" },
-        "m5": { nombre: "Suzuki GN 125", descripcion: "Suzuki" },
-        "m6": { nombre: "Universal / Varios", descripcion: "Aplica a múltiples marcas" }
-      });
-      await update(ref(rtdb, 'catalogos/ubicaciones'), {
-        "u1": { nombre: "Bodega Principal - Estante A1", descripcion: "Área de lubricantes pesados" },
-        "u2": { nombre: "Bodega Principal - Estante B2", descripcion: "Repuestos pequeños y partes eléctricas" },
-        "u3": { nombre: "Mostrador Frontal - Vitrina 1", descripcion: "Accesorios de alta rotación" },
-        "u4": { nombre: "Área de Llantas - Rack 1", descripcion: "Llantas y cámaras" }
-      });
-      await update(ref(rtdb, 'catalogos/unidades_medida'), DEFAULT_UNIDADES_CATALOG);
-      toast.success("Catálogos iniciales cargados con éxito");
+      const defaultsCat = {
+        cat_llantas: { nombre: "Llantas", descripcion: "Llantas delanteras y traseras para moto" },
+        cat_neumaticos: { nombre: "Neumáticos", descripcion: "Neumáticos, tubos, cámaras interiores y parches" },
+        cat_lubricantes: { nombre: "Lubricantes", descripcion: "Aceites para motor 4T, 2T, transmisión y lubricantes" },
+        cat_frenos: { nombre: "Frenos", descripcion: "Pastillas, zapatas, bombas y discos" },
+        cat_electrico: { nombre: "Sistema Eléctrico", descripcion: "Baterías, bujías, CDI, focos y componentes eléctricos" },
+        cat_transmision: { nombre: "Transmisión y Cadena", descripcion: "Kit de arrastre, sprockets, coronas y cadenas" }
+      };
+      const defaultsMod = {
+        m1: { nombre: "Pulsar NS 200", descripcion: "Bajaj" },
+        m2: { nombre: "Yamaha YBR 125", descripcion: "Yamaha" },
+        m3: { nombre: "Honda CB 190R", descripcion: "Honda" },
+        m4: { nombre: "Boxer BM 150", descripcion: "Bajaj" },
+        m5: { nombre: "Suzuki GN 125", descripcion: "Suzuki" },
+        m6: { nombre: "Universal / Varios", descripcion: "Aplica a múltiples marcas" }
+      };
+      const defaultsUbi = {
+        u1: { nombre: "Bodega Principal - Estante A1", descripcion: "Área de lubricantes pesados" },
+        u2: { nombre: "Bodega Principal - Estante B2", descripcion: "Repuestos pequeños y partes eléctricas" },
+        u3: { nombre: "Mostrador Frontal - Vitrina 1", descripcion: "Accesorios de alta rotación" },
+        u4: { nombre: "Área de Llantas - Rack 1", descripcion: "Llantas y cámaras" }
+      };
+
+      const mergeMissing = async (path, defs) => {
+        const snap = await get(ref(rtdb, path));
+        const existing = snap.exists() ? snap.val() : {};
+        const patch = {};
+        Object.entries(defs).forEach(([k, v]) => {
+          if (!existing[k]) patch[k] = v;
+        });
+        if (Object.keys(patch).length > 0) {
+          await update(ref(rtdb, path), patch);
+        }
+      };
+
+      await mergeMissing('catalogos/categorias', defaultsCat);
+      await mergeMissing('catalogos/modelos', defaultsMod);
+      await mergeMissing('catalogos/ubicaciones', defaultsUbi);
+      await mergeMissing('catalogos/unidades_medida', DEFAULT_UNIDADES_CATALOG);
+      toast.success("Catálogos iniciales faltantes cargados sin sobrescribir tus datos");
     } catch (e) {
       toast.error("Error al cargar datos muestra: " + e.message);
     }
@@ -415,9 +451,10 @@ export default function ProductCatalogsManager() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-xl font-bold text-xs sm:text-sm shadow-md active:scale-95 transition-all"
+                  disabled={saving}
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2 rounded-xl font-bold text-xs sm:text-sm shadow-md active:scale-95 transition-all"
                 >
-                  Guardar
+                  {saving ? 'Guardando...' : 'Guardar'}
                 </button>
               </div>
             </form>

@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { LockOpen, Calculator, DollarSign, Coins, AlertCircle, X, ShieldCheck, Store } from 'lucide-react';
-import { ref, push, update, runTransaction } from 'firebase/database';
+import { ref, push, update, runTransaction, onValue, get } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
 import MoneyCounterModal from './MoneyCounterModal';
+import { round2 } from '../utils/numberUtils';
+import { logSystemAudit } from '../utils/integrityService';
 
 export default function CashOpenModal({
   isOpen,
@@ -22,6 +24,27 @@ export default function CashOpenModal({
   const [isCounterOpen, setIsCounterOpen] = useState(false);
   const [desgloseCounts, setDesgloseCounts] = useState(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const unsub = onValue(ref(rtdb, 'configuracion/tasa_cambio'), (snap) => {
+      if (snap.exists()) {
+        const val = snap.val();
+        const num = parseFloat(val?.valor || val);
+        if (Number.isFinite(num) && num > 0) setTipoCambio(num);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setMontoCordobas('');
+      setMontoDolares('');
+      setObservaciones('');
+      setDesgloseCounts(null);
+      setIsCounterOpen(false);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (assignedCaja?.id) {
@@ -62,10 +85,10 @@ export default function CashOpenModal({
     );
   }
 
-  const nioVal = parseFloat(montoCordobas) || 0;
-  const usdVal = parseFloat(montoDolares) || 0;
-  const tcVal = parseFloat(tipoCambio) || 36.62;
-  const totalInicial = nioVal + (usdVal * tcVal);
+  const nioVal = round2(parseFloat(montoCordobas) || 0);
+  const usdVal = round2(parseFloat(montoDolares) || 0);
+  const tcVal = parseFloat(tipoCambio) || 36.624;
+  const totalInicial = round2(nioVal + (usdVal * tcVal));
 
   const activeCaja = availableCajas.find(c => c.id === selectedCajaId) || assignedCaja || availableCajas[0];
 
@@ -86,6 +109,18 @@ export default function CashOpenModal({
 
     setLoading(true);
     try {
+      // Verificar que esta caja no tenga ya un turno abierto en RTDB
+      const turnosSnap = await get(ref(rtdb, 'turnos_caja'));
+      if (turnosSnap.exists()) {
+        const dupOpen = Object.values(turnosSnap.val()).find(
+          (t) => t && t.estado === 'Abierta' && (t.id_caja === activeCaja.id || t.caja_id === activeCaja.id)
+        );
+        if (dupOpen) {
+          toast.error(`La caja ${activeCaja.codigo || activeCaja.id} ya tiene un turno abierto (${dupOpen.numero_turno || dupOpen.id}).`);
+          return;
+        }
+      }
+
       // Secuencial numérico TRN-0001
       const counterRef = ref(rtdb, 'counters/turnos_caja');
       const counterResult = await runTransaction(counterRef, (currentData) => {
@@ -137,6 +172,16 @@ export default function CashOpenModal({
         [`configuracion/cajas/${activeCaja.id}/monto_inicial_cordobas`]: totalInicial
       };
       await update(ref(rtdb), openBatch);
+      await logSystemAudit({
+        modulo: 'Caja POS',
+        accion: 'APERTURA_TURNO_CAJA',
+        entidadId: turnoId,
+        referencia: humanId,
+        sucursal,
+        usuario: cajeroName,
+        monto: totalInicial,
+        resumen: `Apertura de turno ${humanId} en ${activeCaja.codigo} (${activeCaja.nombre}) con fondo inicial C$ ${totalInicial.toFixed(2)}.`
+      }).catch(() => {});
 
       toast.success(`Caja abierta con éxito (${activeCaja.codigo}). Turno: ${humanId}`);
       onOpenSuccess(newTurno);

@@ -9,7 +9,7 @@ const parseOptionalNumber = (val, fallback) => {
 
 const clampPct = (val) => Math.min(100, Math.max(0, Number(val) || 0));
 const clampMoney = (val) => Math.max(0, Number(val) || 0);
-const round2 = (val) => Number((Number(val) || 0).toFixed(2));
+const round2 = (val) => Math.round((Number(val || 0) + Number.EPSILON) * 100) / 100;
 
 export function getGlobalDiscountRule(globalPoliticas = {}) {
   const enabled = globalPoliticas?.permitir_descuento_global !== false;

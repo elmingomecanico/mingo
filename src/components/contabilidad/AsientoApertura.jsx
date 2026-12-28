@@ -10,6 +10,8 @@ import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useReactToPrint } from 'react-to-print';
 import { getLocalDateKey } from '../../utils/dateUtils';
+import { logSystemAudit } from '../../utils/integrityService';
+import { round2 } from '../../utils/numberUtils';
 
 export default function AsientoApertura({ 
   asientoApertura = null, 
@@ -24,6 +26,8 @@ export default function AsientoApertura({
 }) {
   const { confirm } = useConfirm();
   const [isEditing, setIsEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const initializedRef = useRef(false);
 
   const effectiveBranches = Array.isArray(sucursalesList) && sucursalesList.length > 0
     ? sucursalesList
@@ -45,8 +49,9 @@ export default function AsientoApertura({
     cuentas_bancarias_saldos: {}
   });
 
-  // Inicializar o cargar datos si ya existe asiento
+  // Inicializar una sola vez para no pisar lo que el usuario digita ante updates en vivo de RTDB
   useEffect(() => {
+    if (initializedRef.current && isEditing) return;
     if (asientoApertura) {
       const legacyMap = {
         'SUC-01': asientoApertura.fondo_caja_principal || 0,
@@ -64,25 +69,26 @@ export default function AsientoApertura({
         notas: asientoApertura.notas || '',
         cuentas_bancarias_saldos: asientoApertura.cuentas_bancarias_saldos || {}
       });
-    } else {
-      // Pre-cargar saldos iniciales de cuentas bancarias existentes
+      initializedRef.current = true;
+    } else if (!initializedRef.current) {
       const bancSaldos = {};
       cuentasBancarias.forEach(c => {
         bancSaldos[c.id] = c.saldo_actual !== undefined ? c.saldo_actual : (c.saldo_inicial || 0);
       });
-
-      // Pre-cargar CxC y CxP calculados si existen
       const totalCxpPend = cxpList.reduce((s, c) => s + (Number(c.saldo_pendiente) || 0), 0);
       const totalCxcPend = cxcList.reduce((s, c) => s + (Number(c.saldo_pendiente) || 0), 0);
 
       setFormData(prev => ({
         ...prev,
         cuentas_bancarias_saldos: bancSaldos,
-        cxp_inicial_proveedores: totalCxpPend > 0 ? totalCxpPend : '',
-        cxc_inicial_clientes: totalCxcPend > 0 ? totalCxcPend : ''
+        cxp_inicial_proveedores: totalCxpPend > 0 ? round2(totalCxpPend) : '',
+        cxc_inicial_clientes: totalCxcPend > 0 ? round2(totalCxcPend) : ''
       }));
+      if (cuentasBancarias.length > 0 || cxpList.length > 0 || cxcList.length > 0) {
+        initializedRef.current = true;
+      }
     }
-  }, [asientoApertura, cuentasBancarias]);
+  }, [asientoApertura, cuentasBancarias, isEditing]);
 
   // Función para autocalcular el inventario inicial multiplicando stock x costo
   const handleAutoCalcularInventario = () => {
@@ -147,6 +153,7 @@ export default function AsientoApertura({
   // Guardar y Certificar el Asiento de Apertura
   const handleCertificarAsiento = async (e) => {
     e.preventDefault();
+    if (saving) return;
 
     if (totalActivo <= 0) {
       return toast.error('Debe ingresar al menos un saldo de Activo (Caja, Banco o Inventario) para registrar el asiento');
@@ -162,6 +169,7 @@ export default function AsientoApertura({
     });
     if (!ok) return;
 
+    setSaving(true);
     try {
       const nowIso = new Date().toISOString();
       const asientoPayload = {
@@ -173,18 +181,18 @@ export default function AsientoApertura({
           const val = fondosSucMap[s.id] !== undefined
             ? Number(fondosSucMap[s.id])
             : (s.id === 'SUC-01' ? fondoCajaPrincipal : s.id === 'SUC-02' ? fondoCajaNorte : 0);
-          acc[s.id] = Number(val) || 0;
+          acc[s.id] = round2(Number(val) || 0);
           return acc;
         }, {}),
-        total_cajas_efectivo: totalCajasEfectivo,
+        total_cajas_efectivo: round2(totalCajasEfectivo),
         cuentas_bancarias_saldos: formData.cuentas_bancarias_saldos,
-        total_bancos: totalBancos,
-        inventario_inicial_valorizado: totalInventario,
-        cxc_inicial_clientes: totalCxc,
-        total_activo: totalActivo,
-        cxp_inicial_proveedores: totalCxp,
-        total_pasivo: totalPasivo,
-        capital_patrimonio_inicial: capitalPatrimonio,
+        total_bancos: round2(totalBancos),
+        inventario_inicial_valorizado: round2(totalInventario),
+        cxc_inicial_clientes: round2(totalCxc),
+        total_activo: round2(totalActivo),
+        cxp_inicial_proveedores: round2(totalCxp),
+        total_pasivo: round2(totalPasivo),
+        capital_patrimonio_inicial: round2(capitalPatrimonio),
         notas: formData.notas.trim(),
         certificado_por: user?.nombre_completo || 'Administración Central',
         numero_asiento: 'ASIENTO-APERTURA-001',
@@ -198,11 +206,11 @@ export default function AsientoApertura({
       // 2. Asentar Asiento #1 en movimientos_contables
       const movContableRef = ref(rtdb, 'movimientos_contables/asiento_apertura_001');
       await set(movContableRef, {
-        fecha: `${formData.fecha_corte}T08:00:00.000Z`,
+        fecha: `${formData.fecha_corte}T08:00:00-06:00`,
         tipo: 'Ingreso',
         categoria: 'Asiento Inicial de Apertura',
-        concepto: `Balance y Asiento Inicial de Apertura de Operaciones - Capital Social: C$ ${capitalPatrimonio.toFixed(2)}`,
-        monto: totalActivo,
+        concepto: `Balance y Asiento Inicial de Apertura de Operaciones - Capital Social: C$ ${round2(capitalPatrimonio).toFixed(2)}`,
+        monto: round2(totalActivo),
         metodo_pago: 'Efectivo / Bancos',
         numero_comprobante: 'ASIENTO-APERTURA-001',
         beneficiario: 'Taller El Mingo (Patrimonio Inicial)',
@@ -213,14 +221,25 @@ export default function AsientoApertura({
 
       // 3. Actualizar saldos iniciales en cuentas bancarias si cambiaron
       for (const cId of Object.keys(formData.cuentas_bancarias_saldos || {})) {
-        const nuevoSaldo = Number(formData.cuentas_bancarias_saldos[cId]) || 0;
+        const nuevoSaldo = round2(Number(formData.cuentas_bancarias_saldos[cId]) || 0);
         await set(ref(rtdb, `cuentas_bancarias/${cId}/saldo_actual`), nuevoSaldo);
       }
+
+      await logSystemAudit({
+        modulo: 'Contabilidad',
+        accion: 'CERTIFICAR_ASIENTO_APERTURA',
+        referencia: 'ASIENTO-APERTURA-001',
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || 'Administración Central',
+        resumen: `Asiento Inicial certificado (corte ${formData.fecha_corte}): Activo=${round2(totalActivo).toFixed(2)}, Pasivo=${round2(totalPasivo).toFixed(2)}, Patrimonio=${round2(capitalPatrimonio).toFixed(2)}.`
+      }).catch(() => {});
 
       toast.success('🎉 Asiento Inicial de Apertura certificado exitosamente');
       setIsEditing(false);
     } catch (err) {
       toast.error('Error al certificar asiento de apertura: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -723,7 +742,8 @@ export default function AsientoApertura({
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              className="w-full sm:w-auto px-6 py-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm rounded-xl shadow-lg shadow-emerald-900/50 flex items-center justify-center gap-2 transition-all active:scale-95"
+              disabled={saving}
+              className="w-full sm:w-auto px-6 py-3.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-sm rounded-xl shadow-lg shadow-emerald-900/50 flex items-center justify-center gap-2 transition-all active:scale-95"
             >
               <Lock size={18} />
               🔐 Certificar y Asentar Balance Inicial Oficial

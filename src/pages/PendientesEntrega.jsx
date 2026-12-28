@@ -14,7 +14,7 @@ import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, for
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function PendientesEntrega() {
-  const { user } = useAuth();
+  const { user, sucursalActiva } = useAuth();
   const [registros, setRegistros] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -50,7 +50,7 @@ export default function PendientesEntrega() {
     cliente_telefono: '',
     cliente_identificacion: '',
     id_venta_origen: '',
-    sucursal: user?.sucursal || 'SUC-01',
+    sucursal: sucursalActiva || user?.id_sucursal || 'SUC-01',
     motivo: 'Cliente pagó y retira posteriormente en taller',
     items: []
   });
@@ -303,7 +303,7 @@ export default function PendientesEntrega() {
         cliente_telefono: '',
         cliente_identificacion: '',
         id_venta_origen: '',
-        sucursal: user?.sucursal || 'SUC-01',
+        sucursal: sucursalActiva || user?.id_sucursal || 'SUC-01',
         motivo: 'Cliente pagó y retira posteriormente en taller',
         items: []
       });
@@ -848,9 +848,9 @@ export default function PendientesEntrega() {
 
       {/* MODAL NUEVO REGISTRO MANUAL */}
       {newModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in">
-            <div className="p-4 bg-blue-950 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-white rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in flex flex-col max-h-[92vh]">
+            <div className="p-4 bg-blue-950 text-white flex items-center justify-between shrink-0">
               <div>
                 <h3 className="font-black text-base">Registrar Mercancía en Custodia</h3>
                 <p className="text-[11px] text-blue-200">
@@ -862,7 +862,7 @@ export default function PendientesEntrega() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveNewRecord} className="p-5 space-y-4">
+            <form onSubmit={handleSaveNewRecord} className="p-5 space-y-4 overflow-y-auto flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Nombre del Cliente *</label>

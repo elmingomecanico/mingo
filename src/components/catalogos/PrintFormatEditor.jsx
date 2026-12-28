@@ -11,6 +11,7 @@ import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useReactToPrint } from 'react-to-print';
 import TicketPrinter from '../TicketPrinter';
+import { logSystemAudit } from '../../utils/integrityService';
 
 export const DEFAULT_PRINT_CONFIG = {
   nombre_comercial: 'TALLER EL MINGO',
@@ -85,6 +86,7 @@ const demoSale = {
 };
 
 export default function PrintFormatEditor({ user }) {
+  const { confirm } = useConfirm();
   const [config, setConfig] = useState(DEFAULT_PRINT_CONFIG);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -114,6 +116,14 @@ export default function PrintFormatEditor({ user }) {
         actualizado_en: new Date().toISOString(),
         actualizado_por: user?.nombre_completo || 'SuperAdmin'
       });
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'ACTUALIZAR_FORMATO_IMPRESION',
+        referencia: config.ancho_papel || '80mm',
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `Formato de impresión actualizado (${config.ancho_papel || '80mm'}, estilo ${config.estilo_items || 'dos_lineas'}).`
+      }).catch(() => {});
       toast.success('✨ Configuración de formato imprimible guardada exitosamente');
     } catch (err) {
       toast.error('Error al guardar configuración: ' + err.message);
@@ -135,6 +145,14 @@ export default function PrintFormatEditor({ user }) {
     setConfig(DEFAULT_PRINT_CONFIG);
     try {
       await set(ref(rtdb, 'configuracion/formatos_impresion'), DEFAULT_PRINT_CONFIG);
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'RESTABLECER_FORMATO_IMPRESION',
+        referencia: 'formatos_impresion',
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: 'Formato de impresión restablecido a valores predeterminados.'
+      }).catch(() => {});
       toast.success('Formato de impresión restablecido');
     } catch (err) {
       toast.error('Error al restablecer: ' + err.message);
@@ -217,9 +235,10 @@ export default function PrintFormatEditor({ user }) {
               
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {/* Opción 1: Dos Líneas */}
-                <div
+                <button
+                  type="button"
                   onClick={() => setConfig({ ...config, estilo_items: 'dos_lineas' })}
-                  className={`p-3 rounded-xl border-2 cursor-pointer transition-all select-none flex flex-col justify-between ${
+                  className={`p-3 rounded-xl border-2 cursor-pointer transition-all select-none flex flex-col justify-between text-left ${
                     config.estilo_items === 'dos_lineas'
                       ? 'border-blue-600 bg-blue-50/60 shadow-xs'
                       : 'border-gray-200 hover:border-gray-300 bg-white'
@@ -239,12 +258,13 @@ export default function PrintFormatEditor({ user }) {
                   <span className="text-[9px] font-bold text-emerald-700 mt-2 bg-emerald-50 px-1.5 py-0.5 rounded inline-block w-fit">
                     ★ Recomendado
                   </span>
-                </div>
+                </button>
 
                 {/* Opción 2: Columnas Separadas */}
-                <div
+                <button
+                  type="button"
                   onClick={() => setConfig({ ...config, estilo_items: 'columnas_separadas' })}
-                  className={`p-3 rounded-xl border-2 cursor-pointer transition-all select-none flex flex-col justify-between ${
+                  className={`p-3 rounded-xl border-2 cursor-pointer transition-all select-none flex flex-col justify-between text-left ${
                     config.estilo_items === 'columnas_separadas'
                       ? 'border-blue-600 bg-blue-50/60 shadow-xs'
                       : 'border-gray-200 hover:border-gray-300 bg-white'
@@ -264,12 +284,13 @@ export default function PrintFormatEditor({ user }) {
                   <span className="text-[9px] font-bold text-gray-600 mt-2 bg-gray-100 px-1.5 py-0.5 rounded inline-block w-fit">
                     Tradicional
                   </span>
-                </div>
+                </button>
 
                 {/* Opción 3: Compacto */}
-                <div
+                <button
+                  type="button"
                   onClick={() => setConfig({ ...config, estilo_items: 'compacto' })}
-                  className={`p-3 rounded-xl border-2 cursor-pointer transition-all select-none flex flex-col justify-between ${
+                  className={`p-3 rounded-xl border-2 cursor-pointer transition-all select-none flex flex-col justify-between text-left ${
                     config.estilo_items === 'compacto'
                       ? 'border-blue-600 bg-blue-50/60 shadow-xs'
                       : 'border-gray-200 hover:border-gray-300 bg-white'
@@ -289,7 +310,7 @@ export default function PrintFormatEditor({ user }) {
                   <span className="text-[9px] font-bold text-purple-700 mt-2 bg-purple-50 px-1.5 py-0.5 rounded inline-block w-fit">
                     Ahorro Papel
                   </span>
-                </div>
+                </button>
               </div>
             </div>
 

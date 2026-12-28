@@ -2,7 +2,7 @@ import { ref, get, update, push, set, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { getLocalDateKey, getSaleBreakdown } from './dateUtils';
 
-const round2 = (val) => Math.round((Number(val) || 0) * 100) / 100;
+import { round2 } from './numberUtils';
 
 /**
  * Normaliza cualquier texto de método de pago para evitar que variantes como
@@ -112,16 +112,17 @@ export async function recalculateTurnoTotals(turnoId) {
       if (!v || v.estado === 'Anulada') return false;
       if (v.id_turno) return v.id_turno === turnoId;
       if (!turno.id_caja || v.id_caja !== turno.id_caja || v.sucursal !== turno.sucursal) return false;
-      if (!turnoDay || getLocalDateKey(v.fecha) !== turnoDay) return false;
       const vMs = new Date(v.fecha || 0).getTime();
       const openMs = turno.fecha_apertura ? new Date(turno.fecha_apertura).getTime() : 0;
       const closeMs = turno.fecha_cierre ? new Date(turno.fecha_cierre).getTime() : Infinity;
-      return vMs >= openMs && vMs <= closeMs;
+      if (openMs > 0) return vMs >= openMs && vMs <= closeMs;
+      return Boolean(turnoDay && getLocalDateKey(v.fecha) === turnoDay);
     });
 
   let totalVentasEfectivo = 0;
   let totalVentasTarjeta = 0;
   let totalVentasTransferencia = 0;
+  let totalVentasCheque = 0;
   let totalVentasCredito = 0;
   let totalProductos = 0;
   let totalServicios = 0;
@@ -135,11 +136,12 @@ export async function recalculateTurnoTotals(turnoId) {
     totalServiciosTaller += b.serviciosTaller;
     totalServiciosGenerales += b.serviciosGenerales;
 
-    const total = Number(v.total || 0);
+    const total = Math.max(0, round2(Number(v.total || 0) - Number(v.total_devuelto || 0)));
     const mp = normalizePaymentMethod(v.metodo_pago);
     if (mp === 'Efectivo') totalVentasEfectivo += total;
     else if (mp === 'Tarjeta') totalVentasTarjeta += total;
     else if (mp === 'Transferencia') totalVentasTransferencia += total;
+    else if (mp === 'Cheque') totalVentasCheque += total;
     else if (mp === 'Crédito' || mp === 'Crédito Empleado') totalVentasCredito += total;
   });
 
@@ -159,6 +161,7 @@ export async function recalculateTurnoTotals(turnoId) {
     total_ventas_efectivo: round2(totalVentasEfectivo),
     total_ventas_tarjeta: round2(totalVentasTarjeta),
     total_ventas_transferencia: round2(totalVentasTransferencia),
+    total_ventas_cheque: round2(totalVentasCheque),
     total_ventas_credito: round2(totalVentasCredito),
     total_ventas_productos: round2(totalProductos),
     total_ventas_servicios: round2(totalServicios),
@@ -312,6 +315,7 @@ export async function payEmployeeDebt({
   const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? 0);
 
   // 2. Movimiento bancario si es Transferencia / Tarjeta / Cheque
+  let movBanEmpKey = null;
   if (esBancario && cuentaBancariaObj) {
     const bankTx = await runTransaction(
       ref(rtdb, `cuentas_bancarias/${cuentaBancariaObj.id}/saldo_actual`),
@@ -319,8 +323,9 @@ export async function payEmployeeDebt({
     );
     const saldoPost = round2(bankTx.snapshot.val());
     const saldoAnt = round2(saldoPost - appliedAmount);
-
-    await set(push(ref(rtdb, 'movimientos_bancarios')), {
+    const mbRef = push(ref(rtdb, 'movimientos_bancarios'));
+    movBanEmpKey = mbRef.key;
+    await set(mbRef, {
       id_deuda_empleado: deuda.id,
       id_cuenta: cuentaBancariaObj.id,
       nombre_cuenta: cuentaBancariaObj.alias || cuentaBancariaObj.banco || 'Banco',
@@ -390,6 +395,7 @@ export async function payEmployeeDebt({
     metodo_pago: normMetodo,
     id_cuenta_bancaria: cuentaBancariaObj ? cuentaBancariaObj.id : null,
     nombre_cuenta_bancaria: cuentaBancariaObj ? (cuentaBancariaObj.alias || cuentaBancariaObj.banco || null) : null,
+    id_movimiento_bancario: movBanEmpKey,
     numero_comprobante: cleanRef || turnoObj?.numero_turno || (esEfectivo && destinoEfectivo === 'caja_gerencia' ? 'GERENCIA' : deuda.id),
     beneficiario: empName,
     id_referencia: deuda.id,
@@ -602,6 +608,7 @@ export async function payCustomerCxC({
   const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? 0);
 
   // 2. Movimiento bancario si aplica
+  let movBanCxcKey = null;
   if (esBancario && cuentaBancariaObj) {
     const bankTx = await runTransaction(
       ref(rtdb, `cuentas_bancarias/${cuentaBancariaObj.id}/saldo_actual`),
@@ -609,8 +616,9 @@ export async function payCustomerCxC({
     );
     const saldoPost = round2(bankTx.snapshot.val());
     const saldoAnt = round2(saldoPost - appliedAmount);
-
-    await set(push(ref(rtdb, 'movimientos_bancarios')), {
+    const mbRef = push(ref(rtdb, 'movimientos_bancarios'));
+    movBanCxcKey = mbRef.key;
+    await set(mbRef, {
       id_cxc: cxc.id,
       id_cuenta: cuentaBancariaObj.id,
       nombre_cuenta: cuentaBancariaObj.alias || cuentaBancariaObj.banco || 'Banco',
@@ -679,6 +687,7 @@ export async function payCustomerCxC({
     metodo_pago: normMetodo,
     id_cuenta_bancaria: cuentaBancariaObj ? cuentaBancariaObj.id : null,
     nombre_cuenta_bancaria: cuentaBancariaObj ? (cuentaBancariaObj.alias || cuentaBancariaObj.banco || null) : null,
+    id_movimiento_bancario: movBanCxcKey,
     numero_comprobante: cleanRef || numFac,
     beneficiario: cliName,
     id_referencia: cxc.id,
@@ -898,6 +907,7 @@ export async function paySupplierCxP({
   const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? 0);
 
   // 2. Movimiento bancario (egreso) si aplica
+  let movBanCxpKey = null;
   if (esBancario && cuentaBancariaObj) {
     const bankTx = await runTransaction(
       ref(rtdb, `cuentas_bancarias/${cuentaBancariaObj.id}/saldo_actual`),
@@ -905,8 +915,9 @@ export async function paySupplierCxP({
     );
     const saldoPost = round2(bankTx.snapshot.val());
     const saldoAnt = round2(saldoPost + appliedAmount);
-
-    await set(push(ref(rtdb, 'movimientos_bancarios')), {
+    const mbRef = push(ref(rtdb, 'movimientos_bancarios'));
+    movBanCxpKey = mbRef.key;
+    await set(mbRef, {
       id_cxp: cxp.id,
       id_cuenta: cuentaBancariaObj.id,
       nombre_cuenta: cuentaBancariaObj.alias || cuentaBancariaObj.banco || 'Banco',
@@ -975,6 +986,7 @@ export async function paySupplierCxP({
     metodo_pago: normMetodo,
     id_cuenta_bancaria: cuentaBancariaObj ? cuentaBancariaObj.id : null,
     nombre_cuenta_bancaria: cuentaBancariaObj ? (cuentaBancariaObj.alias || cuentaBancariaObj.banco || null) : null,
+    id_movimiento_bancario: movBanCxpKey,
     numero_comprobante: cleanComp || numFac,
     beneficiario: provName,
     id_referencia: cxp.id,

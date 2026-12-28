@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, SlidersHorizontal, Check, X, Edit2, Eye, EyeOff, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useConfirm } from '../../context/ConfirmContext';
 import {
   addAccountingCategory,
   renameAccountingCategory,
@@ -18,6 +19,7 @@ export default function CategoryQuickSelector({
   label = 'Categoría',
   required = false
 }) {
+  const { confirm } = useConfirm();
   const [showAdd, setShowAdd] = useState(false);
   const [newName, setNewName] = useState('');
   const [showManage, setShowManage] = useState(false);
@@ -80,6 +82,14 @@ export default function CategoryQuickSelector({
 
   const handleDelete = async (entry) => {
     if (busy) return;
+    const ok = await confirm({
+      title: `¿Eliminar categoría "${entry.nombre}"?`,
+      message: 'Se quitará del selector para futuros movimientos. Los registros históricos conservarán su texto original.',
+      confirmText: 'Sí, eliminar',
+      cancelText: 'Cancelar',
+      isDanger: true
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await deleteAccountingCategory(tipo, entry.id, categoriesState);

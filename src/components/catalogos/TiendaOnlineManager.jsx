@@ -6,6 +6,7 @@ import {
   ShoppingCart, Building2, ExternalLink, CheckCircle2, Tag
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { logSystemAudit } from '../../utils/integrityService';
 
 export const DEFAULT_TIENDA_CONFIG = {
   mostrar_precios: false,
@@ -63,6 +64,14 @@ export default function TiendaOnlineManager({ user }) {
         actualizado_por: user?.nombre_completo || 'SuperAdmin',
         actualizado_en: new Date().toISOString()
       });
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'ACTUALIZAR_TIENDA_ONLINE',
+        referencia: 'configuracion/tienda_online',
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `Tienda Online: precios=${!!nextConfig.mostrar_precios}, stock=${nextConfig.modo_existencias || 'disponibilidad'}, servicios=${!!nextConfig.mostrar_servicios}, whatsapp=${!!nextConfig.mostrar_boton_whatsapp}.`
+      }).catch(() => {});
       if (!silent) {
         toast.success('Opciones de Tienda Online guardadas');
       } else {
@@ -76,6 +85,7 @@ export default function TiendaOnlineManager({ user }) {
   };
 
   const handleToggle = (key) => {
+    if (saving) return;
     const next = { ...config, [key]: !config[key] };
     setConfig(next);
     persistConfig(next, true);

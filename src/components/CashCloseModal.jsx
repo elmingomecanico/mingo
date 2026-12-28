@@ -8,8 +8,10 @@ import MoneyCounterModal from './MoneyCounterModal';
 import CashTicketPrinter from './CashTicketPrinter';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { getSaleBreakdown, formatTimeNI } from '../utils/dateUtils';
-import { normalizePaymentMethod, mergeTurnoMovements } from '../utils/cashTurnoService';
+import { normalizePaymentMethod, mergeTurnoMovements, recalculateTurnoTotals } from '../utils/cashTurnoService';
 import { useConfirm } from '../context/ConfirmContext';
+import { round2 } from '../utils/numberUtils';
+import { logSystemAudit } from '../utils/integrityService';
 
 export default function CashCloseModal({
   isOpen,
@@ -26,6 +28,17 @@ export default function CashCloseModal({
   const [desgloseCounts, setDesgloseCounts] = useState(null);
   const [observaciones, setObservaciones] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setMontoContadoNio('');
+      setMontoContadoUsd('');
+      setDesgloseCounts(null);
+      setObservaciones('');
+      setClosedTurnoData(null);
+      setIsCounterOpen(false);
+    }
+  }, [isOpen]);
 
   // Sincronizar tasa de cambio oficial desde RTDB
   useEffect(() => {
@@ -128,19 +141,19 @@ export default function CashCloseModal({
   } = mergeTurnoMovements(turnoMovsObj, globalMovsList, activeTurno.id);
 
   // Fondo Inicial
-  const fondoInicial = parseFloat(activeTurno.total_inicial_cordobas) || 0;
+  const fondoInicial = round2(parseFloat(activeTurno.total_inicial_cordobas) || 0);
 
   // Efectivo Teórico Esperado
-  const efectivoTeoricoEsperado = fondoInicial + totalVentasEfectivo + totalIngresosEfectivo - totalSalidasEfectivo;
+  const efectivoTeoricoEsperado = round2(fondoInicial + totalVentasEfectivo + totalIngresosEfectivo - totalSalidasEfectivo);
 
   // Conteo Físico Real del Cajero
-  const contadoNio = parseFloat(montoContadoNio) || 0;
-  const contadoUsd = parseFloat(montoContadoUsd) || 0;
-  const tc = parseFloat(tipoCambio) || 36.62;
-  const totalFisicoContado = contadoNio + (contadoUsd * tc);
+  const contadoNio = round2(parseFloat(montoContadoNio) || 0);
+  const contadoUsd = round2(parseFloat(montoContadoUsd) || 0);
+  const tc = parseFloat(tipoCambio) || 36.624;
+  const totalFisicoContado = round2(contadoNio + (contadoUsd * tc));
 
   // Diferencia
-  const diferencia = totalFisicoContado - efectivoTeoricoEsperado;
+  const diferencia = round2(totalFisicoContado - efectivoTeoricoEsperado);
 
   const handleApplyCounter = (result) => {
     setMontoContadoNio(result.cordobas.toString());
@@ -169,6 +182,18 @@ export default function CashCloseModal({
 
     setLoading(true);
     try {
+      // Recalcular turno con lecturas frescas de RTDB antes de cerrar
+      const freshTurno = await recalculateTurnoTotals(activeTurno.id).catch(() => null);
+      const effVentasEf = freshTurno ? round2(freshTurno.total_ventas_efectivo) : round2(totalVentasEfectivo);
+      const effVentasTar = freshTurno ? round2(freshTurno.total_ventas_tarjeta) : round2(totalVentasTarjeta);
+      const effVentasTr = freshTurno ? round2(freshTurno.total_ventas_transferencia) : round2(totalVentasTransferencia);
+      const effVentasCred = freshTurno ? round2(freshTurno.total_ventas_credito) : round2(totalVentasCredito);
+      const effIngEf = freshTurno ? round2(freshTurno.total_ingresos_efectivo) : round2(totalIngresosEfectivo);
+      const effSalEf = freshTurno ? round2(freshTurno.total_salidas_efectivo) : round2(totalSalidasEfectivo);
+      const effEsperado = freshTurno ? round2(freshTurno.efectivo_esperado_cordobas) : efectivoTeoricoEsperado;
+      const effDiferencia = round2(totalFisicoContado - effEsperado);
+      const effCantFac = freshTurno ? freshTurno.cantidad_facturas : turnoSales.length;
+
       const fechaCierre = new Date().toISOString();
       const cajeroFinal = currentUser?.nombre_completo || currentUser?.usuario || activeTurno.cajero_nombre || 'Cajero';
 
@@ -179,19 +204,19 @@ export default function CashCloseModal({
         monto_final_contado_dolares: contadoUsd,
         tipo_cambio_cierre: tc,
         total_contado_cordobas: totalFisicoContado,
-        total_ventas_efectivo: totalVentasEfectivo,
-        total_ventas_tarjeta: totalVentasTarjeta,
-        total_ventas_transferencia: totalVentasTransferencia,
-        total_ventas_credito: totalVentasCredito,
-        total_ventas_productos: breakdownTotals.productos,
-        total_ventas_servicios: breakdownTotals.servicios,
-        total_ventas_servicios_taller: breakdownTotals.serviciosTaller,
-        total_ventas_servicios_generales: breakdownTotals.serviciosGenerales,
-        total_ingresos_efectivo: totalIngresosEfectivo,
-        total_salidas_efectivo: totalSalidasEfectivo,
-        efectivo_esperado_cordobas: efectivoTeoricoEsperado,
-        diferencia_cordobas: diferencia,
-        cantidad_facturas: turnoSales.length,
+        total_ventas_efectivo: effVentasEf,
+        total_ventas_tarjeta: effVentasTar,
+        total_ventas_transferencia: effVentasTr,
+        total_ventas_credito: effVentasCred,
+        total_ventas_productos: freshTurno ? round2(freshTurno.total_ventas_productos) : round2(breakdownTotals.productos),
+        total_ventas_servicios: freshTurno ? round2(freshTurno.total_ventas_servicios) : round2(breakdownTotals.servicios),
+        total_ventas_servicios_taller: freshTurno ? round2(freshTurno.total_ventas_servicios_taller) : round2(breakdownTotals.serviciosTaller),
+        total_ventas_servicios_generales: freshTurno ? round2(freshTurno.total_ventas_servicios_generales) : round2(breakdownTotals.serviciosGenerales),
+        total_ingresos_efectivo: effIngEf,
+        total_salidas_efectivo: effSalEf,
+        efectivo_esperado_cordobas: effEsperado,
+        diferencia_cordobas: effDiferencia,
+        cantidad_facturas: effCantFac,
         desglose_cierre: desgloseCounts || null,
         observaciones_cierre: observaciones.trim(),
         usuario_cierre: cajeroFinal
@@ -208,6 +233,17 @@ export default function CashCloseModal({
         closeBatch[`configuracion/cajas/${activeTurno.id_caja}/ultimo_cierre`] = fechaCierre;
       }
       await update(ref(rtdb), closeBatch);
+
+      await logSystemAudit({
+        modulo: 'Caja POS',
+        accion: 'CIERRE_TURNO_CAJA',
+        entidadId: activeTurno.id,
+        referencia: activeTurno.numero_turno || activeTurno.id,
+        sucursal: activeTurno.sucursal || 'SUC-01',
+        usuario: cajeroFinal,
+        monto: totalFisicoContado,
+        resumen: `Cierre turno ${activeTurno.numero_turno || ''}: Esperado=C$ ${effEsperado.toFixed(2)}, Contado=C$ ${totalFisicoContado.toFixed(2)}, Diferencia=C$ ${effDiferencia.toFixed(2)}.`
+      }).catch(() => {});
 
       const fullClosedTurno = {
         ...activeTurno,

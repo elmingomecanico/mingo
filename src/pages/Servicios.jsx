@@ -224,12 +224,29 @@ export default function Servicios() {
     }
   };
 
+  const [reactivatingId, setReactivatingId] = useState(null);
   const handleReactivar = async (serv) => {
+    if (!isAdminOrSuper) {
+      return toast.error('Solo un Administrador o SuperAdmin puede reactivar servicios.');
+    }
+    if (reactivatingId === serv.id) return;
+    setReactivatingId(serv.id);
     try {
       await update(ref(rtdb, `servicios/${serv.id}`), { estado: 'Activo' });
+      await logSystemAudit({
+        modulo: 'Servicios',
+        accion: 'REACTIVAR_SERVICIO',
+        entidadId: serv.id,
+        referencia: serv.codigo_visible || serv.id,
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || 'Administrador',
+        resumen: `Servicio "${serv.nombre}" reactivado.`
+      }).catch(() => {});
       toast.success(`Servicio "${serv.nombre}" reactivado`);
     } catch (err) {
       toast.error('Error al reactivar: ' + err.message);
+    } finally {
+      setReactivatingId(null);
     }
   };
 

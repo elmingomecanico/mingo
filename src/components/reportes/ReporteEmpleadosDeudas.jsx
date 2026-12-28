@@ -8,7 +8,8 @@ import {
 import { exportToCSV } from '../../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
-import { reverseAndDeleteEmployeeDebt } from '../../utils/integrityService';
+import { reverseAndDeleteEmployeeDebt, logSystemAudit } from '../../utils/integrityService';
+import { round2, parseDecimalInput } from '../../utils/numberUtils';
 import { payEmployeeDebt, getSelectableTurnos, normalizePaymentMethod } from '../../utils/cashTurnoService';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatSucursalShort, formatDateNI
@@ -380,17 +381,22 @@ export default function ReporteEmpleadosDeudas({
     });
   };
 
+  const [savingEdit, setSavingEdit] = useState(false);
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editingDeuda) return;
-    const montoTotal = Number(editForm.monto_total || 0);
-    const cuotaPago = Number(editForm.cuota_por_pago || 0);
-    const saldoPend = Number(editForm.saldo_pendiente || 0);
+    if (savingEdit || !editingDeuda) return;
+    const montoTotal = round2(parseDecimalInput(editForm.monto_total) || 0);
+    const cuotaPago = round2(parseDecimalInput(editForm.cuota_por_pago) || 0);
+    const saldoPend = round2(parseDecimalInput(editForm.saldo_pendiente) || 0);
 
     if (montoTotal <= 0 || saldoPend < 0) {
       return toast.error('Verifica el monto total y saldo pendiente');
     }
+    if (saldoPend > montoTotal + 0.009) {
+      return toast.error('El saldo pendiente no puede superar el monto total');
+    }
 
+    setSavingEdit(true);
     try {
       const empObj = usuariosMap[editForm.id_empleado];
       await update(ref(rtdb, `deudas_empleados/${editingDeuda.id}`), {
@@ -406,10 +412,22 @@ export default function ReporteEmpleadosDeudas({
         editado_por: user?.nombre_completo || 'SuperAdmin',
         fecha_edicion: new Date().toISOString()
       });
+      await logSystemAudit({
+        modulo: 'RRHH / Deudas',
+        accion: 'EDITAR_DEUDA_EMPLEADO',
+        entidadId: editingDeuda.id,
+        referencia: empObj?.nombre_completo || editingDeuda.nombre_empleado || '',
+        sucursal: editForm.sucursal,
+        usuario: user?.nombre_completo || 'SuperAdmin',
+        monto: saldoPend,
+        resumen: `Deuda editada desde Reporte (${editForm.tipo}): total=${montoTotal.toFixed(2)}, saldo=${saldoPend.toFixed(2)}.`
+      }).catch(() => {});
       toast.success('Movimiento de empleado actualizado');
       setEditingDeuda(null);
     } catch (err) {
       toast.error('Error al actualizar: ' + err.message);
+    } finally {
+      setSavingEdit(false);
     }
   };
 

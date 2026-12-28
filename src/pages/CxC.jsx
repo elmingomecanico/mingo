@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
+import { ref, onValue, set, push, update, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
 import {
   Wallet, Search, DollarSign, CheckCircle2, AlertCircle, Plus, BookOpen, Edit2, Trash2, UserPlus, User, Landmark,
@@ -10,7 +10,8 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { logSystemAudit } from '../utils/integrityService';
-import { recalculateTurnoTotals, getSelectableTurnos, payCustomerCxCGroup } from '../utils/cashTurnoService';
+import { recalculateTurnoTotals, getSelectableTurnos, payCustomerCxC, payCustomerCxCGroup } from '../utils/cashTurnoService';
+import { round2, parseDecimalInput } from '../utils/numberUtils';
 import { normPersonText } from '../utils/clientEmployeeMatch';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import {
@@ -21,7 +22,7 @@ import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 const toLocalNoonIso = (dateStr) => {
   if (!dateStr) return new Date().toISOString();
   if (dateStr.includes('T')) return dateStr;
-  return new Date(`${dateStr}T12:00:00`).toISOString();
+  return new Date(`${dateStr}T12:00:00-06:00`).toISOString();
 };
 
 const toDateInputValue = (isoStr) => {
@@ -202,13 +203,20 @@ export default function CxC() {
   };
 
   const handleQuickCreateCliente = async () => {
-    if (!quickClienteForm.nombre.trim()) {
+    const cleanName = quickClienteForm.nombre.trim();
+    if (!cleanName) {
       return toast.error('Ingresa el nombre del cliente');
+    }
+    const dup = clientesList.find(c => normPersonText(c.nombre) === normPersonText(cleanName));
+    if (dup) {
+      setManualForm(prev => ({ ...prev, id_cliente: dup.id }));
+      setShowQuickCliente(false);
+      return toast.error(`El cliente "${dup.nombre}" ya existe; fue seleccionado.`);
     }
     try {
       const cliRef = push(ref(rtdb, 'clientes'));
       await set(cliRef, {
-        nombre: quickClienteForm.nombre.trim(),
+        nombre: cleanName,
         telefono1: quickClienteForm.telefono1.trim(),
         credito_habilitado: true,
         limite_credito: 0,
@@ -216,6 +224,15 @@ export default function CxC() {
         tipo_cliente: 'Regular',
         fecha_registro: new Date().toISOString()
       });
+      await logSystemAudit({
+        modulo: 'Clientes',
+        accion: 'CREAR_CLIENTE_RAPIDO',
+        entidadId: cliRef.key,
+        referencia: cleanName,
+        sucursal: sucursalActiva || 'GLOBAL',
+        usuario: user?.nombre_completo || 'Administración',
+        resumen: `Cliente creado desde CxC: ${cleanName}.`
+      }).catch(() => {});
       setManualForm(prev => ({ ...prev, id_cliente: cliRef.key }));
       setQuickClienteForm({ nombre: '', telefono1: '' });
       setShowQuickCliente(false);
@@ -273,6 +290,16 @@ export default function CxC() {
           actualizado_por: user?.nombre_completo || 'Administración',
           fecha_actualizacion: new Date().toISOString()
         });
+        await logSystemAudit({
+          modulo: 'CxC',
+          accion: 'EDITAR_CXC_MANUAL',
+          entidadId: editingCxc.id,
+          referencia: folio,
+          sucursal: payload.sucursal,
+          usuario: user?.nombre_completo || 'Administración',
+          monto: saldoPend,
+          resumen: `CxC manual editada (${nombreCliente}): total=${montoTotal.toFixed(2)}, saldo=${saldoPend.toFixed(2)}.`
+        }).catch(() => {});
         toast.success('Cuenta por cobrar actualizada correctamente');
       } else {
         const cxcRef = push(ref(rtdb, 'cxc'));
@@ -281,6 +308,16 @@ export default function CxC() {
           creado_por: user?.nombre_completo || 'Administración',
           fecha_registro: new Date().toISOString()
         });
+        await logSystemAudit({
+          modulo: 'CxC',
+          accion: 'CREAR_CXC_MANUAL',
+          entidadId: cxcRef.key,
+          referencia: folio,
+          sucursal: payload.sucursal,
+          usuario: user?.nombre_completo || 'Administración',
+          monto: saldoPend,
+          resumen: `CxC manual registrada (${nombreCliente}): total=${montoTotal.toFixed(2)}, saldo=${saldoPend.toFixed(2)}.`
+        }).catch(() => {});
         toast.success('Cuenta del cuaderno / saldo inicial registrada sin alterar inventario');
       }
 
@@ -333,9 +370,10 @@ export default function CxC() {
 
   const handleAbonar = async (e) => {
     e.preventDefault();
-    const monto = Number(montoAbono);
-    if (monto <= 0) return toast.error("El abono debe ser mayor a 0");
-    if (monto > abonoModal.saldo_pendiente) return toast.error("El abono no puede superar el saldo pendiente");
+    if (abonoSubmitting || !abonoModal) return;
+    const monto = round2(parseDecimalInput(montoAbono));
+    if (!Number.isFinite(monto) || monto <= 0) return toast.error("El abono debe ser mayor a 0");
+    if (monto > Number(abonoModal.saldo_pendiente || 0) + 0.009) return toast.error("El abono no puede superar el saldo pendiente");
 
     const esEfectivo = metodoPagoAbono === 'Efectivo';
     const esBancario = metodoPagoAbono === 'Transferencia' || metodoPagoAbono === 'Tarjeta';
@@ -350,124 +388,29 @@ export default function CxC() {
       return toast.error('Selecciona la cuenta bancaria donde ingresó el pago.');
     }
 
+    setAbonoSubmitting(true);
     try {
-      const nowIso = new Date().toISOString();
       const docBranch = abonoModal.id_sucursal || abonoModal.sucursal || sucursalActiva || 'SUC-01';
       const clienteNombre = clientesMap[abonoModal.id_cliente] || abonoModal.nombre_cliente || 'Cliente';
       const turnoObj = esEfectivo && destinoEfectivoAbono === 'caja_pos'
-        ? turnosCaja.find(t => t.id === turnoAbonoId)
+        ? (turnosCaja.find(t => t.id === turnoAbonoId) || null)
         : null;
       const cuentaObj = esBancario
-        ? cuentasBancarias.find(c => c.id === cuentaBancariaAbonoId)
+        ? (cuentasBancarias.find(c => c.id === cuentaBancariaAbonoId) || null)
         : null;
 
-      const cxcRef = ref(rtdb, `cxc/${abonoModal.id}`);
-
-      await runTransaction(cxcRef, (currentData) => {
-        if (!currentData) return currentData;
-        const nuevoSaldo = Math.max(0, Number(currentData.saldo_pendiente || 0) - monto);
-        currentData.saldo_pendiente = Math.round(nuevoSaldo * 100) / 100;
-        if (currentData.saldo_pendiente <= 0) {
-          currentData.estado = 'Pagado';
-        }
-
-        if (!currentData.historial_abonos) currentData.historial_abonos = [];
-        currentData.historial_abonos.push({
-          fecha: nowIso,
-          monto: monto,
-          metodo_pago: metodoPagoAbono,
-          destino_efectivo: esEfectivo ? destinoEfectivoAbono : null,
-          id_turno: turnoObj ? turnoObj.id : null,
-          id_cuenta_bancaria: cuentaObj ? cuentaObj.id : null,
-          nombre_cuenta_bancaria: cuentaObj ? cuentaObj.alias : null,
-          referencia: referenciaAbono.trim() || '',
-          observacion: observacionAbono.trim() || ''
-        });
-
-        return currentData;
-      });
-
-      // Si ingresó por banco (Transferencia/Tarjeta), acreditar cuenta bancaria y registrar movimiento bancario
-      if (esBancario && cuentaObj) {
-        const txBank = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaObj.id}/saldo_actual`), (cur) => {
-          return Math.round(((Number(cur) || 0) + monto) * 100) / 100;
-        });
-        const saldoPost = Number(txBank.snapshot.val()) || monto;
-        const saldoAnt = Math.round((saldoPost - monto) * 100) / 100;
-
-        await set(push(ref(rtdb, 'movimientos_bancarios')), {
-          id_cxc: abonoModal.id,
-          id_cuenta: cuentaObj.id,
-          nombre_cuenta: cuentaObj.alias,
-          banco: cuentaObj.banco,
-          moneda: cuentaObj.moneda,
-          fecha: nowIso,
-          tipo: 'Ingreso',
-          razon_movimiento: 'Abono Cliente (CxC)',
-          concepto: `Abono CxC ${abonoModal.numero_factura || ''} - ${clienteNombre}`,
-          monto,
-          referencia_bancaria: referenciaAbono.trim() || abonoModal.numero_factura || 'N/A',
-          comprobante_relacionado: abonoModal.numero_factura || 'N/A',
-          saldo_anterior: saldoAnt,
-          saldo_posterior: saldoPost,
-          beneficiario_o_depositante: clienteNombre,
-          usuario: user?.nombre_completo || 'Caja',
-          sucursal: docBranch,
-          notas: observacionAbono.trim() || ''
-        });
-      }
-
-      // Registrar ingreso en contabilidad (Libro Diario)
-      const movRef = push(ref(rtdb, 'movimientos_contables'));
-      let movCajaKey = null;
-
-      // Si ingresó en efectivo a una Caja POS, registrarlo como 'ingreso' en el turno y recalcular cierre
-      if (turnoObj) {
-        movCajaKey = push(ref(rtdb, `turnos_caja/${turnoObj.id}/movimientos`)).key;
-        const mcData = {
-          id: movCajaKey,
-          id_turno: turnoObj.id,
-          numero_turno: turnoObj.numero_turno || '',
-          sucursal: turnoObj.sucursal || docBranch,
-          fecha: nowIso,
-          sentido: 'ingreso',
-          tipo: 'Abono Cliente (CxC)',
-          moneda: 'NIO',
-          monto,
-          tipo_cambio: 1,
-          monto_cordobas: monto,
-          cajero: user?.nombre_completo || 'Caja',
-          autorizado_por: user?.nombre_completo || 'Caja',
-          recibido_por: user?.nombre_completo || 'Caja',
-          pagado_por: clienteNombre,
-          motivo: `Abono CxC ${abonoModal.numero_factura || ''} (${clienteNombre})${observacionAbono.trim() ? ` - ${observacionAbono.trim()}` : ''}`,
-          id_cxc: abonoModal.id,
-          id_movimiento_contable: movRef.key
-        };
-        await set(ref(rtdb, `turnos_caja/${turnoObj.id}/movimientos/${movCajaKey}`), mcData);
-        await set(ref(rtdb, `movimientos_caja/${movCajaKey}`), mcData);
-        await recalculateTurnoTotals(turnoObj.id);
-      }
-
-      await set(movRef, {
-        fecha: nowIso,
-        tipo: 'Ingreso',
-        categoria: 'Cobro Cliente (CxC)',
-        concepto: `Abono de cliente a ${abonoModal.es_saldo_inicial ? 'saldo cuaderno' : 'factura'} ${abonoModal.numero_factura || ''} (${clienteNombre})${observacionAbono.trim() ? ` - ${observacionAbono.trim()}` : ''}`,
-        monto: monto,
-        metodo_pago: metodoPagoAbono,
-        origen_efectivo: esEfectivo ? destinoEfectivoAbono : null,
-        id_turno: turnoObj ? turnoObj.id : null,
-        id_caja: turnoObj ? (turnoObj.id_caja || null) : null,
-        id_movimiento_caja: movCajaKey,
-        id_cuenta_bancaria: cuentaObj ? cuentaObj.id : null,
-        nombre_cuenta_bancaria: cuentaObj ? cuentaObj.alias : null,
-        referencia_bancaria: referenciaAbono.trim() || null,
-        id_referencia: abonoModal.id,
-        numero_comprobante: referenciaAbono.trim() || abonoModal.numero_factura || '',
-        beneficiario: clienteNombre,
-        sucursal: docBranch,
-        usuario: user?.nombre_completo || 'Caja'
+      await payCustomerCxC({
+        cxc: abonoModal,
+        clienteNombre,
+        monto,
+        metodoPago: metodoPagoAbono,
+        destinoEfectivo: esEfectivo ? destinoEfectivoAbono : '',
+        turnoObj,
+        cuentaBancariaObj: cuentaObj,
+        referencia: referenciaAbono.trim() || '',
+        observacion: observacionAbono.trim() || '',
+        usuario: user?.nombre_completo || 'Caja',
+        sucursal: docBranch
       });
 
       toast.success(
@@ -487,6 +430,8 @@ export default function CxC() {
       setObservacionAbono('');
     } catch (error) {
       toast.error("Error al registrar abono: " + error.message);
+    } finally {
+      setAbonoSubmitting(false);
     }
   };
 

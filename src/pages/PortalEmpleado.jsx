@@ -20,6 +20,8 @@ export default function PortalEmpleado() {
   const [empleadoData, setEmpleadoData] = useState(null);
   const [productos, setProductos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [savingAsistencia, setSavingAsistencia] = useState(false);
 
   // Modal Solicitud
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -207,6 +209,11 @@ export default function PortalEmpleado() {
   };
 
   const handleMarcarAsistenciaHoy = async () => {
+    if (savingAsistencia) return;
+    if (asistenciaHoy?.hora_entrada) {
+      return toast(`Ya registraste tu entrada hoy a las ${asistenciaHoy.hora_entrada}.`, { icon: 'ℹ️' });
+    }
+    setSavingAsistencia(true);
     try {
       const suc = user.id_sucursal || 'SUC-01';
       const asisRef = ref(rtdb, `asistencia/${suc}/${todayStr}/${user.id}`);
@@ -226,11 +233,14 @@ export default function PortalEmpleado() {
       toast.success(`¡Entrada registrada con éxito a las ${horaActual}!`);
     } catch (e) {
       toast.error('Error al registrar asistencia: ' + e.message);
+    } finally {
+      setSavingAsistencia(false);
     }
   };
 
   const handleSubmitSolicitud = async (e) => {
     e.preventDefault();
+    if (submitting) return;
 
     if (!formSol.motivo.trim()) {
       return toast.error('Debe indicar un motivo o justificación');
@@ -239,6 +249,12 @@ export default function PortalEmpleado() {
     if (tipoSol === 'Vacaciones') {
       if (!formSol.fecha_inicio || !formSol.fecha_fin) {
         return toast.error('Seleccione las fechas de inicio y fin de sus vacaciones');
+      }
+      if (formSol.fecha_fin < formSol.fecha_inicio) {
+        return toast.error('La fecha de fin no puede ser anterior a la fecha de inicio.');
+      }
+      if (!Number(formSol.dias_solicitados) || Number(formSol.dias_solicitados) < 1) {
+        return toast.error('La cantidad de días solicitados debe ser al menos 1.');
       }
       if (formSol.dias_solicitados > diasVacacionesDisponibles) {
         return toast.error(`No puede solicitar ${formSol.dias_solicitados} días. Solo dispone de ${diasVacacionesDisponibles} días disponibles.`);
@@ -260,6 +276,7 @@ export default function PortalEmpleado() {
       }
     }
 
+    setSubmitting(true);
     try {
       const solRef = push(ref(rtdb, 'solicitudes_empleados'));
       const payload = {
@@ -306,6 +323,8 @@ export default function PortalEmpleado() {
       });
     } catch (err) {
       toast.error('Error al enviar solicitud: ' + err.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 

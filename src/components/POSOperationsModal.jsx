@@ -591,15 +591,6 @@ export default function POSOperationsModal({
             usuario: `${cajeroNombre} (Aut: ${authorizer.nombre_completo})`,
             sucursal: selectedCxpItem.sucursal || sucursal
           });
-          await logPosSupervisorAudit({
-            accion: 'PAGO_CXP_POS',
-            detalle: `Pago a ${provName} - ${numFac} por ${normMetodo}`,
-            sucursal: selectedCxpItem.sucursal || sucursal,
-            cajero: cajeroNombre,
-            autorizadoPor: authorizer,
-            referencia: numFac,
-            monto
-          });
           toast.success(
             res.nuevoSaldo <= 0.009
               ? `Factura ${numFac} liquidada (Aut: ${authorizer.nombre_completo})`
@@ -750,15 +741,6 @@ export default function POSOperationsModal({
         const toastId = toast.loading(`Anulando factura ${numFac}...`);
         try {
           await reverseAndDeleteSale(venta, `${cajeroNombre} (Aut: ${authorizer.nombre_completo})`, 'Anulación autorizada desde POS');
-          await logPosSupervisorAudit({
-            accion: 'ANULACION_FACTURA_POS',
-            detalle: `Factura ${numFac} anulada y revertida. Cliente: ${venta.nombre_empleado_deudor || venta.nombre_cliente || 'Mostrador'}`,
-            sucursal: venta.sucursal || sucursal,
-            cajero: cajeroNombre,
-            autorizadoPor: authorizer,
-            referencia: numFac,
-            monto: Number(venta.total || 0)
-          });
           toast.success(`Factura ${numFac} anulada y revertida (Aut: ${authorizer.nombre_completo})`, { id: toastId });
         } catch (err) {
           toast.error('Error al anular factura: ' + err.message, { id: toastId });

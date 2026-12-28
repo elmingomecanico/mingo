@@ -84,7 +84,10 @@ export default function OrdenesTrabajo() {
     };
   }, []);
 
+  const [updatingId, setUpdatingId] = useState(null);
   const changeEstado = async (id, nuevoEstado) => {
+    if (updatingId === id) return;
+    setUpdatingId(id);
     try {
       const targetOt = ordenes.find(o => o.id === id);
       if (!targetOt) return;
@@ -154,9 +157,21 @@ export default function OrdenesTrabajo() {
       }
 
       await update(ref(rtdb, `ordenes_trabajo/${id}`), updatePayload);
+      await logSystemAudit({
+        modulo: 'Taller',
+        accion: 'CAMBIAR_ESTADO_OT',
+        entidadId: id,
+        referencia: targetOt.numero_factura || id,
+        sucursal: getDocBranch(targetOt),
+        usuario: user?.nombre_completo || user?.usuario || 'Usuario',
+        monto: comisionMonto,
+        resumen: `OT ${targetOt.numero_factura || id}: "${targetOt.estado}" → "${nuevoEstado}" (Mecánico: ${targetOt.nombre_mecanico || 'N/A'}).`
+      }).catch(() => {});
       toast.success(`Orden marcada como ${nuevoEstado}. Comisión: C$ ${comisionMonto.toFixed(2)}`);
     } catch (error) {
       toast.error('Error al actualizar estado: ' + error.message);
+    } finally {
+      setUpdatingId(null);
     }
   };
 

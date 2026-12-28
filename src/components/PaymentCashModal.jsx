@@ -4,6 +4,7 @@ import { ref, update } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
 import { sanitizeDecimalInput, parseDecimalInput, formatDecimalUS } from '../utils/numberUtils';
+import { logSystemAudit } from '../utils/integrityService';
 
 export default function PaymentCashModal({
   isOpen,
@@ -84,6 +85,14 @@ export default function PaymentCashModal({
         valor: val,
         fecha_actualizacion: new Date().toISOString()
       });
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'ACTUALIZAR_TASA_CAMBIO',
+        referencia: 'USD/NIO',
+        sucursal: 'GLOBAL',
+        usuario: 'Caja POS',
+        resumen: `Tasa oficial actualizada desde cobro en efectivo: ${formatDecimalUS(tipoCambio, 4)} → ${formatDecimalUS(val, 4)} C$/USD.`
+      }).catch(() => {});
       setTempTc(sanitizeDecimalInput(val, 4));
       setIsEditingTc(false);
       toast.success(`Tasa de cambio actualizada a C$ ${formatDecimalUS(val, 4)}`);

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins, ChevronDown, SlidersHorizontal, Banknote, Eye } from 'lucide-react';
-import { ref, onValue, push, set, update, remove, runTransaction } from 'firebase/database';
+import { ref, onValue, push, set, update, remove, runTransaction, get } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { useConfirm } from '../context/ConfirmContext';
 import toast from 'react-hot-toast';
 import { useReactToPrint } from 'react-to-print';
 import Select from 'react-select';
@@ -29,6 +30,8 @@ import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSe
 import { findMatchingEmployeeForClient, resolveEmployeeForClientSelection } from '../utils/clientEmployeeMatch';
 import { formatTimeNI, formatDateNI } from '../utils/dateUtils';
 import { normalizePaymentMethod } from '../utils/cashTurnoService';
+import { logSystemAudit } from '../utils/integrityService';
+import { round2, sanitizeDecimalInput, parseDecimalInput, formatDecimalUS } from '../utils/numberUtils';
 import {
   resolveProductDiscountRule,
   calculateMaxDiscountAmount,
@@ -54,6 +57,9 @@ export const getBranchShort = (sucId, list = null) => {
 
 export default function POS() {
   const { user, sucursalActiva } = useAuth();
+  const { confirm } = useConfirm();
+  const [savingTc, setSavingTc] = useState(false);
+  const [deletingCotId, setDeletingCotId] = useState(null);
   const [currentUserRealtime, setCurrentUserRealtime] = useState(null);
   const [politicasInventario, setPoliticasInventario] = useState({});
   const [cuentasBancarias, setCuentasBancarias] = useState([]);
@@ -254,10 +260,20 @@ export default function POS() {
         id_cliente: selectedCliente?.value || 'MOSTRADOR',
         nombre_cliente: selectedCliente?.label || 'CLIENTE DE MOSTRADOR',
         items: cart.map((it) => ({ ...it })),
-        total: Number(total || 0),
+        total: round2(Number(total || 0)),
         usuario: user?.nombre_completo || user?.usuario || 'Caja POS',
         estado: 'Vigente'
       });
+      await logSystemAudit({
+        modulo: 'Caja POS',
+        accion: 'CREAR_COTIZACION',
+        entidadId: cotRef.key,
+        referencia: folio,
+        sucursal,
+        usuario: user?.nombre_completo || user?.usuario || 'Caja POS',
+        monto: round2(Number(total || 0)),
+        resumen: `Cotización ${folio} guardada para ${selectedCliente?.label || 'Mostrador'} (${cart.length} línea(s)).`
+      }).catch(() => {});
       toast.success(`Cotización ${folio} guardada (no afecta inventario ni caja)`);
     } catch (err) {
       toast.error('Error al guardar cotización: ' + err.message);
@@ -266,10 +282,17 @@ export default function POS() {
     }
   };
 
-  const handleLoadCotizacion = (cot) => {
+  const handleLoadCotizacion = async (cot) => {
     if (!cot || !Array.isArray(cot.items)) return;
-    if (cart.length > 0 && !window.confirm(`El carrito actual tiene ${cart.length} línea(s). ¿Deseas reemplazarlo con la cotización ${cot.folio || ''}?`)) {
-      return;
+    if (cart.length > 0) {
+      const ok = await confirm({
+        title: `¿Reemplazar carrito actual?`,
+        message: `El carrito actual tiene ${cart.length} línea(s). ¿Deseas reemplazarlo con la cotización ${cot.folio || ''}?`,
+        confirmText: 'Sí, reemplazar',
+        cancelText: 'Cancelar',
+        isDanger: false
+      });
+      if (!ok) return;
     }
     const validItems = cot.items
       .filter((it) => {
@@ -294,12 +317,33 @@ export default function POS() {
   };
 
   const handleDeleteCotizacion = async (cot) => {
-    if (!window.confirm(`¿Eliminar definitivamente la cotización ${cot.folio || ''}?`)) return;
+    if (deletingCotId) return;
+    const ok = await confirm({
+      title: `¿Eliminar cotización ${cot.folio || ''}?`,
+      message: `Se eliminará definitivamente la cotización ${cot.folio || ''} (${cot.nombre_cliente || 'Mostrador'}).`,
+      confirmText: 'Sí, eliminar',
+      cancelText: 'Cancelar',
+      isDanger: true
+    });
+    if (!ok) return;
+    setDeletingCotId(cot.id);
     try {
       await remove(ref(rtdb, `cotizaciones/${cot.id}`));
+      await logSystemAudit({
+        modulo: 'Caja POS',
+        accion: 'ELIMINAR_COTIZACION',
+        entidadId: cot.id,
+        referencia: cot.folio || cot.id,
+        sucursal: cot.sucursal || sucursal,
+        usuario: user?.nombre_completo || user?.usuario || 'Caja POS',
+        monto: round2(Number(cot.total || 0)),
+        resumen: `Cotización ${cot.folio || cot.id} eliminada.`
+      }).catch(() => {});
       toast.success(`Cotización ${cot.folio || ''} eliminada`);
     } catch (err) {
       toast.error('Error al eliminar cotización: ' + err.message);
+    } finally {
+      setDeletingCotId(null);
     }
   };
   const [mecanicos, setMecanicos] = useState([]);
@@ -1503,7 +1547,21 @@ export default function POS() {
 
   const handleCreateQuickClient = async (e) => {
     e.preventDefault();
-    if (!newClientForm.nombre.trim()) return toast.error('El nombre del cliente es obligatorio');
+    const cleanName = newClientForm.nombre.trim();
+    if (!cleanName) return toast.error('El nombre del cliente es obligatorio');
+
+    const dupCliente = clientes.find((c) => {
+      const sameName = (c.nombre || '').trim().toLowerCase() === cleanName.toLowerCase();
+      const sameCed = newClientForm.cedula.trim() && (c.cedula || '').trim().toLowerCase() === newClientForm.cedula.trim().toLowerCase();
+      return sameName || sameCed;
+    });
+    if (dupCliente) {
+      toast(`El cliente "${dupCliente.nombre}" ya existe; fue seleccionado.`, { icon: 'ℹ️' });
+      handleSelectCliente({ value: dupCliente.id, label: dupCliente.nombre });
+      setIsNewClientModalOpen(false);
+      setNewClientForm({ nombre: '', telefono1: '', cedula: '', direccion: '' });
+      return;
+    }
 
     const matchedEmp = findMatchingEmployeeForClient(
       { nombre: newClientForm.nombre, cedula: newClientForm.cedula },
@@ -1524,7 +1582,7 @@ export default function POS() {
     try {
       const cliRef = push(ref(rtdb, 'clientes'));
       const newCli = {
-        nombre: newClientForm.nombre.trim(),
+        nombre: cleanName,
         telefono1: newClientForm.telefono1.trim(),
         cedula: newClientForm.cedula.trim(),
         direccion: newClientForm.direccion.trim(),
@@ -1535,6 +1593,15 @@ export default function POS() {
         fecha_registro: new Date().toISOString()
       };
       await set(cliRef, newCli);
+      await logSystemAudit({
+        modulo: 'Clientes',
+        accion: 'CREAR_CLIENTE_RAPIDO',
+        entidadId: cliRef.key,
+        referencia: cleanName,
+        sucursal,
+        usuario: user?.nombre_completo || user?.usuario || 'Caja POS',
+        resumen: `Cliente registrado desde POS: ${cleanName}.`
+      }).catch(() => {});
       toast.success('Cliente registrado (Sin crédito hasta aprobación de gerencia)');
       const option = { value: cliRef.key, label: newCli.nombre };
       handleSelectCliente(option);
@@ -1623,14 +1690,18 @@ export default function POS() {
         return toast.error('El cliente tiene un límite de crédito de C$ 0.00. Solicite autorización de gerencia.');
       }
 
-      // Calcular saldo pendiente actual en CxC (incluye vencidas y parciales) para proteger el límite real de crédito
-      const deudaActualCliente = cxcList
-        .filter(c => c && c.id_cliente === targetClienteId && c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
-        .reduce((acc, c) => acc + (Number(c.saldo_pendiente) || 0), 0);
+      // Calcular saldo pendiente actual en CxC con lectura FRESCA de RTDB para evitar doble crédito concurrente
+      const freshCxcSnap = await get(ref(rtdb, 'cxc'));
+      const liveCxcRows = freshCxcSnap.exists() ? Object.values(freshCxcSnap.val()) : cxcList;
+      const deudaActualCliente = round2(
+        liveCxcRows
+          .filter(c => c && c.id_cliente === targetClienteId && c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
+          .reduce((acc, c) => acc + (Number(c.saldo_pendiente) || 0), 0)
+      );
 
-      const disponibleReal = Math.max(0, limite - deudaActualCliente);
+      const disponibleReal = round2(Math.max(0, limite - deudaActualCliente));
 
-      if ((deudaActualCliente + total) > limite) {
+      if (round2(deudaActualCliente + total) > limite + 0.009) {
         return toast.error(
           `Crédito insuficiente: El cliente ya debe C$ ${deudaActualCliente.toFixed(2)} de un límite de C$ ${limite.toFixed(2)} (Disponible: C$ ${disponibleReal.toFixed(2)}). La factura actual es de C$ ${total.toFixed(2)}.`,
           { duration: 6000 }
@@ -1907,15 +1978,18 @@ export default function POS() {
         }
 
         // PASO 3: Si el cobro es con Tarjeta o Transferencia, acreditar en la cuenta bancaria seleccionada o vinculada
+        let bankRollbackSale = null;
         if (metodoPago === 'Tarjeta' || metodoPago === 'Transferencia') {
           const cuentaDestino = selectedBankObj;
 
           if (cuentaDestino) {
-            const txBank = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaDestino.id}/saldo_actual`), (cur) => {
-              return (Number(cur) || 0) + branchTotal;
+            const bRef = ref(rtdb, `cuentas_bancarias/${cuentaDestino.id}/saldo_actual`);
+            const txBank = await runTransaction(bRef, (cur) => {
+              return round2((Number(cur) || 0) + branchTotal);
             });
-            const saldoPost = Number(txBank.snapshot.val()) || branchTotal;
-            const saldoAnt = saldoPost - branchTotal;
+            bankRollbackSale = { ref: bRef, amount: branchTotal };
+            const saldoPost = round2(txBank.snapshot.val() || branchTotal);
+            const saldoAnt = round2(saldoPost - branchTotal);
 
             const movBancKey = push(ref(rtdb, 'movimientos_bancarios')).key;
             atomicBatch[`movimientos_bancarios/${movBancKey}`] = {
@@ -2054,8 +2128,22 @@ export default function POS() {
           }
         }
 
-        // Ejecutar todas las escrituras de la factura en un solo bloque atómico
-        await update(ref(rtdb), atomicBatch);
+        // Ejecutar todas las escrituras de la factura en un solo bloque atómico (con rollback compensatorio si falla)
+        try {
+          await update(ref(rtdb), atomicBatch);
+        } catch (batchErr) {
+          for (const rb of deductedItemsRollback) {
+            await runTransaction(ref(rtdb, `inventario/${rb.branchId}/${rb.prodId}/stock_actual`), (cur) => {
+              return Math.round(((Number(cur) || 0) + rb.qty) * 1000) / 1000;
+            }).catch(() => {});
+          }
+          if (bankRollbackSale) {
+            await runTransaction(bankRollbackSale.ref, (cur) => {
+              return round2((Number(cur) || 0) - bankRollbackSale.amount);
+            }).catch(() => {});
+          }
+          throw batchErr;
+        }
 
         if (createdPendingPayload) {
           notifyMovementByEmail({
@@ -2079,16 +2167,16 @@ export default function POS() {
           await runTransaction(ref(rtdb, `turnos_caja/${activeTurno.id}`), (turnoData) => {
             if (!turnoData) return turnoData;
             if (mpNorm === 'Efectivo') {
-              turnoData.total_ventas_efectivo = (Number(turnoData.total_ventas_efectivo) || 0) + branchTotal;
+              turnoData.total_ventas_efectivo = round2((Number(turnoData.total_ventas_efectivo) || 0) + branchTotal);
             } else if (mpNorm === 'Tarjeta') {
-              turnoData.total_ventas_tarjeta = (Number(turnoData.total_ventas_tarjeta) || 0) + branchTotal;
+              turnoData.total_ventas_tarjeta = round2((Number(turnoData.total_ventas_tarjeta) || 0) + branchTotal);
             } else if (mpNorm === 'Transferencia') {
-              turnoData.total_ventas_transferencia = (Number(turnoData.total_ventas_transferencia) || 0) + branchTotal;
+              turnoData.total_ventas_transferencia = round2((Number(turnoData.total_ventas_transferencia) || 0) + branchTotal);
             } else if (mpNorm === 'Crédito' || mpNorm === 'Crédito Empleado') {
-              turnoData.total_ventas_credito = (Number(turnoData.total_ventas_credito) || 0) + branchTotal;
+              turnoData.total_ventas_credito = round2((Number(turnoData.total_ventas_credito) || 0) + branchTotal);
             }
-            turnoData.total_ventas_productos = (Number(turnoData.total_ventas_productos) || 0) + branchSubtotalProductos;
-            turnoData.total_ventas_servicios = (Number(turnoData.total_ventas_servicios) || 0) + branchSubtotalServicios;
+            turnoData.total_ventas_productos = round2((Number(turnoData.total_ventas_productos) || 0) + branchSubtotalProductos);
+            turnoData.total_ventas_servicios = round2((Number(turnoData.total_ventas_servicios) || 0) + branchSubtotalServicios);
             return turnoData;
           });
         }
@@ -2359,22 +2447,46 @@ export default function POS() {
                             {isEditingExchangeRate ? (
                               <div className="flex items-center gap-1">
                                 <input
-                                  type="number"
-                                  step="0.0001"
+                                  type="text"
+                                  inputMode="decimal"
+                                  lang="en-US"
+                                  autoComplete="off"
                                   value={tempTcInput}
-                                  onChange={e => setTempTcInput(e.target.value)}
-                                  className="w-16 border rounded px-1 py-0.5 text-xs font-mono font-bold bg-white"
+                                  onChange={e => setTempTcInput(sanitizeDecimalInput(e.target.value, 4))}
+                                  className="w-20 border rounded px-1 py-0.5 text-xs font-mono font-bold bg-white"
                                 />
                                 <button
                                   type="button"
+                                  disabled={savingTc}
                                   onClick={async () => {
-                                    const val = parseFloat(tempTcInput);
-                                    if (!val || val <= 0) return toast.error('Tasa inválida');
-                                    await update(ref(rtdb, 'configuracion/tasa_cambio'), { valor: val, fecha_actualizacion: new Date().toISOString() });
-                                    setIsEditingExchangeRate(false);
-                                    toast.success(`Tasa guardada: C$ ${val.toFixed(4)}`);
+                                    if (savingTc) return;
+                                    const val = parseDecimalInput(tempTcInput);
+                                    if (!Number.isFinite(val) || val <= 0) return toast.error('Tasa inválida');
+                                    setSavingTc(true);
+                                    try {
+                                      const actor = user?.nombre_completo || user?.usuario || 'Caja POS';
+                                      await update(ref(rtdb, 'configuracion/tasa_cambio'), {
+                                        valor: val,
+                                        fecha_actualizacion: new Date().toISOString(),
+                                        actualizado_por: actor
+                                      });
+                                      await logSystemAudit({
+                                        modulo: 'Configuración',
+                                        accion: 'ACTUALIZAR_TASA_CAMBIO',
+                                        referencia: 'USD/NIO',
+                                        sucursal,
+                                        usuario: actor,
+                                        resumen: `Tasa oficial actualizada desde POS: ${formatDecimalUS(tipoCambio, 4)} → ${formatDecimalUS(val, 4)} C$/USD.`
+                                      }).catch(() => {});
+                                      setIsEditingExchangeRate(false);
+                                      toast.success(`Tasa guardada: C$ ${formatDecimalUS(val, 4)}`);
+                                    } catch (err) {
+                                      toast.error('Error al actualizar tasa: ' + err.message);
+                                    } finally {
+                                      setSavingTc(false);
+                                    }
                                   }}
-                                  className="text-xs bg-blue-600 text-white px-1.5 py-0.5 rounded font-bold cursor-pointer"
+                                  className="text-xs bg-blue-600 text-white px-1.5 py-0.5 rounded font-bold cursor-pointer disabled:opacity-50"
                                 >
                                   ✓
                                 </button>

@@ -21,7 +21,8 @@ import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContableMov, reverseAndDeleteCashMov, reassignSaleClientReferences, logSystemAudit } from '../utils/integrityService';
 import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, toNicaraguaDateTimeInput } from '../utils/dateUtils';
-import { isCashInflowMovement, recalculateTurnoTotals, getSelectableTurnos } from '../utils/cashTurnoService';
+import { isCashInflowMovement, recalculateTurnoTotals, getSelectableTurnos, paySupplierCxP } from '../utils/cashTurnoService';
+import { round2, parseDecimalInput } from '../utils/numberUtils';
 import {
   getDefaultCategoriesState,
   subscribeAccountingCategories,
@@ -80,6 +81,7 @@ export default function Contabilidad() {
   const [catNewIngreso, setCatNewIngreso] = useState('');
   const [catEditing, setCatEditing] = useState(null); // { tipo, id, nombre }
   const [catBusy, setCatBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [editMovModal, setEditMovModal] = useState(null);
   const [editMovForm, setEditMovForm] = useState({
     tipo: 'Egreso',
@@ -714,9 +716,28 @@ export default function Contabilidad() {
 
   const handleSaveEditMov = async (e) => {
     e.preventDefault();
-    if (!editMovModal || !isSuperAdmin) return;
-    const newMonto = Number(editMovForm.monto);
-    if (!newMonto || newMonto <= 0) return toast.error('El monto debe ser mayor a 0');
+    if (saving || !editMovModal || !isSuperAdmin) return;
+    const newMonto = round2(parseDecimalInput(editMovForm.monto));
+    if (!Number.isFinite(newMonto) || newMonto <= 0) return toast.error('El monto debe ser mayor a 0');
+
+    const m = editMovModal.rawMov || {};
+    const oldMonto = round2(Number(m.monto ?? editMovModal.monto ?? 0));
+    const oldTipo = m.tipo || editMovModal.tipo;
+    const linkedCategory = String(m.categoria || '').toLowerCase();
+    const isLinkedDocPayment = Boolean(
+      m.id_referencia && (
+        linkedCategory.includes('cxc') ||
+        linkedCategory.includes('cxp') ||
+        linkedCategory.includes('nómina') ||
+        linkedCategory.includes('nomina') ||
+        linkedCategory.includes('abono') ||
+        linkedCategory.includes('crédito') ||
+        linkedCategory.includes('credito')
+      )
+    );
+    if (isLinkedDocPayment && (Math.abs(newMonto - oldMonto) > 0.009 || editMovForm.tipo !== oldTipo)) {
+      return toast.error('Este asiento está vinculado a CxC, CxP, deuda o nómina. Revierte la operación desde su módulo origen antes de cambiar monto o tipo.');
+    }
 
     const wantsCajaPos = editMovForm.metodo_pago === 'Efectivo' && editMovForm.origen_efectivo === 'caja_pos';
     const wantsBank = editMovForm.metodo_pago === 'Transferencia' || editMovForm.metodo_pago === 'Tarjeta' || editMovForm.metodo_pago === 'Cheque';
@@ -727,16 +748,14 @@ export default function Contabilidad() {
       return toast.error('Selecciona la cuenta bancaria afectada.');
     }
 
+    setSaving(true);
     try {
-      const m = editMovModal.rawMov || {};
-      const oldMonto = Number(m.monto ?? editMovModal.monto ?? 0);
-      const oldTipo = m.tipo || editMovModal.tipo;
       const oldBankId = m.id_cuenta_bancaria || '';
       const newBankId = wantsBank ? (editMovForm.id_cuenta_bancaria || '') : '';
       const newSentido = editMovForm.tipo === 'Ingreso' ? 'ingreso' : 'egreso';
       const origLocal = toLocalDateTimeInput(m.fecha || editMovModal.fecha);
       const newFechaIso = (editMovForm.fechaLocal && editMovForm.fechaLocal !== origLocal)
-        ? new Date(editMovForm.fechaLocal).toISOString()
+        ? new Date(editMovForm.fechaLocal.includes('Z') || /[+-]\d{2}:\d{2}$/.test(editMovForm.fechaLocal) ? editMovForm.fechaLocal : `${editMovForm.fechaLocal}-06:00`).toISOString()
         : (m.fecha || new Date().toISOString());
 
       // Identificar vínculo previo con movimientos_caja / turnos_caja
@@ -867,26 +886,44 @@ export default function Contabilidad() {
       // Sincronizar saldos bancarios (mismo banco, cambio de banco, entrar/salir de banco)
       const oldSigned = oldTipo === 'Ingreso' ? oldMonto : -oldMonto;
       const newSigned = editMovForm.tipo === 'Ingreso' ? newMonto : -newMonto;
+      let nextMovBancarioId = m.id_movimiento_bancario || null;
       if (oldBankId && oldBankId === newBankId) {
-        const deltaSigned = newSigned - oldSigned;
+        const deltaSigned = round2(newSigned - oldSigned);
         if (Math.abs(deltaSigned) > 0.001) {
-          await runTransaction(ref(rtdb, `cuentas_bancarias/${oldBankId}/saldo_actual`), (cur) => {
-            return Number(((Number(cur) || 0) + deltaSigned).toFixed(2));
+          const txBank = await runTransaction(ref(rtdb, `cuentas_bancarias/${oldBankId}/saldo_actual`), (cur) => {
+            return round2((Number(cur) || 0) + deltaSigned);
           });
+          if (m.id_movimiento_bancario) {
+            const newPost = round2(txBank.snapshot.val());
+            await update(ref(rtdb, `movimientos_bancarios/${m.id_movimiento_bancario}`), {
+              tipo: editMovForm.tipo,
+              monto: newMonto,
+              saldo_posterior: newPost,
+              concepto: editMovForm.concepto.trim(),
+              fecha: newFechaIso,
+              sucursal: editMovForm.sucursal
+            }).catch(() => {});
+          }
         }
       } else {
         if (oldBankId) {
           await runTransaction(ref(rtdb, `cuentas_bancarias/${oldBankId}/saldo_actual`), (cur) => {
-            return Number(((Number(cur) || 0) - oldSigned).toFixed(2));
+            return round2((Number(cur) || 0) - oldSigned);
           });
+          if (m.id_movimiento_bancario) {
+            await remove(ref(rtdb, `movimientos_bancarios/${m.id_movimiento_bancario}`)).catch(() => {});
+          }
+          nextMovBancarioId = null;
         }
         if (newBankId && newBankObj) {
           const txBank = await runTransaction(ref(rtdb, `cuentas_bancarias/${newBankId}/saldo_actual`), (cur) => {
-            return Number(((Number(cur) || 0) + newSigned).toFixed(2));
+            return round2((Number(cur) || 0) + newSigned);
           });
-          const saldoPost = Number(txBank.snapshot.val()) || 0;
-          const saldoAnt = Number((saldoPost - newSigned).toFixed(2));
-          await set(push(ref(rtdb, 'movimientos_bancarios')), {
+          const saldoPost = round2(txBank.snapshot.val());
+          const saldoAnt = round2(saldoPost - newSigned);
+          const newMbRef = push(ref(rtdb, 'movimientos_bancarios'));
+          nextMovBancarioId = newMbRef.key;
+          await set(newMbRef, {
             id_cuenta: newBankObj.id,
             nombre_cuenta: newBankObj.alias,
             banco: newBankObj.banco,
@@ -907,6 +944,23 @@ export default function Contabilidad() {
           });
         }
       }
+      if (nextMovBancarioId !== (m.id_movimiento_bancario || null)) {
+        await update(ref(rtdb, `movimientos_contables/${editMovModal.id}`), {
+          id_movimiento_bancario: nextMovBancarioId
+        }).catch(() => {});
+      }
+
+      await logSystemAudit({
+        modulo: 'Contabilidad',
+        accion: 'EDITAR_ASIENTO_CONTABLE',
+        entidadId: editMovModal.id,
+        referencia: editMovForm.numero_comprobante.trim() || editMovModal.id,
+        sucursal: editMovForm.sucursal,
+        usuario: user?.nombre_completo || 'SuperAdmin',
+        motivo: editMovForm.motivo_edicion.trim() || 'Corrección administrativa',
+        monto: newMonto,
+        resumen: `Asiento editado: ${oldTipo} C$ ${oldMonto.toFixed(2)} → ${editMovForm.tipo} C$ ${newMonto.toFixed(2)} (${editMovForm.concepto.trim()}).`
+      }).catch(() => {});
 
       toast.success(
         targetTurnoId
@@ -916,6 +970,8 @@ export default function Contabilidad() {
       setEditMovModal(null);
     } catch (err) {
       toast.error('Error al corregir movimiento: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -973,14 +1029,49 @@ export default function Contabilidad() {
 
   const handleSaveEditVenta = async (e) => {
     e.preventDefault();
-    if (!editVentaModal || !isSuperAdmin) return;
+    if (saving || !editVentaModal || !isSuperAdmin) return;
     if (editVentaForm.metodo_pago === 'Crédito Empleado' && !editVentaForm.empleado_deudor) {
       return toast.error('Selecciona el empleado deudor para Crédito Empleado');
     }
+    if (editVentaForm.metodo_pago === 'Crédito' && (!editVentaForm.id_cliente || editVentaForm.id_cliente === 'MOSTRADOR')) {
+      return toast.error('Selecciona un cliente registrado (no Mostrador) para asignar una factura a Crédito.');
+    }
 
+    setSaving(true);
     try {
       const v = editVentaModal.rawVenta || {};
       const ventaId = editVentaModal.ventaId || v.id;
+      const netoVenta = Math.max(0, round2(Number(v.total || editVentaModal.monto || 0) - Number(v.total_devuelto || 0)));
+
+      if (v.metodo_pago === 'Crédito' && editVentaForm.metodo_pago !== 'Crédito') {
+        const cxcSnapCheck = await get(ref(rtdb, 'cxc'));
+        if (cxcSnapCheck.exists()) {
+          for (const [k, c] of Object.entries(cxcSnapCheck.val())) {
+            if (c && (c.id_factura === ventaId || (v.numero_factura && c.numero_factura === v.numero_factura))) {
+              const hist = Array.isArray(c.historial_abonos) ? c.historial_abonos : (c.historial_abonos ? Object.values(c.historial_abonos) : []);
+              if (hist.length > 0 || Number(c.saldo_pendiente) < Number(c.monto_total) - 0.01) {
+                toast.error(`No se puede cambiar el método: la CxC (${k}) ya tiene abonos registrados.`);
+                return;
+              }
+            }
+          }
+        }
+      }
+      if (v.metodo_pago === 'Crédito Empleado' && editVentaForm.metodo_pago !== 'Crédito Empleado') {
+        const deudasSnapCheck = await get(ref(rtdb, 'deudas_empleados'));
+        if (deudasSnapCheck.exists()) {
+          for (const [k, d] of Object.entries(deudasSnapCheck.val())) {
+            if (d && (d.id_factura === ventaId || (v.numero_factura && d.numero_factura === v.numero_factura))) {
+              const hist = Array.isArray(d.historial_abonos) ? d.historial_abonos : (d.historial_abonos ? Object.values(d.historial_abonos) : []);
+              if (hist.length > 0 || Number(d.saldo_pendiente) < Number(d.monto_total) - 0.01) {
+                toast.error(`No se puede cambiar el método: la deuda de empleado (${k}) ya tiene abonos o deducciones.`);
+                return;
+              }
+            }
+          }
+        }
+      }
+
       const empNombre = editVentaForm.metodo_pago === 'Crédito Empleado'
         ? (usuariosMap[editVentaForm.empleado_deudor] || 'Empleado')
         : null;
@@ -988,12 +1079,12 @@ export default function Contabilidad() {
         ? `${empNombre} (Empleado)`
         : editVentaForm.nombre_cliente.trim();
       const newFechaIso = editVentaForm.fechaLocal
-        ? new Date(editVentaForm.fechaLocal).toISOString()
+        ? new Date(editVentaForm.fechaLocal.includes('Z') || /[+-]\d{2}:\d{2}$/.test(editVentaForm.fechaLocal) ? editVentaForm.fechaLocal : `${editVentaForm.fechaLocal}-06:00`).toISOString()
         : (v.fecha || new Date().toISOString());
 
       const newIsBank = editVentaForm.metodo_pago === 'Transferencia' || editVentaForm.metodo_pago === 'Tarjeta';
       const oldIsBank = v.metodo_pago === 'Transferencia' || v.metodo_pago === 'Tarjeta';
-      const montoVenta = Number(v.total || editVentaModal.monto || 0);
+      const montoVenta = netoVenta;
       const selectedBank = newIsBank
         ? (cuentasBancarias.find(c => c.id === editVentaForm.id_cuenta_bancaria) ||
             cuentasBancarias.find(c => editVentaForm.metodo_pago === 'Tarjeta' ? c.recibir_tarjetas_pos : c.recibir_transferencias_pos) ||
@@ -1107,7 +1198,6 @@ export default function Contabilidad() {
           });
         } else {
           const deudaRef = push(ref(rtdb, 'deudas_empleados'));
-          const montoV = Number(v.total || editVentaModal.monto || 0);
           await set(deudaRef, {
             id_factura: ventaId,
             numero_factura: v.numero_factura || editVentaModal.comprobante || '',
@@ -1118,9 +1208,9 @@ export default function Contabilidad() {
             items_resumen: Array.isArray(v.items)
               ? v.items.map(i => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Art.'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
               : '',
-            monto_total: montoV,
-            saldo_pendiente: montoV,
-            cuota_por_pago: montoV,
+            monto_total: montoVenta,
+            saldo_pendiente: montoVenta,
+            cuota_por_pago: montoVenta,
             fecha_creacion: newFechaIso,
             sucursal: editVentaForm.sucursal,
             desembolso_origen: 'sin_desembolso',
@@ -1141,27 +1231,84 @@ export default function Contabilidad() {
         }
       }
 
+      if (editVentaForm.metodo_pago === 'Crédito' && editVentaForm.id_cliente && editVentaForm.id_cliente !== 'MOSTRADOR') {
+        const cxcSnap = await get(ref(rtdb, 'cxc'));
+        let foundCxcKey = null;
+        if (cxcSnap.exists()) {
+          const val = cxcSnap.val();
+          foundCxcKey = Object.keys(val).find(k => val[k]?.id_factura === ventaId || (v.numero_factura && val[k]?.numero_factura === v.numero_factura));
+        }
+        if (foundCxcKey) {
+          await update(ref(rtdb, `cxc/${foundCxcKey}`), {
+            id_cliente: editVentaForm.id_cliente,
+            nombre_cliente: finalClienteName || 'Cliente',
+            sucursal: editVentaForm.sucursal,
+            id_sucursal: editVentaForm.sucursal
+          });
+        } else if (montoVenta > 0) {
+          await set(push(ref(rtdb, 'cxc')), {
+            id_factura: ventaId,
+            numero_factura: v.numero_factura || editVentaModal.comprobante || ventaId,
+            id_cliente: editVentaForm.id_cliente,
+            nombre_cliente: finalClienteName || 'Cliente',
+            fecha_emision: newFechaIso,
+            monto_total: montoVenta,
+            saldo_pendiente: montoVenta,
+            estado: 'Pendiente',
+            sucursal: editVentaForm.sucursal,
+            id_sucursal: editVentaForm.sucursal,
+            concepto: `Factura ${v.numero_factura || ventaId} (ajuste a Crédito)`
+          });
+        }
+      } else if (v.metodo_pago === 'Crédito' && editVentaForm.metodo_pago !== 'Crédito') {
+        const cxcSnap = await get(ref(rtdb, 'cxc'));
+        if (cxcSnap.exists()) {
+          const val = cxcSnap.val();
+          for (const k of Object.keys(val)) {
+            if (val[k]?.id_factura === ventaId || (v.numero_factura && val[k]?.numero_factura === v.numero_factura)) {
+              await remove(ref(rtdb, `cxc/${k}`));
+            }
+          }
+        }
+      }
+
+      await logSystemAudit({
+        modulo: 'Contabilidad',
+        accion: 'EDITAR_VENTA_POS',
+        entidadId: ventaId,
+        referencia: v.numero_factura || ventaId,
+        sucursal: editVentaForm.sucursal,
+        usuario: user?.nombre_completo || 'SuperAdmin',
+        motivo: editVentaForm.motivo_edicion.trim() || 'Corrección administrativa de factura',
+        monto: montoVenta,
+        resumen: `Factura ${v.numero_factura || ventaId} editada: método "${v.metodo_pago}" → "${editVentaForm.metodo_pago}", cliente "${v.nombre_cliente || 'Mostrador'}" → "${finalClienteName || 'Mostrador'}".`
+      }).catch(() => {});
+
       toast.success('Factura POS corregida correctamente');
       setEditVentaModal(null);
     } catch (err) {
       toast.error('Error al corregir factura: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
-  // Desglose por método de pago en el período
+  // Desglose por método de pago en el período (sin contar ventas a Crédito como egresos)
   const desgloseMetodos = filteredTransactions.reduce((acc, t) => {
     const met = t.metodo_pago || 'Efectivo';
-    if (!acc[met]) acc[met] = { ingresos: 0, egresos: 0 };
-    if (t.tipo === 'Ingreso') acc[met].ingresos += t.monto;
-    else acc[met].egresos += t.monto;
+    if (!acc[met]) acc[met] = { ingresos: 0, egresos: 0, creditos: 0 };
+    if (t.tipo === 'Ingreso') acc[met].ingresos = round2(acc[met].ingresos + t.monto);
+    else if (t.tipo === 'Egreso') acc[met].egresos = round2(acc[met].egresos + t.monto);
+    else if (t.tipo === 'Crédito') acc[met].creditos = round2(acc[met].creditos + t.monto);
     return acc;
   }, {});
 
   // Guardar Nuevo Movimiento Manual (Entrada / Salida)
   const handleSaveMovimiento = async (e) => {
     e.preventDefault();
-    const montoNum = Number(movForm.monto);
-    if (!montoNum || montoNum <= 0) {
+    if (saving) return;
+    const montoNum = round2(parseDecimalInput(movForm.monto));
+    if (!Number.isFinite(montoNum) || montoNum <= 0) {
       return toast.error('El monto debe ser mayor a 0');
     }
     if (!movForm.concepto.trim()) {
@@ -1189,6 +1336,7 @@ export default function Contabilidad() {
       );
     }
 
+    setSaving(true);
     try {
       const nowIso = new Date().toISOString();
       const cuentaAfectada = cuentasBancarias.find(c => c.id === movForm.id_cuenta_bancaria);
@@ -1280,6 +1428,17 @@ export default function Contabilidad() {
         usuario: user?.nombre_completo || 'Administración'
       });
 
+      await logSystemAudit({
+        modulo: 'Contabilidad',
+        accion: movTipo === 'Ingreso' ? 'CREAR_INGRESO_MANUAL' : 'CREAR_EGRESO_MANUAL',
+        entidadId: movRef.key,
+        referencia: movForm.numero_comprobante.trim() || movRef.key,
+        sucursal: movForm.sucursal,
+        usuario: user?.nombre_completo || 'Administración',
+        monto: montoNum,
+        resumen: `${movTipo} manual (${movForm.categoria}, ${movForm.metodo_pago}): ${movForm.concepto.trim()}.`
+      }).catch(() => {});
+
       toast.success(
         turnoAfectado
           ? `💸 Egreso registrado y descontado de ${turnoAfectado.numero_turno || turnoAfectado.codigo_caja}`
@@ -1302,6 +1461,8 @@ export default function Contabilidad() {
       });
     } catch (err) {
       toast.error('Error al guardar movimiento: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1394,14 +1555,15 @@ export default function Contabilidad() {
     }
   };
 
-  // Guardar Abono CxP
+  // Guardar Abono CxP (delegado al servicio atómico paySupplierCxP)
   const handleAbonarCxP = async (e) => {
     e.preventDefault();
-    const monto = Number(abonoForm.monto);
-    if (monto <= 0) return toast.error('El monto debe ser mayor a 0');
-    if (monto > abonoModal.saldo_pendiente) return toast.error('El abono no puede superar el saldo pendiente');
+    if (saving || !abonoModal) return;
+    const monto = round2(parseDecimalInput(abonoForm.monto));
+    if (!Number.isFinite(monto) || monto <= 0) return toast.error('El monto debe ser mayor a 0');
+    if (monto > Number(abonoModal.saldo_pendiente || 0) + 0.009) return toast.error('El abono no puede superar el saldo pendiente');
 
-    const esMetodoBancario = abonoForm.metodo_pago === 'Transferencia' || abonoForm.metodo_pago === 'Cheque';
+    const esMetodoBancario = abonoForm.metodo_pago === 'Transferencia' || abonoForm.metodo_pago === 'Cheque' || abonoForm.metodo_pago === 'Tarjeta';
     if (esMetodoBancario && !abonoForm.id_cuenta_bancaria && cuentasBancarias.length > 0) {
       return toast.error('Seleccione la cuenta bancaria de origen para el pago');
     }
@@ -1413,117 +1575,25 @@ export default function Contabilidad() {
       return toast.error('Selecciona el turno de Caja POS abierto de donde sale el efectivo.');
     }
 
+    setSaving(true);
     try {
-      const nowIso = new Date().toISOString();
-      const cuentaAfectada = cuentasBancarias.find(c => c.id === abonoForm.id_cuenta_bancaria);
+      const cuentaAfectada = cuentasBancarias.find(c => c.id === abonoForm.id_cuenta_bancaria) || null;
       const turnoAfectado = esEfectivo && abonoForm.origen_efectivo === 'caja_pos'
-        ? turnosCaja.find(t => t.id === abonoForm.id_turno)
+        ? (turnosCaja.find(t => t.id === abonoForm.id_turno) || null)
         : null;
 
-      // Si sale de banco, descontar saldo bancario y registrar movimiento bancario
-      let cxpMovBancarioId = null;
-      if (cuentaAfectada && esMetodoBancario) {
-        const bankTx = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaAfectada.id}/saldo_actual`), (cur) => {
-          return Number(((Number(cur) || 0) - monto).toFixed(2));
-        });
-        const saldoPost = Number(bankTx.snapshot.val() || 0);
-        const saldoAnt = Number((saldoPost + monto).toFixed(2));
-
-        const movBancarioRef = push(ref(rtdb, 'movimientos_bancarios'));
-        cxpMovBancarioId = movBancarioRef.key;
-        await set(movBancarioRef, {
-          id_cuenta: cuentaAfectada.id,
-          nombre_cuenta: cuentaAfectada.alias,
-          banco: cuentaAfectada.banco,
-          moneda: cuentaAfectada.moneda,
-          fecha: nowIso,
-          tipo: 'Egreso',
-          razon_movimiento: 'Pago a Proveedor (CxP)',
-          concepto: `Abono a Factura ${abonoModal.numero_factura || ''} (${proveedoresMap[abonoModal.id_proveedor] || 'Proveedor'})`,
-          monto: monto,
-          referencia_bancaria: abonoForm.comprobante?.trim() || abonoModal.numero_factura || 'N/A',
-          comprobante_relacionado: abonoModal.numero_factura || 'N/A',
-          saldo_anterior: saldoAnt,
-          saldo_posterior: saldoPost,
-          beneficiario_o_depositante: proveedoresMap[abonoModal.id_proveedor] || 'Proveedor',
-          usuario: user?.nombre_completo || 'Administración',
-          sucursal: abonoModal.sucursal || 'SUC-01',
-          notas: `Pago de factura por CxP. Observación: ${abonoForm.observacion || 'Ninguna'}`
-        });
-      }
-
-      // Actualizar CxP
-      const cxpRef = ref(rtdb, `cxp/${abonoModal.id}`);
-      await runTransaction(cxpRef, (currentData) => {
-        if (!currentData) return currentData;
-        const nuevoSaldo = Math.max(0, Math.round((Number(currentData.saldo_pendiente || 0) - monto) * 100) / 100);
-        currentData.saldo_pendiente = nuevoSaldo <= 0.009 ? 0 : nuevoSaldo;
-        if (currentData.saldo_pendiente === 0) {
-          currentData.estado = 'Pagado';
-        }
-        const hist = Array.isArray(currentData.historial_abonos)
-          ? currentData.historial_abonos
-          : (currentData.historial_abonos && typeof currentData.historial_abonos === 'object' ? Object.values(currentData.historial_abonos) : []);
-        hist.push({
-          fecha: nowIso,
-          monto: monto,
-          metodo_pago: abonoForm.metodo_pago,
-          id_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.id : null,
-          nombre_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.alias : null,
-          comprobante: abonoForm.comprobante.trim() || 'N/A',
-          observacion: (abonoForm.observacion || '').trim()
-        });
-        currentData.historial_abonos = hist;
-        return currentData;
-      });
-
-      // Registrar Egreso en el Libro Contable (y descontar de Caja POS si corresponde)
-      const movRef = push(ref(rtdb, 'movimientos_contables'));
-      let movCajaKey = null;
-      if (turnoAfectado) {
-        movCajaKey = push(ref(rtdb, `turnos_caja/${turnoAfectado.id}/movimientos`)).key;
-        const mcData = {
-          id: movCajaKey,
-          id_turno: turnoAfectado.id,
-          numero_turno: turnoAfectado.numero_turno || '',
-          sucursal: turnoAfectado.sucursal || abonoModal.sucursal || 'SUC-01',
-          fecha: nowIso,
-          sentido: 'egreso',
-          tipo: 'Pago a Proveedor (CxP)',
-          moneda: 'NIO',
-          monto: monto,
-          tipo_cambio: 1,
-          monto_cordobas: monto,
-          cajero: user?.nombre_completo || 'Administración',
-          autorizado_por: user?.nombre_completo || 'Administración',
-          recibido_por: proveedoresMap[abonoModal.id_proveedor] || 'Proveedor',
-          motivo: `Abono CxP Factura ${abonoModal.numero_factura || ''} (${proveedoresMap[abonoModal.id_proveedor] || 'Proveedor'})`,
-          id_movimiento_contable: movRef.key
-        };
-        await set(ref(rtdb, `turnos_caja/${turnoAfectado.id}/movimientos/${movCajaKey}`), mcData);
-        await set(ref(rtdb, `movimientos_caja/${movCajaKey}`), mcData);
-        await recalculateTurnoTotals(turnoAfectado.id);
-      }
-
-      await set(movRef, {
-        fecha: nowIso,
-        tipo: 'Egreso',
-        categoria: 'Pago a Proveedor (CxP)',
-        concepto: `Abono a Factura ${abonoModal.numero_factura || ''} (${proveedoresMap[abonoModal.id_proveedor] || 'Proveedor'})`,
-        monto: monto,
-        metodo_pago: abonoForm.metodo_pago,
-        origen_efectivo: esEfectivo ? abonoForm.origen_efectivo : null,
-        id_turno: turnoAfectado ? turnoAfectado.id : null,
-        id_caja: turnoAfectado ? (turnoAfectado.id_caja || null) : null,
-        id_movimiento_caja: movCajaKey,
-        id_movimiento_bancario: cxpMovBancarioId,
-        id_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.id : null,
-        nombre_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.alias : null,
-        numero_comprobante: abonoForm.comprobante.trim() || abonoModal.numero_factura || 'N/A',
-        beneficiario: proveedoresMap[abonoModal.id_proveedor] || 'Proveedor',
-        sucursal: abonoModal.sucursal || 'SUC-01',
-        id_referencia: abonoModal.id,
-        usuario: user?.nombre_completo || 'Administración'
+      await paySupplierCxP({
+        cxp: abonoModal,
+        proveedorNombre: proveedoresMap[abonoModal.id_proveedor] || 'Proveedor',
+        monto,
+        metodoPago: abonoForm.metodo_pago,
+        origenEfectivo: esEfectivo ? abonoForm.origen_efectivo : '',
+        turnoObj: turnoAfectado,
+        cuentaBancariaObj: esMetodoBancario ? cuentaAfectada : null,
+        comprobante: abonoForm.comprobante || '',
+        observacion: abonoForm.observacion || '',
+        usuario: user?.nombre_completo || 'Administración',
+        sucursal: abonoModal.sucursal || 'SUC-01'
       });
 
       toast.success(
@@ -1535,6 +1605,8 @@ export default function Contabilidad() {
       setAbonoForm({ monto: '', metodo_pago: 'Efectivo', origen_efectivo: '', id_turno: '', id_cuenta_bancaria: '', comprobante: '', observacion: '' });
     } catch (err) {
       toast.error('Error al registrar pago: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1577,13 +1649,22 @@ export default function Contabilidad() {
   };
 
   const handleQuickCreateProvCxp = async () => {
-    if (!quickProvCxpForm.nombre.trim()) {
+    if (saving) return;
+    const cleanName = quickProvCxpForm.nombre.trim();
+    if (!cleanName) {
       return toast.error('Ingresa el nombre del proveedor');
     }
+    const dup = proveedoresList.find(p => (p.nombre || '').trim().toLowerCase() === cleanName.toLowerCase());
+    if (dup) {
+      setNewCxpForm(prev => ({ ...prev, id_proveedor: dup.id }));
+      setShowQuickProvCxp(false);
+      return toast.error(`El proveedor "${dup.nombre}" ya existe; fue seleccionado.`);
+    }
+    setSaving(true);
     try {
       const provRef = push(ref(rtdb, 'proveedores'));
       await set(provRef, {
-        nombre: quickProvCxpForm.nombre.trim(),
+        nombre: cleanName,
         telefono: quickProvCxpForm.telefono.trim(),
         ruc: '',
         direccion: '',
@@ -1591,12 +1672,23 @@ export default function Contabilidad() {
         email: '',
         fecha_registro: new Date().toISOString()
       });
+      await logSystemAudit({
+        modulo: 'Proveedores',
+        accion: 'CREAR_PROVEEDOR_RAPIDO',
+        entidadId: provRef.key,
+        referencia: cleanName,
+        sucursal: sucursalActiva || 'GLOBAL',
+        usuario: user?.nombre_completo || 'Administración',
+        resumen: `Proveedor creado desde CxP: ${cleanName}.`
+      }).catch(() => {});
       setNewCxpForm(prev => ({ ...prev, id_proveedor: provRef.key }));
       setQuickProvCxpForm({ nombre: '', telefono: '' });
       setShowQuickProvCxp(false);
       toast.success('Proveedor creado y seleccionado');
     } catch (err) {
       toast.error('Error al crear proveedor: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1641,18 +1733,20 @@ export default function Contabilidad() {
   // Crear / Editar Factura o Saldo Inicial (Cuaderno) CxP
   const handleSaveNewCxp = async (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!newCxpForm.id_proveedor) {
       return toast.error('Selecciona o crea un proveedor');
     }
-    const montoTotal = Number(newCxpForm.monto_total);
-    const saldoPend = Number(newCxpForm.saldo_pendiente);
-    if (!montoTotal || montoTotal <= 0) {
+    const montoTotal = round2(parseDecimalInput(newCxpForm.monto_total));
+    const saldoPend = round2(parseDecimalInput(newCxpForm.saldo_pendiente));
+    if (!Number.isFinite(montoTotal) || montoTotal <= 0) {
       return toast.error('El monto original debe ser mayor a 0');
     }
-    if (Number.isNaN(saldoPend) || saldoPend < 0 || saldoPend > montoTotal) {
+    if (!Number.isFinite(saldoPend) || saldoPend < 0 || saldoPend > montoTotal + 0.009) {
       return toast.error('El saldo pendiente debe estar entre 0 y el monto original');
     }
 
+    setSaving(true);
     try {
       const esSaldoInicial = newCxpForm.origen === 'saldo_inicial_cuaderno';
       const folio = newCxpForm.numero_factura.trim()
@@ -1665,8 +1759,8 @@ export default function Contabilidad() {
         id_proveedor: newCxpForm.id_proveedor,
         numero_factura: folio,
         concepto: newCxpForm.concepto.trim() || (esSaldoInicial ? 'Saldo inicial trasladado de cuaderno' : 'Cuenta por pagar manual'),
-        fecha_emision: new Date(`${fechaEmis}T12:00:00`).toISOString(),
-        fecha_vencimiento: newCxpForm.fecha_vencimiento ? new Date(`${newCxpForm.fecha_vencimiento}T12:00:00`).toISOString() : '',
+        fecha_emision: new Date(`${fechaEmis}T12:00:00-06:00`).toISOString(),
+        fecha_vencimiento: newCxpForm.fecha_vencimiento ? new Date(`${newCxpForm.fecha_vencimiento}T12:00:00-06:00`).toISOString() : '',
         monto_total: montoTotal,
         saldo_pendiente: saldoPend,
         estado: saldoPend <= 0 ? 'Pagado' : 'Pendiente',
@@ -1682,6 +1776,16 @@ export default function Contabilidad() {
           actualizado_por: user?.nombre_completo || 'Administración',
           fecha_actualizacion: new Date().toISOString()
         });
+        await logSystemAudit({
+          modulo: 'CxP',
+          accion: 'EDITAR_CXP_MANUAL',
+          entidadId: editingCxp.id,
+          referencia: folio,
+          sucursal: payload.sucursal,
+          usuario: user?.nombre_completo || 'Administración',
+          monto: saldoPend,
+          resumen: `CxP manual editada (${proveedoresMap[payload.id_proveedor] || 'Proveedor'}): total=${montoTotal.toFixed(2)}, saldo=${saldoPend.toFixed(2)}.`
+        }).catch(() => {});
         toast.success('Cuenta por pagar actualizada');
       } else {
         const cxpRef = push(ref(rtdb, 'cxp'));
@@ -1690,6 +1794,16 @@ export default function Contabilidad() {
           creado_por: user?.nombre_completo || 'Administración',
           fecha_registro: new Date().toISOString()
         });
+        await logSystemAudit({
+          modulo: 'CxP',
+          accion: 'CREAR_CXP_MANUAL',
+          entidadId: cxpRef.key,
+          referencia: folio,
+          sucursal: payload.sucursal,
+          usuario: user?.nombre_completo || 'Administración',
+          monto: saldoPend,
+          resumen: `CxP manual registrada (${proveedoresMap[payload.id_proveedor] || 'Proveedor'}): total=${montoTotal.toFixed(2)}, saldo=${saldoPend.toFixed(2)}.`
+        }).catch(() => {});
         toast.success('Deuda / saldo inicial registrado sin alterar inventario');
       }
 
@@ -1697,6 +1811,8 @@ export default function Contabilidad() {
       setEditingCxp(null);
     } catch (err) {
       toast.error('Error al guardar CxP: ' + err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -2398,7 +2514,20 @@ export default function Contabilidad() {
           .filter(t => t.tipo === 'Egreso' && (t.categoria || '').includes('Gerencia'))
           .reduce((s, t) => s + t.monto, 0);
         const egrOperativos = resTx
-          .filter(t => t.tipo === 'Egreso' && !(t.categoria || '').includes('Proveedor') && !(t.categoria || '').includes('Compra') && !(t.categoria || '').includes('Gerencia'))
+          .filter(t => {
+            if (t.tipo !== 'Egreso') return false;
+            const cat = t.categoria || '';
+            return !(
+              cat.includes('Proveedor') ||
+              cat.includes('Compra') ||
+              cat.includes('Gerencia') ||
+              cat.includes('Remesa') ||
+              cat.includes('Depósito') ||
+              cat.includes('Transferencia entre Cuentas') ||
+              cat.includes('Apertura') ||
+              cat.includes('Devoluciones de Clientes')
+            );
+          })
           .reduce((s, t) => s + t.monto, 0);
 
         const utilidadOperativa = utilidadBruta - egrOperativos;
@@ -2863,6 +2992,7 @@ export default function Contabilidad() {
         <BancosManager
           cuentasBancarias={cuentasBancarias}
           movimientosBancarios={movimientosBancarios}
+          sucursalesList={sucursalesList}
           user={user}
         />
       )}
@@ -3144,9 +3274,10 @@ export default function Contabilidad() {
                 </button>
                 <button
                   type="submit"
-                  className={`px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white shadow-md transition-all active:scale-95 ${movTipo === 'Ingreso' ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200' : 'bg-rose-600 hover:bg-rose-700 shadow-rose-200'}`}
+                  disabled={saving}
+                  className={`px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white shadow-md transition-all active:scale-95 disabled:opacity-50 ${movTipo === 'Ingreso' ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200' : 'bg-rose-600 hover:bg-rose-700 shadow-rose-200'}`}
                 >
-                  Guardar Asiento Contable
+                  {saving ? 'Guardando...' : 'Guardar Asiento Contable'}
                 </button>
               </div>
             </form>
@@ -3303,9 +3434,10 @@ export default function Contabilidad() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-rose-600 hover:bg-rose-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-rose-200 transition-all active:scale-95"
+                  disabled={saving}
+                  className="bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-rose-200 transition-all active:scale-95"
                 >
-                  Confirmar Pago
+                  {saving ? 'Registrando...' : 'Confirmar Pago'}
                 </button>
               </div>
             </form>
@@ -3539,9 +3671,10 @@ export default function Contabilidad() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-blue-200 transition-all active:scale-95"
+                  disabled={saving}
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-blue-200 transition-all active:scale-95"
                 >
-                  {editingCxp ? 'Guardar Cambios' : 'Registrar Deuda'}
+                  {saving ? 'Guardando...' : (editingCxp ? 'Guardar Cambios' : 'Registrar Deuda')}
                 </button>
               </div>
             </form>
@@ -3731,7 +3864,7 @@ export default function Contabilidad() {
               </div>
               <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 rounded-b-2xl sm:rounded-b-3xl flex justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setEditMovModal(null)} className="px-4 py-2 rounded-xl text-gray-600 font-bold text-sm hover:bg-gray-100">Cancelar</button>
-                <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-xl font-bold text-sm shadow-sm cursor-pointer">Guardar Corrección</button>
+                <button type="submit" disabled={saving} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2 rounded-xl font-bold text-sm shadow-sm cursor-pointer">{saving ? 'Guardando...' : 'Guardar Corrección'}</button>
               </div>
             </form>
           </div>
@@ -3872,7 +4005,7 @@ export default function Contabilidad() {
               </div>
               <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 rounded-b-2xl sm:rounded-b-3xl flex justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setEditVentaModal(null)} className="px-4 py-2 rounded-xl text-gray-600 font-bold text-sm hover:bg-gray-100">Cancelar</button>
-                <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl font-bold text-sm shadow-sm cursor-pointer">Guardar Corrección</button>
+                <button type="submit" disabled={saving} className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2 rounded-xl font-bold text-sm shadow-sm cursor-pointer">{saving ? 'Guardando...' : 'Guardar Corrección'}</button>
               </div>
             </form>
           </div>
