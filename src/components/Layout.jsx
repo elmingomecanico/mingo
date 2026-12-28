@@ -6,7 +6,7 @@ import {
   Home, ShoppingCart, Package, BarChart2, Settings, LogOut, Activity, Users,
   Wallet, Menu, X, ShieldCheck, Truck, Wrench, ShoppingBag, UserCheck, Landmark,
   Globe, Clock, Info, PanelLeftClose, PanelLeftOpen, ArrowRightLeft, Receipt,
-  Sliders, MapPin, CreditCard, CalendarDays, HandCoins, Store
+  Sliders, MapPin, CreditCard, CalendarDays, HandCoins, Store, ChevronDown, ChevronRight
 } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -96,36 +96,36 @@ export default function Layout({ children }) {
     {
       title: 'Inicio',
       items: [
-        { name: 'Dashboard', path: '/dashboard', icon: <Home size={18} />, perm: 'PUBLICO', adminOnly: true },
+        { name: 'Dashboard', path: '/dashboard', icon: <Home size={16} />, perm: 'PUBLICO', adminOnly: true },
       ]
     },
     {
       title: 'Ventas & Taller',
       items: [
-        { name: 'Caja POS', path: '/pos', icon: <ShoppingCart size={18} />, perm: 'VER_POS' },
-        { name: 'Órdenes de Taller', path: '/taller', icon: <Wrench size={18} />, perm: 'VER_TALLER' },
-        { name: 'Servicios', path: '/servicios', icon: <Sliders size={18} />, perm: 'VER_INVENTARIO' },
-        { name: 'Entregas en Custodia', path: '/entregas', icon: <Clock size={18} />, perm: 'VER_POS' },
-        { name: 'Clientes', path: '/clientes', icon: <Users size={18} />, perm: 'VER_CLIENTES' },
+        { name: 'Caja POS', path: '/pos', icon: <ShoppingCart size={16} />, perm: 'VER_POS' },
+        { name: 'Órdenes de Taller', path: '/taller', icon: <Wrench size={16} />, perm: 'VER_TALLER' },
+        { name: 'Servicios', path: '/servicios', icon: <Sliders size={16} />, perm: 'VER_INVENTARIO' },
+        { name: 'Entregas en Custodia', path: '/entregas', icon: <Clock size={16} />, perm: 'VER_POS' },
+        { name: 'Clientes', path: '/clientes', icon: <Users size={16} />, perm: 'VER_CLIENTES' },
       ]
     },
     {
       title: 'Inventario & Compras',
       items: [
-        { name: 'Productos', path: '/inventario', icon: <Package size={18} />, perm: 'VER_INVENTARIO', matchTabs: ['catalogo', 'ajustes', 'tablas_catalogos', null], defaultTab: true },
-        { name: 'Movimientos', path: '/compras', icon: <ArrowRightLeft size={18} />, perm: 'VER_MOVIMIENTOS' },
-        { name: 'Proveedores', path: '/proveedores', icon: <Truck size={18} />, perm: 'VER_PROVEEDORES' },
-        { name: 'Kardex', path: '/kardex', icon: <Activity size={18} />, perm: 'VER_REPORTES' },
+        { name: 'Productos', path: '/inventario', icon: <Package size={16} />, perm: 'VER_INVENTARIO', matchTabs: ['catalogo', 'ajustes', 'tablas_catalogos', null], defaultTab: true },
+        { name: 'Movimientos', path: '/compras', icon: <ArrowRightLeft size={16} />, perm: 'VER_MOVIMIENTOS' },
+        { name: 'Proveedores', path: '/proveedores', icon: <Truck size={16} />, perm: 'VER_PROVEEDORES' },
+        { name: 'Kardex', path: '/kardex', icon: <Activity size={16} />, perm: 'VER_REPORTES' },
       ]
     },
     {
       title: 'Finanzas & Reportes',
       items: [
-        { name: 'Monitor de Cajas', path: '/reportes?tab=gerencial', icon: <Store size={18} />, perm: 'VER_REPORTES', defaultTab: true },
-        { name: 'Contabilidad', path: '/contabilidad', icon: <Landmark size={18} />, perm: 'VER_CONTABILIDAD', excludeTabs: ['cxp'] },
-        { name: 'Cuentas por Cobrar', path: '/cxc', icon: <Wallet size={18} />, perm: 'VER_CXC' },
-        { name: 'Cuentas por Pagar', path: '/contabilidad?tab=cxp', icon: <CreditCard size={18} />, perm: 'VER_CXP' },
-        { name: 'Ventas', path: '/reportes?tab=ventas', icon: <Receipt size={18} />, perm: 'VER_REPORTES', matchTabs: ['ventas', 'cierres'] },
+        { name: 'Monitor de Cajas', path: '/reportes?tab=gerencial', icon: <Store size={16} />, perm: 'VER_REPORTES', defaultTab: true },
+        { name: 'Contabilidad', path: '/contabilidad', icon: <Landmark size={16} />, perm: 'VER_CONTABILIDAD', excludeTabs: ['cxp'] },
+        { name: 'Cuentas por Cobrar', path: '/cxc', icon: <Wallet size={16} />, perm: 'VER_CXC' },
+        { name: 'Cuentas por Pagar', path: '/contabilidad?tab=cxp', icon: <CreditCard size={16} />, perm: 'VER_CXP' },
+        { name: 'Ventas', path: '/reportes?tab=ventas', icon: <Receipt size={16} />, perm: 'VER_REPORTES', matchTabs: ['ventas', 'cierres'] },
       ]
     },
     {
@@ -134,7 +134,7 @@ export default function Layout({ children }) {
         {
           name: 'Personal',
           path: '/rrhh?tab=expedientes',
-          icon: <Users size={18} />,
+          icon: <Users size={16} />,
           perm: 'VER_USUARIOS',
           defaultTab: true,
           matchTabs: ['expedientes', 'asistencia', 'accesos_sucursales', 'solicitudes']
@@ -142,24 +142,72 @@ export default function Layout({ children }) {
         {
           name: 'Planilla',
           path: '/rrhh?tab=generar',
-          icon: <CalendarDays size={18} />,
+          icon: <CalendarDays size={16} />,
           perm: 'VER_USUARIOS',
           matchTabs: ['generar', 'historial', 'deudas']
         },
-        { name: 'Deudas de Empleados', path: '/reportes?tab=empleados', icon: <HandCoins size={18} />, perm: 'VER_REPORTES' },
-        { name: 'Mi Portal', path: '/mi-portal', icon: <UserCheck size={18} />, perm: 'PUBLICO' },
+        { name: 'Deudas de Empleados', path: '/reportes?tab=empleados', icon: <HandCoins size={16} />, perm: 'VER_REPORTES' },
+        { name: 'Mi Portal', path: '/mi-portal', icon: <UserCheck size={16} />, perm: 'PUBLICO' },
       ]
     },
     {
       title: 'Administración',
       items: [
-        { name: 'Reglas Comerciales', path: '/inventario?tab=politicas', icon: <BarChart2 size={18} />, perm: 'VER_INVENTARIO', adminOnly: true },
-        { name: 'Configuración', path: '/catalogos', icon: <Settings size={18} />, perm: 'VER_CATALOGOS', excludeTabs: ['auditoria'] },
-        { name: 'Bitácora de Auditoría', path: '/catalogos?tab=auditoria', icon: <ShieldCheck size={18} />, perm: 'VER_CATALOGOS', adminOnly: true },
-        { name: 'Acerca de', path: '/acerca-de', icon: <Info size={18} />, perm: 'PUBLICO' },
+        { name: 'Reglas Comerciales', path: '/inventario?tab=politicas', icon: <BarChart2 size={16} />, perm: 'VER_INVENTARIO', adminOnly: true },
+        { name: 'Configuración', path: '/catalogos', icon: <Settings size={16} />, perm: 'VER_CATALOGOS', excludeTabs: ['auditoria'] },
+        { name: 'Bitácora de Auditoría', path: '/catalogos?tab=auditoria', icon: <ShieldCheck size={16} />, perm: 'VER_CATALOGOS', adminOnly: true },
+        { name: 'Acerca de', path: '/acerca-de', icon: <Info size={16} />, perm: 'PUBLICO' },
       ]
     }
   ], []);
+
+  const [collapsedSections, setCollapsedSections] = useState(() => {
+    try {
+      const saved = localStorage.getItem('erp_sidebar_sections_collapsed');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore storage errors
+    }
+    const defaults = {};
+    menuSections.forEach((sec) => {
+      if (sec.title === 'Inicio') {
+        defaults[sec.title] = false;
+      } else {
+        const hasActive = sec.items.some((item) => isMenuItemActive(item, location.pathname, currentTab));
+        defaults[sec.title] = !hasActive;
+      }
+    });
+    return defaults;
+  });
+
+  useEffect(() => {
+    const activeSec = menuSections.find((sec) =>
+      sec.items.some((item) => isMenuItemActive(item, location.pathname, currentTab))
+    );
+    if (!activeSec) return;
+    setCollapsedSections((prev) => {
+      if (!prev[activeSec.title]) return prev;
+      const next = { ...prev, [activeSec.title]: false };
+      try {
+        localStorage.setItem('erp_sidebar_sections_collapsed', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, [menuSections, location.pathname, currentTab]);
+
+  const toggleSection = (title) => {
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [title]: !prev[title] };
+      try {
+        localStorage.setItem('erp_sidebar_sections_collapsed', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Función para verificar permiso
   const hasPermission = (perm) => {
@@ -219,20 +267,20 @@ export default function Layout({ children }) {
 
       {/* Sidebar Desktop (lg+) & Drawer Mobile/Tablet (< lg) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 ${sidebarCollapsed ? 'lg:w-16' : 'lg:w-60'} bg-blue-900 text-white flex flex-col transform transition-all duration-300 ease-in-out lg:relative lg:translate-x-0 shrink-0 shadow-xl lg:shadow-none ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
+        className={`fixed inset-y-0 left-0 z-50 w-56 ${sidebarCollapsed ? 'lg:w-16' : 'lg:w-[200px]'} bg-blue-900 text-white flex flex-col transform transition-all duration-300 ease-in-out lg:relative lg:translate-x-0 shrink-0 shadow-xl lg:shadow-none ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         {/* Brand Header */}
-        <div className={`h-14 px-4 flex items-center ${sidebarCollapsed ? 'justify-between lg:justify-center lg:px-2' : 'justify-between'} border-b border-blue-800 gap-2 shrink-0`}>
+        <div className={`h-14 px-2.5 flex items-center ${sidebarCollapsed ? 'justify-between lg:justify-center lg:px-2' : 'justify-between'} border-b border-blue-800 gap-2 shrink-0`}>
           <Link
             to={getDefaultRouteForUser(user)}
             onClick={() => setIsMobileMenuOpen(false)}
-            className="flex items-center gap-2.5 min-w-0"
+            className="flex items-center gap-2 min-w-0"
             title="El Mingo ERP"
           >
-            <img src={logoIcon} alt="El Mingo" className="w-8 h-8 rounded-full border-2 border-white shrink-0" />
+            <img src={logoIcon} alt="El Mingo" className="w-7 h-7 rounded-full border-2 border-white shrink-0" />
             <div className={`min-w-0 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
-              <h2 className="text-base font-black tracking-tight leading-none truncate">El Mingo</h2>
-              <p className="text-[9px] text-blue-300 font-mono tracking-widest uppercase mt-0.5">ERP System</p>
+              <h2 className="text-sm font-black tracking-tight leading-none truncate">El Mingo</h2>
+              <p className="text-[8px] text-blue-300 font-mono tracking-widest uppercase mt-0.5">ERP System</p>
             </div>
           </Link>
           <button
@@ -246,25 +294,25 @@ export default function Layout({ children }) {
         </div>
 
         {/* Enlace rápido a la Tienda Pública */}
-        <div className={`px-3 pt-3 ${sidebarCollapsed ? 'lg:px-2' : ''}`}>
+        <div className={`px-2.5 pt-2.5 ${sidebarCollapsed ? 'lg:px-2' : ''}`}>
           <Link
             to="/"
             onClick={() => setIsMobileMenuOpen(false)}
             title="Ver Tienda Online"
-            className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-300 text-xs font-black transition-all ${sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''}`}
+            className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-300 text-[11px] font-black transition-all ${sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''}`}
           >
-            <span className="flex items-center gap-2">
-              <Globe size={16} className="shrink-0" />
-              <span className={sidebarCollapsed ? 'lg:hidden' : ''}>Tienda Online</span>
+            <span className="flex items-center gap-1.5 min-w-0">
+              <Globe size={14} className="shrink-0" />
+              <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>Tienda Online</span>
             </span>
-            <span className={`text-[9px] bg-amber-400 text-blue-950 px-1.5 py-0.5 rounded font-black ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
+            <span className={`text-[8px] bg-amber-400 text-blue-950 px-1 py-0.5 rounded font-black shrink-0 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
               PÚBLICO
             </span>
           </Link>
         </div>
 
-        {/* Navegación agrupada */}
-        <nav className={`flex-1 overflow-y-auto py-3 px-2.5 space-y-3.5 ${sidebarCollapsed ? 'lg:px-2 lg:space-y-2' : ''}`}>
+        {/* Navegación agrupada y desplegable por categoría */}
+        <nav className={`flex-1 overflow-y-auto py-2 px-2 space-y-1.5 ${sidebarCollapsed ? 'lg:px-1.5 lg:space-y-1.5' : ''}`}>
           {menuSections.map((sec, secIdx) => {
             const visibleItems = sec.items.filter(item => {
               if (item.adminOnly && !isAdminOrSuper) return false;
@@ -273,12 +321,35 @@ export default function Layout({ children }) {
 
             if (visibleItems.length === 0) return null;
 
+            const hasActiveItem = visibleItems.some(item => isMenuItemActive(item, location.pathname, currentTab));
+            const isSectionCollapsed = Boolean(collapsedSections[sec.title]);
+            const showItems = !isSectionCollapsed || sidebarCollapsed;
+
             return (
               <div key={secIdx} className="space-y-0.5">
-                <p className={`text-[10px] uppercase font-bold text-blue-300/75 tracking-wider px-2.5 mb-1 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
-                  {sec.title}
-                </p>
-                {visibleItems.map(item => {
+                <button
+                  type="button"
+                  onClick={() => toggleSection(sec.title)}
+                  aria-expanded={!isSectionCollapsed}
+                  className={`w-full flex items-center justify-between gap-1 px-2 py-1 rounded-lg text-[10px] uppercase font-bold tracking-wider transition-colors cursor-pointer ${
+                    hasActiveItem
+                      ? 'text-white bg-blue-800/60'
+                      : 'text-blue-300/85 hover:text-white hover:bg-blue-800/40'
+                  } ${sidebarCollapsed ? 'lg:hidden' : ''}`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0 truncate">
+                    <span className="truncate">{sec.title}</span>
+                    {hasActiveItem && isSectionCollapsed && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                    )}
+                  </span>
+                  {isSectionCollapsed ? (
+                    <ChevronRight size={13} className="shrink-0 opacity-80" />
+                  ) : (
+                    <ChevronDown size={13} className="shrink-0 opacity-80" />
+                  )}
+                </button>
+                {showItems && visibleItems.map(item => {
                   const isActive = isMenuItemActive(item, location.pathname, currentTab);
                   return (
                     <Link
@@ -286,7 +357,7 @@ export default function Layout({ children }) {
                       to={item.path}
                       onClick={() => setIsMobileMenuOpen(false)}
                       title={item.name}
-                      className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all duration-150 text-xs font-semibold relative ${sidebarCollapsed ? 'lg:justify-center lg:px-0 lg:py-2.5' : ''}
+                      className={`flex items-center gap-2 px-2 py-1.5 rounded-lg transition-all duration-150 text-[11.5px] font-semibold relative ${sidebarCollapsed ? 'lg:justify-center lg:px-0 lg:py-2' : ''}
                         ${isActive
                           ? 'bg-blue-600 text-white shadow-md shadow-blue-950/60'
                           : 'text-blue-100 hover:bg-blue-800/90 hover:text-white'
@@ -308,12 +379,12 @@ export default function Layout({ children }) {
         </nav>
 
         {/* Footer Sidebar */}
-        <div className={`p-3 border-t border-blue-800 space-y-1.5 shrink-0 ${sidebarCollapsed ? 'lg:p-2' : ''}`}>
+        <div className={`p-2 border-t border-blue-800 space-y-1 shrink-0 ${sidebarCollapsed ? 'lg:p-2' : ''}`}>
           <Link
             to="/acerca-de"
             onClick={() => setIsMobileMenuOpen(false)}
             title={`${APP_INFO.companyName} © ${APP_INFO.copyrightYear} v${APP_INFO.version}`}
-            className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[10px] text-blue-300 hover:text-white hover:bg-blue-800/50 transition-colors ${sidebarCollapsed ? 'lg:hidden' : ''}`}
+            className={`flex items-center justify-between px-2 py-1 rounded-lg text-[10px] text-blue-300 hover:text-white hover:bg-blue-800/50 transition-colors ${sidebarCollapsed ? 'lg:hidden' : ''}`}
           >
             <span className="font-semibold truncate">{APP_INFO.companyName} © {APP_INFO.copyrightYear}</span>
             <span className="font-mono font-bold bg-blue-800/70 px-1.5 py-0.5 rounded text-blue-100 shrink-0">
@@ -324,9 +395,9 @@ export default function Layout({ children }) {
             type="button"
             onClick={handleLogout}
             title="Cerrar Sesión"
-            className={`flex items-center gap-2.5 text-blue-200 hover:text-white hover:bg-red-500/20 px-3 py-2.5 rounded-xl w-full transition-colors text-xs font-bold cursor-pointer ${sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''}`}
+            className={`flex items-center gap-2 text-blue-200 hover:text-white hover:bg-red-500/20 px-2.5 py-2 rounded-xl w-full transition-colors text-[11.5px] font-bold cursor-pointer ${sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''}`}
           >
-            <LogOut size={18} className="shrink-0" />
+            <LogOut size={16} className="shrink-0" />
             <span className={sidebarCollapsed ? 'lg:hidden' : ''}>Cerrar Sesión</span>
           </button>
         </div>
