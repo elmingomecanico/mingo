@@ -131,6 +131,7 @@ export default function POS() {
   const [isPosMenuOpen, setIsPosMenuOpen] = useState(false);
   const [showTurnoInfo, setShowTurnoInfo] = useState(false);
   const [isClientDetailsOpen, setIsClientDetailsOpen] = useState(false);
+  const [selectedCartItemKey, setSelectedCartItemKey] = useState(null);
   const [autoOpenClientDetails, setAutoOpenClientDetails] = useState(() => {
     try { return localStorage.getItem('pos_auto_open_client_details') === '1'; } catch { return false; }
   });
@@ -3252,210 +3253,211 @@ export default function POS() {
 
           </div>
 
-          {/* LISTA DE PRODUCTOS QUE SE ESTÁN FACTURANDO */}
-          <div id="lista-carrito-pos" className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-100 space-y-3">
-            <div className="flex justify-between items-center pb-2 border-b border-gray-100">
-              <h2 className="font-black text-sm sm:text-base text-gray-800 flex items-center gap-2">
-                <ShoppingCart className="text-green-600" size={18} />
-                Lista de Artículos a Facturar ({cart.length})
-              </h2>
-              {cart.length > 0 && (
-                <button 
-                  type="button"
-                  onClick={() => setCart([])} 
-                  className="text-xs text-red-500 hover:text-red-700 font-bold px-2 py-1 rounded-lg hover:bg-red-50 transition-colors"
-                >
-                  Vaciar lista
-                </button>
-              )}
-            </div>
+          {/* LISTA DE PRODUCTOS QUE SE ESTÁN FACTURANDO (TABLA COMPACTA DE UNA LÍNEA) */}
+          {(() => {
+            const selectedCartItem = cart.find((c) => getItemKey(c) === selectedCartItemKey)
+              || (cart.length === 1 ? cart[0] : null);
+            const activeActionItem = selectedCartItem;
 
-            {cart.length === 0 ? (
-              <div className="py-10 px-4 text-center border-2 border-dashed border-gray-100 rounded-2xl bg-gray-50/50">
-                <ShoppingCart className="mx-auto text-gray-300 mb-2" size={38} />
-                <p className="font-bold text-gray-700 text-sm">Esta factura está vacía</p>
-                <p className="text-xs text-gray-400 mt-1 max-w-xs mx-auto">
-                  Selecciona productos en el buscador de arriba o escanea con la cámara para agregarlos con sus cantidades.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                    {cart.map((item) => {
-                      const itemKey = getItemKey(item);
-                      const effectiveDiscount = getItemDiscount(item);
-                      const grossSubtotal = getItemGrossSubtotal(item);
-                      const itemSubtotal = grossSubtotal - effectiveDiscount;
-                      const itemBranch = item.sucursal || sucursal;
-                      const stockInBranch = item.type === 'servicio' ? '∞' : getStock(item.id, itemBranch);
-                      const stepQty = item.es_venta_granel ? 0.25 : 1;
-                      return (
-                        <div 
-                          key={itemKey}
-                          className="p-3.5 sm:p-4 rounded-2xl border border-gray-200/90 bg-white hover:border-blue-300 transition-all shadow-2xs space-y-3"
-                        >
-                          {/* FILA SUPERIOR: FOTO, IDENTIFICACIÓN, SUCURSAL Y BOTÓN ELIMINAR */}
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-start gap-3 min-w-0 flex-1">
-                              {/* Foto con visor */}
-                              {item.image ? (
-                                <div 
-                                  className="relative group shrink-0 cursor-pointer"
-                                  onClick={() => setPreviewProduct(item)}
-                                  title="Ver foto ampliada"
-                                >
-                                  <img 
-                                    src={item.image} 
-                                    alt={item.name} 
-                                    className="w-12 h-12 rounded-xl object-cover border border-gray-200 shadow-xs cursor-zoom-in group-hover:opacity-85 transition-opacity" 
-                                  />
-                                  <div className="absolute inset-0 bg-black/25 rounded-xl flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <Maximize2 size={12} className="text-white" />
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="w-12 h-12 rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-400 shrink-0">
-                                  {item.type === 'servicio' ? <Wrench size={18} className="text-purple-500" /> : <Package size={18} />}
-                                </div>
-                              )}
+            return (
+              <div id="lista-carrito-pos" className="bg-white p-3 sm:p-4 rounded-2xl shadow-sm border border-gray-100 space-y-2">
+                <div className="flex flex-wrap justify-between items-center gap-2 pb-2 border-b border-gray-100">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="font-black text-sm text-gray-800 flex items-center gap-1.5 whitespace-nowrap">
+                      <ShoppingCart className="text-green-600 shrink-0" size={16} />
+                      Lista de Artículos ({cart.length})
+                    </h2>
+                    {cart.length > 0 && (
+                      <span className="hidden sm:inline text-[10px] font-medium text-gray-400">
+                        · Doble clic para editar
+                      </span>
+                    )}
+                  </div>
 
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-mono text-xs font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded">
-                                    {item.codigo_visible || item.sku || (item.id && !item.id.startsWith('-') ? item.id : 'PROD')}
-                                  </span>
+                  {cart.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {activeActionItem && (
+                        <>
+                          {activeActionItem.type !== 'servicio' && activeActionItem.aplica_mano_obra && (
+                            <button
+                              type="button"
+                              onClick={() => handleAddLaborService(activeActionItem)}
+                              className="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              title={`Agregar mano de obra (+C$ ${Number(activeActionItem.precio_mano_obra || 0).toFixed(2)})`}
+                            >
+                              <Wrench size={12} className="text-amber-700" />
+                              + M.O.
+                            </button>
+                          )}
+                          {activeActionItem.image && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewProduct(activeActionItem)}
+                              className="bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 p-1 rounded-lg cursor-pointer"
+                              title="Ver foto ampliada del artículo seleccionado"
+                            >
+                              <Maximize2 size={13} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openProductModal(activeActionItem, activeActionItem.sucursal, activeActionItem)}
+                            className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            title="Ver y editar detalles de la línea seleccionada (o doble clic)"
+                          >
+                            <Eye size={13} />
+                            Ver / Editar
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCart([]);
+                          setSelectedCartItemKey(null);
+                        }}
+                        className="text-[11px] text-red-500 hover:text-red-700 font-bold px-2 py-1 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                      >
+                        Vaciar
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {cart.length === 0 ? (
+                  <div className="py-8 px-4 text-center border-2 border-dashed border-gray-100 rounded-xl bg-gray-50/50">
+                    <ShoppingCart className="mx-auto text-gray-300 mb-1.5" size={32} />
+                    <p className="font-bold text-gray-700 text-sm">Esta factura está vacía</p>
+                    <p className="text-xs text-gray-400 mt-0.5 max-w-xs mx-auto">
+                      Busca un producto o escanea su código para agregarlo a la tabla.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-gray-100 rounded-xl">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-gray-50 text-gray-500 font-bold uppercase text-[10px] border-b border-gray-100">
+                        <tr>
+                          <th className="px-2.5 py-2 whitespace-nowrap">Cód.</th>
+                          <th className="px-2.5 py-2">Artículo / Servicio</th>
+                          <th className="px-2 py-2 text-center whitespace-nowrap">Cant.</th>
+                          <th className="px-2.5 py-2 text-right whitespace-nowrap">P. Unit.</th>
+                          <th className="px-2.5 py-2 text-right whitespace-nowrap">Total</th>
+                          <th className="px-1.5 py-2 w-8"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {cart.map((item) => {
+                          const itemKey = getItemKey(item);
+                          const isSelected = activeActionItem && getItemKey(activeActionItem) === itemKey;
+                          const effectiveDiscount = getItemDiscount(item);
+                          const grossSubtotal = getItemGrossSubtotal(item);
+                          const itemSubtotal = grossSubtotal - effectiveDiscount;
+                          const itemBranch = item.sucursal || sucursal;
+                          const stockInBranch = item.type === 'servicio' ? '∞' : getStock(item.id, itemBranch);
+                          const stepQty = item.es_venta_granel ? 0.25 : 1;
+                          const codeTxt = item.codigo_visible || item.sku || (item.id && !item.id.startsWith('-') ? item.id : 'PROD');
+                          const tooltip = [
+                            item.name,
+                            item.detalle_servicio ? `Detalle: ${item.detalle_servicio}` : null,
+                            `Sede: ${getBranchShort(itemBranch)} (${stockInBranch} disp.)`,
+                            item.unidad_medida ? `Unidad: ${item.unidad_medida}` : null,
+                            effectiveDiscount > 0 ? `Descuento: -C$ ${effectiveDiscount.toFixed(2)}` : null,
+                            'Doble clic para ver/editar'
+                          ].filter(Boolean).join(' | ');
+
+                          return (
+                            <tr
+                              key={itemKey}
+                              onClick={() => setSelectedCartItemKey(itemKey)}
+                              onDoubleClick={() => openProductModal(item, item.sucursal, item)}
+                              title={tooltip}
+                              className={`cursor-pointer transition-colors ${
+                                isSelected
+                                  ? 'bg-blue-50/90 border-l-4 border-l-blue-600'
+                                  : 'hover:bg-gray-50/80'
+                              }`}
+                            >
+                              <td className="px-2.5 py-1.5 font-mono text-[11px] font-bold text-gray-500 whitespace-nowrap">
+                                {codeTxt}
+                              </td>
+                              <td className="px-2.5 py-1.5 min-w-[160px] max-w-[290px]">
+                                <div className="flex items-center gap-1.5 min-w-0">
                                   {item.type === 'servicio' && (
-                                    item.requiere_mecanico === false ? (
-                                      <span className="text-sky-700 font-bold text-[11px] bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200">
-                                        ⚡ Servicio General (Sin Mecánico)
-                                      </span>
-                                    ) : (
-                                      <span className="text-purple-700 font-bold text-[11px] bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
-                                        Servicio
-                                      </span>
-                                    )
+                                    <Wrench size={12} className={`shrink-0 ${item.requiere_mecanico === false ? 'text-sky-600' : 'text-purple-600'}`} />
                                   )}
-                                  {/* Badge de Sucursal de Despacho */}
-                                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-                                    itemBranch === 'SUC-01'
-                                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                      : 'bg-purple-50 text-purple-700 border-purple-200'
-                                  }`}>
-                                    📍 {getBranchShort(itemBranch)} ({stockInBranch} disp.)
+                                  <span className="font-bold text-gray-900 truncate">
+                                    {item.name}
+                                    {item.detalle_servicio ? ` · ${item.detalle_servicio}` : ''}
                                   </span>
-                                  {item.type !== 'servicio' && item.unidad_medida && !item.es_venta_granel && (
-                                    <span className="text-[11px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
-                                      📏 {item.unidad_medida}
+                                  {item.type !== 'servicio' && (
+                                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0 uppercase">
+                                      {getBranchShort(itemBranch)}
                                     </span>
                                   )}
                                   {item.es_venta_granel && (
-                                    <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
-                                      🧪 Granel ({item.unidad_granel || 'Litro'})
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 shrink-0">
+                                      Granel
                                     </span>
                                   )}
                                 </div>
-
-                                <h3 className="font-black text-gray-900 text-sm sm:text-base mt-1 leading-snug">
-                                  {item.name}
-                                </h3>
-                                {item.detalle_servicio && (
-                                  <p className="text-xs text-purple-700 bg-purple-50/70 border border-purple-100 rounded-lg px-2 py-1 mt-1 leading-snug break-words">
-                                    Detalle: {item.detalle_servicio}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* BOTÓN ELIMINAR */}
-                            <button 
-                              type="button"
-                              onClick={() => setCart(cart.filter(c => getItemKey(c) !== itemKey))}
-                              className="text-gray-400 hover:text-red-500 hover:bg-red-50 p-2 rounded-xl transition-colors shrink-0"
-                              title="Eliminar de la lista"
-                            >
-                              <Trash2 size={18} />
-                            </button>
-                          </div>
-
-                          {/* FILA INFERIOR: CANTIDAD, DETALLE DE PRECIO, DESCUENTO Y BOTÓN EDITAR */}
-                          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-gray-100 bg-gray-50/70 p-2.5 rounded-xl">
-                            {/* Control Rápido de Cantidad & Botón Editar */}
-                            <div className="flex items-center gap-2">
-                              <div className="flex items-center bg-white border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
-                                <button 
-                                  type="button"
-                                  onClick={() => updateCartQty(itemKey, Math.round((item.qty - stepQty) * 1000) / 1000)}
-                                  className="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-bold active:scale-95"
-                                  title={`Restar ${stepQty}`}
-                                >
-                                  <Minus size={14} />
-                                </button>
-                                <span className="min-w-10 px-1 text-center font-black text-gray-800 text-sm">
-                                  {item.qty}
-                                </span>
-                                <button 
-                                  type="button"
-                                  onClick={() => updateCartQty(itemKey, Math.round((item.qty + stepQty) * 1000) / 1000)}
-                                  className="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-bold active:scale-95"
-                                  title={`Sumar ${stepQty}`}
-                                >
-                                  <Plus size={14} />
-                                </button>
-                              </div>
-
-                              {/* Botón táctil para abrir modal y editar detalles completos */}
-                              <button
-                                type="button"
-                                onClick={() => openProductModal(item, item.sucursal, item)}
-                                className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 transition-all active:scale-95"
-                                title="Editar cantidad, sucursal o descuento en ventana completa"
-                              >
-                                <span>✏️ Modificar</span>
-                              </button>
-                              {item.type !== 'servicio' && item.aplica_mano_obra && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleAddLaborService(item)}
-                                  className="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
-                                  title="Agregar servicio de instalación en taller para esta pieza"
-                                >
-                                  <Wrench size={13} className="text-amber-700" />
-                                  <span>+ Mano de Obra (+ C$ {Number(item.precio_mano_obra || 0).toFixed(2)})</span>
-                                </button>
-                              )}
-                            </div>
-
-                            {/* Detalle numérico: Precio unitario y Subtotal */}
-                            <div className="text-right">
-                              <div className="text-xs text-gray-500 font-medium flex items-center gap-1 justify-end flex-wrap">
-                                {item.es_venta_granel ? (
-                                  <>
-                                    <span>{item.qty} {item.unidad_granel || 'L'} × C$ {Number(item.price || 0).toFixed(2)}</span>
-                                    {Number(item.ajuste_granel || 0) !== 0 && (
-                                      <span className={`font-bold ${item.ajuste_granel > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
-                                        ({item.ajuste_granel > 0 ? `+C$ ${Number(item.ajuste_granel).toFixed(2)}` : `-C$ ${Math.abs(Number(item.ajuste_granel)).toFixed(2)}`})
-                                      </span>
-                                    )}
-                                  </>
-                                ) : (
-                                  <span>
-                                    {item.qty}{item.unidad_medida ? ` ${item.unidad_medida}` : ''} × C$ {item.price.toFixed(2)}
+                              </td>
+                              <td className="px-2 py-1.5 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                <div className="inline-flex items-center bg-white border border-gray-200 rounded-lg overflow-hidden shadow-2xs">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(itemKey, Math.round((item.qty - stepQty) * 1000) / 1000)}
+                                    className="w-6 h-6 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-bold active:scale-95 cursor-pointer"
+                                    title={`Restar ${stepQty}`}
+                                  >
+                                    <Minus size={11} />
+                                  </button>
+                                  <span className="min-w-7 px-1 text-center font-black text-gray-800 text-xs">
+                                    {item.qty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(itemKey, Math.round((item.qty + stepQty) * 1000) / 1000)}
+                                    className="w-6 h-6 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-bold active:scale-95 cursor-pointer"
+                                    title={`Sumar ${stepQty}`}
+                                  >
+                                    <Plus size={11} />
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right font-mono text-gray-600 whitespace-nowrap">
+                                C$ {Number(item.price || 0).toFixed(2)}
+                              </td>
+                              <td className="px-2.5 py-1.5 text-right font-mono font-black text-blue-900 whitespace-nowrap">
+                                C$ {itemSubtotal.toFixed(2)}
+                                {effectiveDiscount > 0 && (
+                                  <span className="ml-1 text-[10px] font-bold text-rose-600">
+                                    (-{effectiveDiscount.toFixed(0)})
                                   </span>
                                 )}
-                                {effectiveDiscount > 0 && (
-                                  <span className="text-red-600 font-bold">(- C$ {effectiveDiscount.toFixed(2)})</span>
-                                )}
-                              </div>
-                              <div className="text-base font-black text-blue-900">
-                                C$ {itemSubtotal.toFixed(2)}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                })}
+                              </td>
+                              <td className="px-1.5 py-1.5 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCart(cart.filter(c => getItemKey(c) !== itemKey));
+                                    if (selectedCartItemKey === itemKey) setSelectedCartItemKey(null);
+                                  }}
+                                  className="text-gray-400 hover:text-red-500 hover:bg-red-50 p-1 rounded-lg transition-colors cursor-pointer"
+                                  title="Eliminar línea"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            );
+          })()}
         </div>
 
         {/* Lado Derecho (Resumen y Cobro) */}
