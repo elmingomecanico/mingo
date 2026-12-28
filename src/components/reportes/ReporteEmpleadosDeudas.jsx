@@ -3,8 +3,9 @@ import { ref, onValue, update } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import {
   Users, HandCoins, DollarSign, CreditCard, Wallet, Printer, Search,
-  Building2, Edit3, Trash2, CheckCircle2, AlertCircle, Eye, BookOpen, Calendar, Banknote
+  Building2, Edit3, Trash2, CheckCircle2, AlertCircle, Eye, BookOpen, Calendar, Banknote, Download
 } from 'lucide-react';
+import { exportToCSV } from '../../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { reverseAndDeleteEmployeeDebt } from '../../utils/integrityService';
@@ -539,13 +540,39 @@ export default function ReporteEmpleadosDeudas({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0 ml-auto"
-          >
-            <Printer size={14} /> Imprimir
-          </button>
+          <div className="flex items-center gap-1.5 ml-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                exportToCSV(
+                  'deudas_empleados',
+                  ['Fecha', 'Empleado', 'Tipo', 'Sucursal', 'Motivo', 'Monto Total', 'Saldo Pendiente', 'Cuota', 'Estado'],
+                  filteredDeudas.map((d) => [
+                    d.fecha ? formatDateNI(d.fecha) : '',
+                    d.nombre_empleado || usuariosMap[d.id_empleado]?.nombre_completo || 'Empleado',
+                    d.tipo || 'Adelanto',
+                    formatSucursalLabel(d.sucursal || usuariosMap[d.id_empleado]?.id_sucursal || 'SUC-01', sucursales),
+                    d.motivo || '',
+                    Number(d.monto_total || 0).toFixed(2),
+                    Number(d.saldo_pendiente || 0).toFixed(2),
+                    Number(d.cuota_por_pago || 0).toFixed(2),
+                    d.estado || 'Activo'
+                  ])
+                );
+              }}
+              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              title="Exportar deudas filtradas a Excel / CSV"
+            >
+              <Download size={14} /> CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Printer size={14} /> Imprimir
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center justify-between text-[11px] text-gray-500">

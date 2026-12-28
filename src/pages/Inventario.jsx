@@ -9,8 +9,9 @@ import {
   Sliders, ShieldCheck, AlertTriangle, CheckCircle2, Percent, 
   RotateCcw, Sparkles, AlertCircle, Building2, Layers, Check, X,
   Hash, Lock, ArrowRightLeft, Star, UploadCloud, Image as ImageIcon, Wrench,
-  Globe, Store, MapPin, Loader2, Columns3, ChevronDown
+  Globe, Store, MapPin, Loader2, Columns3, ChevronDown, Download
 } from 'lucide-react';
+import { exportToCSV } from '../utils/exportUtils';
 import toast from 'react-hot-toast';
 import Select from 'react-select';
 import BarcodeScannerModal from '../components/BarcodeScannerModal';
@@ -1190,6 +1191,35 @@ export default function Inventario() {
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  exportToCSV(
+                    `catalogo_productos_${sucursal}`,
+                    ['Codigo', 'Producto', 'Categoria', 'Unidad', 'Costo', 'Precio Venta', 'Stock Actual', 'Stock Minimo', 'Ubicacion', 'Estado'],
+                    filtered.map((p) => {
+                      const inv = inventory[p.id] || {};
+                      return [
+                        p.codigo_visible || p.id,
+                        p.name || '',
+                        p.cat || '',
+                        p.unidad_medida || 'Unidad',
+                        Number(p.cost || 0).toFixed(2),
+                        Number(p.price || 0).toFixed(2),
+                        Number(inv.stock_actual || 0),
+                        Number(inv.stock_minimo || 0),
+                        inv.ubicacion || '',
+                        p.estado || 'Activo'
+                      ];
+                    })
+                  );
+                }}
+                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                title="Exportar catálogo filtrado a Excel / CSV"
+              >
+                <Download size={14} />
+                <span className="hidden sm:inline">CSV</span>
+              </button>
               {/* Selector de Columnas Configurables */}
               <div className="relative shrink-0">
                 <button

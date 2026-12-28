@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { ref, onValue, set, update, push, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Truck, Plus, Edit2, Trash2, Search, Phone, FileText } from 'lucide-react';
+import { Truck, Plus, Edit2, Trash2, Search, Phone, FileText, Eye, X, Download } from 'lucide-react';
+import { exportToCSV, computeAgingSummary, AGING_BUCKETS_META } from '../utils/exportUtils';
+import { formatDateNI } from '../utils/dateUtils';
 import toast from 'react-hot-toast';
 import { validateProveedorDeletion, logSystemAudit } from '../utils/integrityService';
 import { useAuth } from '../context/AuthContext';
@@ -12,6 +14,9 @@ export default function Proveedores() {
   const { confirm } = useConfirm();
   const { user } = useAuth();
   const [proveedores, setProveedores] = useState([]);
+  const [comprasList, setComprasList] = useState([]);
+  const [cxpList, setCxpList] = useState([]);
+  const [estadoCuentaProv, setEstadoCuentaProv] = useState(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -35,7 +40,25 @@ export default function Proveedores() {
       }
       setLoading(false);
     });
-    return () => unsub();
+    const unsubCompras = onValue(ref(rtdb, 'compras'), (snap) => {
+      if (snap.exists()) {
+        setComprasList(Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setComprasList([]);
+      }
+    });
+    const unsubCxp = onValue(ref(rtdb, 'cxp'), (snap) => {
+      if (snap.exists()) {
+        setCxpList(Object.entries(snap.val()).map(([id, v]) => ({ id, ...v })));
+      } else {
+        setCxpList([]);
+      }
+    });
+    return () => {
+      unsub();
+      unsubCompras();
+      unsubCxp();
+    };
   }, []);
 
   const handleOpenModal = (item = null) => {
@@ -222,6 +245,14 @@ export default function Proveedores() {
                     </td>
                     <td className="px-3 py-2.5 text-center whitespace-nowrap">
                       <div className="inline-flex justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEstadoCuentaProv(prov)}
+                          className="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          title="Ver Estado de Cuenta del proveedor"
+                        >
+                          <Eye size={14} /> Estado
+                        </button>
                         <button onClick={() => handleOpenModal(prov)} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer">
                           <Edit2 size={16} />
                         </button>
@@ -265,6 +296,136 @@ export default function Proveedores() {
           ]}
         />
       </div>
+
+      {/* Modal Estado de Cuenta del Proveedor */}
+      {estadoCuentaProv && (() => {
+        const pId = estadoCuentaProv.id;
+        const pCompras = comprasList
+          .filter(c => c && c.id_proveedor === pId && c.estado !== 'Anulada')
+          .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+        const pCxp = cxpList
+          .filter(c => c && c.id_proveedor === pId)
+          .sort((a, b) => new Date(b.fecha_emision || 0) - new Date(a.fecha_emision || 0));
+        const totalComprado = pCompras.reduce((s, c) => s + Number(c.total || c.total_factura || 0), 0);
+        const totalSaldoCxp = pCxp
+          .filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
+          .reduce((s, c) => s + Number(c.saldo_pendiente || 0), 0);
+        const totalAbonado = pCxp.reduce((s, c) => s + Math.max(0, Number(c.monto_total || 0) - Number(c.saldo_pendiente || 0)), 0);
+        const aging = computeAgingSummary(
+          pCxp.filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0),
+          (c) => c.fecha_vencimiento || c.fecha_emision,
+          (c) => c.saldo_pendiente
+        );
+
+        return (
+          <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in" onClick={() => setEstadoCuentaProv(null)}>
+            <div className="bg-white rounded-2xl w-full max-w-[95vw] sm:max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onClick={e => e.stopPropagation()}>
+              <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="font-black text-sm sm:text-base">Estado de Cuenta — {estadoCuentaProv.nombre}</h3>
+                  <p className="text-[11px] text-slate-300">RUC: {estadoCuentaProv.ruc || 'Sin RUC'} · Tel: {estadoCuentaProv.telefono || 'N/A'}</p>
+                </div>
+                <button type="button" onClick={() => setEstadoCuentaProv(null)} className="p-1 text-slate-400 hover:text-white cursor-pointer">
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-3 sm:p-4 overflow-y-auto space-y-3 flex-1">
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Comprado</span>
+                    <span className="font-mono font-black text-sm text-slate-900">C$ {totalComprado.toFixed(2)}</span>
+                  </div>
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+                    <span className="text-[10px] font-bold uppercase text-emerald-700 block">Abonado (CxP)</span>
+                    <span className="font-mono font-black text-sm text-emerald-800">C$ {totalAbonado.toFixed(2)}</span>
+                  </div>
+                  <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5">
+                    <span className="text-[10px] font-bold uppercase text-rose-700 block">Saldo Pendiente</span>
+                    <span className="font-mono font-black text-sm text-rose-800">C$ {totalSaldoCxp.toFixed(2)}</span>
+                  </div>
+                </div>
+
+                {aging.totalCount > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="font-black uppercase text-slate-500">Antigüedad:</span>
+                    {AGING_BUCKETS_META.map(b => (
+                      <span key={b.key} className={`px-2 py-0.5 rounded border font-mono font-bold ${b.cls}`}>
+                        {b.label}: C$ {aging[b.key].amount.toFixed(2)} ({aging[b.key].count})
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="border border-gray-200 rounded-xl overflow-hidden">
+                  <div className="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
+                    <span className="text-xs font-bold text-gray-700">Facturas y Cuentas por Pagar ({pCxp.length})</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        exportToCSV(
+                          `estado_cuenta_${estadoCuentaProv.nombre}`,
+                          ['Factura', 'Emision', 'Vencimiento', 'Monto Total', 'Saldo Pendiente', 'Estado'],
+                          pCxp.map(c => [
+                            c.numero_factura || c.id,
+                            c.fecha_emision ? formatDateNI(c.fecha_emision) : '',
+                            c.fecha_vencimiento ? formatDateNI(c.fecha_vencimiento) : '',
+                            Number(c.monto_total || 0).toFixed(2),
+                            Number(c.saldo_pendiente || 0).toFixed(2),
+                            c.estado || 'Pendiente'
+                          ])
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                    >
+                      <Download size={12} /> CSV
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-800 text-white text-[10px] uppercase">
+                        <tr>
+                          <th className="px-2.5 py-2">Factura</th>
+                          <th className="px-2.5 py-2">Emisión / Venc.</th>
+                          <th className="px-2.5 py-2 text-right">Total</th>
+                          <th className="px-2.5 py-2 text-right">Saldo</th>
+                          <th className="px-2.5 py-2 text-center">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {pCxp.length === 0 ? (
+                          <tr><td colSpan="5" className="p-4 text-center text-gray-400">Sin cuentas por pagar registradas para este proveedor.</td></tr>
+                        ) : pCxp.map(c => (
+                          <tr key={c.id} className="hover:bg-slate-50">
+                            <td className="px-2.5 py-2 font-mono font-bold text-gray-800">{c.numero_factura || c.id}</td>
+                            <td className="px-2.5 py-2 text-gray-600 whitespace-nowrap">
+                              {c.fecha_emision ? formatDateNI(c.fecha_emision) : '-'}
+                              {c.fecha_vencimiento ? ` → ${formatDateNI(c.fecha_vencimiento)}` : ''}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-mono">C$ {Number(c.monto_total || 0).toFixed(2)}</td>
+                            <td className="px-2.5 py-2 text-right font-mono font-black text-rose-700">C$ {Number(c.saldo_pendiente || 0).toFixed(2)}</td>
+                            <td className="px-2.5 py-2 text-center">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${c.estado === 'Pagado' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                                {c.estado || 'Pendiente'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 flex justify-end shrink-0">
+                <button type="button" onClick={() => setEstadoCuentaProv(null)} className="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer">
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in overflow-hidden">

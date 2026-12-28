@@ -7,8 +7,9 @@ import {
   Landmark, DollarSign, TrendingUp, TrendingDown, Plus, Minus, Search, 
   Calendar, CreditCard, Filter, ArrowUpRight, ArrowDownRight, FileText, 
   Printer, CheckCircle2, AlertCircle, Clock, Trash2, Tag, ShieldAlert,
-  Wallet, Building, PieChart, Scale, ArrowRightLeft, Building2, BookOpen, Edit2, Eye, EyeOff, Check, X
+  Wallet, Building, PieChart, Scale, ArrowRightLeft, Building2, BookOpen, Edit2, Eye, EyeOff, Check, X, Download
 } from 'lucide-react';
+import { exportToCSV, computeAgingSummary, getAgingBucketKey, AGING_BUCKETS_META } from '../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import Select from 'react-select';
@@ -155,6 +156,7 @@ export default function Contabilidad() {
   const [showQuickProvCxp, setShowQuickProvCxp] = useState(false);
   const [quickProvCxpForm, setQuickProvCxpForm] = useState({ nombre: '', telefono: '' });
   const [cxpMostrarTodasPendientes, setCxpMostrarTodasPendientes] = useState(true);
+  const [cxpAgingFilter, setCxpAgingFilter] = useState('todos');
   const [newCxpForm, setNewCxpForm] = useState({
     origen: 'saldo_inicial_cuaderno',
     id_proveedor: '',
@@ -1904,6 +1906,32 @@ export default function Contabilidad() {
               <span className="text-gray-400">
                 {filteredTransactions.length} asientos
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  exportToCSV(
+                    'libro_diario_contabilidad',
+                    ['Fecha', 'Hora', 'Tipo', 'Categoria', 'Concepto', 'Comprobante', 'Metodo Pago', 'Beneficiario', 'Sucursal', 'Usuario', 'Monto'],
+                    filteredTransactions.map((t) => [
+                      formatDateNI(t.fecha, ''),
+                      formatTimeNI(t.fecha),
+                      t.tipo || '',
+                      t.categoria || '',
+                      t.concepto || '',
+                      t.comprobante || '',
+                      t.metodo_pago || '',
+                      t.beneficiario || '',
+                      formatSucursalShort(t.sucursal, sucursalesList),
+                      t.usuario || '',
+                      Number(t.monto || 0).toFixed(2)
+                    ])
+                  );
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                title="Exportar Libro Diario filtrado a Excel / CSV"
+              >
+                <Download size={12} /> CSV
+              </button>
             </div>
           </div>
 
@@ -2084,45 +2112,103 @@ export default function Contabilidad() {
 
       {/* ================= TAB 2: CUENTAS POR PAGAR (CxP) ================= */}
       {activeTab === 'cxp' && (() => {
-        const cxpTabList = cxpList.filter(item => {
+        const cxpScopeBase = cxpList.filter(item => {
           if (filtroSucursal !== 'Todas' && getDocBranch(item) !== filtroSucursal) return false;
           if (cxpMostrarTodasPendientes && item.estado === 'Pendiente') return true;
           if (filtroPeriodo !== 'todo' && !matchesPeriod(item.fecha_emision)) return false;
           return true;
         });
+        const cxpAging = computeAgingSummary(
+          cxpScopeBase.filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0),
+          (c) => c.fecha_vencimiento || c.fecha_emision,
+          (c) => c.saldo_pendiente
+        );
+        const cxpTabList = cxpAgingFilter === 'todos'
+          ? cxpScopeBase
+          : cxpScopeBase.filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0 && getAgingBucketKey(c.fecha_vencimiento || c.fecha_emision) === cxpAgingFilter);
 
         return (
-        <div className="space-y-4">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+        <div className="space-y-3">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-2.5 bg-white p-3 rounded-xl border border-gray-200 shadow-xs">
             <div>
-              <h2 className="text-lg font-black text-gray-800 flex items-center gap-2">
-                <CreditCard className="text-rose-500" size={20} />
-                Gestión de Cuentas por Pagar a Proveedores
+              <h2 className="text-sm sm:text-base font-black text-gray-800 flex items-center gap-2">
+                <CreditCard className="text-rose-500" size={18} />
+                Cuentas por Pagar a Proveedores
               </h2>
-              <p className="text-xs text-gray-500">
-                Mostrando {cxpTabList.length} factura(s) • <strong className="text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</strong> • {cxpMostrarTodasPendientes ? 'Todas las pendientes + período' : getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta })}
+              <p className="text-[11px] text-gray-500">
+                {cxpTabList.length} factura(s) • <strong className="text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</strong> • {cxpMostrarTodasPendientes ? 'Todas las pendientes + período' : getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta })}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  exportToCSV(
+                    'cuentas_por_pagar_cxp',
+                    ['Proveedor', 'Sucursal', 'Factura', 'Emision', 'Vencimiento', 'Monto Total', 'Saldo Pendiente', 'Estado'],
+                    cxpTabList.map((c) => [
+                      proveedoresMap[c.id_proveedor] || c.nombre_proveedor || 'Proveedor',
+                      formatSucursalShort(getDocBranch(c), sucursalesList),
+                      c.numero_factura || '',
+                      c.fecha_emision ? formatDateNI(c.fecha_emision) : '',
+                      c.fecha_vencimiento ? formatDateNI(c.fecha_vencimiento) : '',
+                      Number(c.monto_total || 0).toFixed(2),
+                      Number(c.saldo_pendiente || 0).toFixed(2),
+                      c.estado || 'Pendiente'
+                    ])
+                  );
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold cursor-pointer"
+                title="Exportar CxP a Excel / CSV"
+              >
+                <Download size={13} /> CSV
+              </button>
               <button
                 type="button"
                 onClick={() => setCxpMostrarTodasPendientes(v => !v)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                   cxpMostrarTodasPendientes
                     ? 'bg-amber-50 border-amber-300 text-amber-800'
                     : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
                 }`}
               >
-                {cxpMostrarTodasPendientes ? 'Mostrando todas las pendientes' : 'Solo emitidas en período'}
+                {cxpMostrarTodasPendientes ? 'Pendientes + período' : 'Solo período'}
               </button>
               <button
                 type="button"
                 onClick={openCreateNewCxp}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <BookOpen size={16} /> + Registrar Deuda / Cuaderno
+                <BookOpen size={14} /> + Deuda / Cuaderno
               </button>
             </div>
+          </div>
+
+          {/* Barra de Antigüedad de Saldos (Aging CxP) */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-gray-200">
+            <span className="text-[10px] font-black uppercase text-gray-500 mr-1">Antigüedad:</span>
+            <button
+              type="button"
+              onClick={() => setCxpAgingFilter('todos')}
+              className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                cxpAgingFilter === 'todos' ? 'bg-slate-800 text-white border-slate-800' : 'bg-gray-50 text-gray-700 border-gray-200'
+              }`}
+            >
+              Todos ({cxpAging.totalCount})
+            </button>
+            {AGING_BUCKETS_META.map((b) => (
+              <button
+                key={b.key}
+                type="button"
+                onClick={() => setCxpAgingFilter(prev => prev === b.key ? 'todos' : b.key)}
+                className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border cursor-pointer font-mono ${
+                  cxpAgingFilter === b.key ? b.activeCls : b.cls
+                }`}
+                title={`Filtrar tramo ${b.label}`}
+              >
+                {b.label}: C$ {cxpAging[b.key].amount.toFixed(2)} ({cxpAging[b.key].count})
+              </button>
+            ))}
           </div>
 
           {/* TABLA DE CxP */}

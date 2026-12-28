@@ -2,8 +2,12 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Building2, Printer, Hash, ShieldCheck,
-  Store, Wrench, DollarSign, Mail, Globe, Sliders, ChevronDown
+  Store, Wrench, DollarSign, Mail, Globe, Sliders, ChevronDown, Download
 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { rtdb } from '../firebase';
+import { downloadSanitizedBackup } from '../utils/exportUtils';
+import { logSystemAudit } from '../utils/integrityService';
 import { useAuth } from '../context/AuthContext';
 import { APP_FEATURE_FLAGS } from '../config/appConfig';
 import BranchManager from '../components/catalogos/BranchManager';
@@ -25,6 +29,29 @@ export default function Catalogos() {
   const tabBarRef = useRef(null);
   const [maxVisibleTabs, setMaxVisibleTabs] = useState(7);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+
+  const handleDownloadBackup = async () => {
+    if (!isSuperAdmin || backingUp) return;
+    setBackingUp(true);
+    const toastId = toast.loading('Generando respaldo JSON seguro...');
+    try {
+      const info = await downloadSanitizedBackup(rtdb);
+      await logSystemAudit({
+        modulo: 'Configuración',
+        accion: 'DESCARGAR_RESPALDO_JSON',
+        referencia: `backup_${info.sizeKB}KB`,
+        sucursal: 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'SuperAdmin',
+        resumen: `Respaldo JSON sanitizado descargado (${info.nodeCount} nodos, ~${info.sizeKB} KB).`
+      }).catch(() => {});
+      toast.success(`Respaldo descargado (~${info.sizeKB} KB, sin contraseñas)`, { id: toastId });
+    } catch (err) {
+      toast.error('Error al generar respaldo: ' + err.message, { id: toastId });
+    } finally {
+      setBackingUp(false);
+    }
+  };
 
   const tabs = useMemo(() => [
     {
@@ -246,16 +273,30 @@ export default function Catalogos() {
             )}
           </div>
 
-          {isAdminOrSuper && (
-            <Link
-              to="/inventario?tab=politicas"
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"
-              title="Ir a Reglas Comerciales"
-            >
-              <Sliders size={13} />
-              <span className="hidden md:inline">Reglas</span>
-            </Link>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={handleDownloadBackup}
+                disabled={backingUp}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 border border-emerald-200 text-emerald-700 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Descargar respaldo JSON completo (sin contraseñas)"
+              >
+                <Download size={13} />
+                <span className="hidden md:inline">{backingUp ? 'Generando...' : 'Respaldo JSON'}</span>
+              </button>
+            )}
+            {isAdminOrSuper && (
+              <Link
+                to="/inventario?tab=politicas"
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"
+                title="Ir a Reglas Comerciales"
+              >
+                <Sliders size={13} />
+                <span className="hidden md:inline">Reglas</span>
+              </Link>
+            )}
+          </div>
         </div>
 
         {/* Contenido Principal compacto a ancho completo */}

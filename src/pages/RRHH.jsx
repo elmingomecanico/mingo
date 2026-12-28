@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -9,8 +9,9 @@ import {
   Search, ShieldAlert, Award, Briefcase, Phone, Mail, MapPin, 
   Calendar, CreditCard, ChevronRight, Sparkles, Filter, CheckCheck,
   Trash2, CalendarPlus, XCircle, User, Store, KeyRound, ShieldCheck, UserPlus, Lock,
-  Package, Landmark, Building2, Printer, Save, RotateCcw, Banknote
+  Package, Landmark, Building2, Printer, Save, RotateCcw, Banknote, Download
 } from 'lucide-react';
+import { exportToCSV } from '../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import { reverseAndDeletePayroll, saveOrRectifyPayroll, reverseAndDeleteEmployeeDebt } from '../utils/integrityService';
@@ -1862,7 +1863,12 @@ export default function RRHH() {
   const antigModal = empCalculoModal ? calcAntiguedad(empCalculoModal.fecha_ingreso) : null;
   const prestModal = empCalculoModal ? calcPrestacionesNicaragua(empCalculoModal) : null;
 
-  const isPayrollSection = ['generar', 'historial', 'deudas'].includes(activeTab);
+  const isPayrollSection = ['generar', 'historial'].includes(activeTab);
+
+  // Redirigir pestaña duplicada de deudas a la pantalla oficial unificada
+  if (activeTab === 'deudas') {
+    return <Navigate to="/reportes?tab=empleados" replace />;
+  }
 
   return (
     <div className="space-y-2.5 animate-in fade-in duration-300 w-full pb-10">
@@ -1873,8 +1879,7 @@ export default function RRHH() {
           {(isPayrollSection
             ? [
                 { id: 'generar', label: 'Generar Planilla', icon: <CalendarDays size={14} /> },
-                { id: 'historial', label: 'Historial de Planillas', icon: <History size={14} /> },
-                { id: 'deudas', label: 'Deducciones y Deudas', icon: <HandCoins size={14} /> }
+                { id: 'historial', label: 'Historial de Planillas', icon: <History size={14} /> }
               ]
             : [
                 { id: 'expedientes', label: 'Expedientes', icon: <Briefcase size={14} /> },
@@ -2650,6 +2655,37 @@ export default function RRHH() {
       {/* ========================================================================= */}
       {activeTab === 'historial' && (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+          <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-gray-700">Historial de Planillas ({nominas.length})</span>
+            {nominas.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  exportToCSV(
+                    'historial_planillas',
+                    ['Fecha Generacion', 'Inicio', 'Fin', 'Periodicidad', 'Estado', 'Colaboradores', 'INSS', 'IR', 'Bonos', 'Otros Desc', 'Total Pagado'],
+                    nominas.map((n) => [
+                      n.fecha_generacion ? formatDateNI(n.fecha_generacion) : '',
+                      n.fecha_inicio ? formatDateNI(n.fecha_inicio) : '',
+                      n.fecha_fin ? formatDateNI(n.fecha_fin) : '',
+                      n.periodicidad || 'Quincenal',
+                      n.estado || 'Aprobada',
+                      Array.isArray(n.detalles) ? n.detalles.length : 0,
+                      Number(n.total_inss || 0).toFixed(2),
+                      Number(n.total_ir || 0).toFixed(2),
+                      Number(n.total_bonos || 0).toFixed(2),
+                      Number(n.total_otros_descuentos || 0).toFixed(2),
+                      Number(n.total_pagado || 0).toFixed(2)
+                    ])
+                  );
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                title="Exportar historial de planillas a Excel / CSV"
+              >
+                <Download size={12} /> CSV
+              </button>
+            )}
+          </div>
           {nominas.length === 0 ? (
             <div className="p-10 text-center text-gray-500">No hay nóminas registradas.</div>
           ) : (

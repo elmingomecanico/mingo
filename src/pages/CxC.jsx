@@ -3,8 +3,9 @@ import { ref, onValue, set, push, update, remove, runTransaction } from 'firebas
 import { rtdb } from '../firebase';
 import {
   Wallet, Search, DollarSign, CheckCircle2, AlertCircle, Plus, BookOpen, Edit2, Trash2, UserPlus, User, Landmark,
-  ChevronDown, ChevronUp, Users, List
+  ChevronDown, ChevronUp, Users, List, Download
 } from 'lucide-react';
+import { exportToCSV, computeAgingSummary, getAgingBucketKey, AGING_BUCKETS_META } from '../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
@@ -43,6 +44,7 @@ export default function CxC() {
   const [search, setSearch] = useState('');
   const [filtroSucursal, setFiltroSucursal] = useState('Todas');
   const [filtroEstado, setFiltroEstado] = useState('Todos'); // 'Todos' | 'Pendiente' | 'Vencida' | 'Pagado'
+  const [filtroAging, setFiltroAging] = useState('todos');
   const [filtroOrigen, setFiltroOrigen] = useState('Todos'); // 'Todos' | 'sistema' | 'cuaderno'
   const [filtroPeriodo, setFiltroPeriodo] = useState('todo');
   const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
@@ -560,7 +562,7 @@ export default function CxC() {
     fechaHasta
   };
 
-  const filtered = cxcList.filter(c => {
+  const cxcPreAging = cxcList.filter(c => {
     if (filtroSucursal !== 'Todas' && getDocBranch(c) !== filtroSucursal) return false;
     if (!matchesDateFilter(c.fecha_emision, dateFilterParams)) return false;
 
@@ -585,6 +587,16 @@ export default function CxC() {
            (c.concepto && c.concepto.toLowerCase().includes(s)) ||
            itemsConcepto.toLowerCase().includes(s);
   });
+
+  const cxcAging = computeAgingSummary(
+    cxcPreAging.filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0),
+    (c) => c.fecha_vencimiento || c.fecha_emision,
+    (c) => c.saldo_pendiente
+  );
+
+  const filtered = filtroAging === 'todos'
+    ? cxcPreAging
+    : cxcPreAging.filter(c => c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0 && getAgingBucketKey(c.fecha_vencimiento || c.fecha_emision) === filtroAging);
 
   const pendientesFiltrados = filtered.filter(c => c.estado === 'Pendiente');
   const totalPendienteFiltrado = pendientesFiltrados.reduce((acc, curr) => acc + Number(curr.saldo_pendiente || 0), 0);
@@ -703,6 +715,29 @@ export default function CxC() {
               <BookOpen size={15} />
               + Cuenta / Cuaderno
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                exportToCSV(
+                  'cuentas_por_cobrar_cxc',
+                  ['Cliente', 'Sucursal', 'Factura', 'Emision', 'Vencimiento', 'Monto Original', 'Saldo Pendiente', 'Estado'],
+                  filtered.map((c) => [
+                    clientesMap[c.id_cliente] || c.nombre_cliente || 'Cliente',
+                    getDocBranch(c),
+                    c.numero_factura || '',
+                    c.fecha_emision ? formatDateNI(c.fecha_emision) : '',
+                    c.fecha_vencimiento ? formatDateNI(c.fecha_vencimiento) : '',
+                    Number(c.monto_total || c.monto_original || 0).toFixed(2),
+                    Number(c.saldo_pendiente || 0).toFixed(2),
+                    c.estado || 'Pendiente'
+                  ])
+                );
+              }}
+              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-lg font-bold flex items-center gap-1 text-xs cursor-pointer shrink-0 whitespace-nowrap"
+              title="Exportar CxC filtradas a Excel / CSV"
+            >
+              <Download size={14} /> CSV
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 justify-end">
@@ -801,6 +836,33 @@ export default function CxC() {
               </div>
             )}
           </div>
+        </div>
+
+        {/* Barra compacta de Antigüedad de Saldos (Aging CxC) */}
+        <div className="shrink-0 flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-gray-100 bg-slate-50/70">
+          <span className="text-[10px] font-black uppercase text-slate-500 mr-0.5">Antigüedad:</span>
+          <button
+            type="button"
+            onClick={() => setFiltroAging('todos')}
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer ${
+              filtroAging === 'todos' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-200'
+            }`}
+          >
+            Todos ({cxcAging.totalCount})
+          </button>
+          {AGING_BUCKETS_META.map((b) => (
+            <button
+              key={b.key}
+              type="button"
+              onClick={() => setFiltroAging(prev => prev === b.key ? 'todos' : b.key)}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer font-mono ${
+                filtroAging === b.key ? b.activeCls : b.cls
+              }`}
+              title={`Filtrar tramo ${b.label}`}
+            >
+              {b.label}: C$ {cxcAging[b.key].amount.toFixed(2)} ({cxcAging[b.key].count})
+            </button>
+          ))}
         </div>
 
         <div className="flex-1 min-h-0 erp-grid-scroll">

@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ref, onValue, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search, Users, RefreshCw, Wrench, Package } from 'lucide-react';
+import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search, Users, RefreshCw, Wrench, Package, Download } from 'lucide-react';
+import { exportToCSV } from '../utils/exportUtils';
 import { useReactToPrint } from 'react-to-print';
 import toast from 'react-hot-toast';
 import CashTicketPrinter from '../components/CashTicketPrinter';
@@ -430,6 +431,36 @@ export default function Reportes() {
                 </label>
               )}
               <span className="text-[11px] font-bold text-gray-500">{tableVentas.length} factura(s)</span>
+              <button
+                type="button"
+                onClick={() => {
+                  exportToCSV(
+                    'ventas_facturas',
+                    ['Factura', 'Fecha', 'Hora', 'Sucursal', 'Cliente', 'Cajero', 'Metodo Pago', 'Repuestos', 'Serv Taller', 'Otros Serv', 'Total', 'Estado'],
+                    tableVentas.map((v) => {
+                      const b = getSaleBreakdown(v);
+                      return [
+                        v.numero_factura || v.id,
+                        formatDateNI(v.fecha),
+                        formatTimeNI(v.fecha),
+                        formatSucursalShort(v.sucursal, sucursalesList),
+                        v.nombre_empleado_deudor || v.nombre_cliente || 'CLIENTE DE MOSTRADOR',
+                        v.cajero || 'Caja POS',
+                        v.metodo_pago || 'Efectivo',
+                        b.productos.toFixed(2),
+                        b.serviciosTaller.toFixed(2),
+                        b.serviciosGenerales.toFixed(2),
+                        Number(v.total || 0).toFixed(2),
+                        v.estado || 'Completado'
+                      ];
+                    })
+                  );
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold cursor-pointer transition-colors"
+                title="Exportar ventas filtradas a Excel / CSV"
+              >
+                <Download size={12} /> CSV
+              </button>
             </div>
           </div>
 
@@ -625,6 +656,34 @@ export default function Reportes() {
               <span className="text-xs text-gray-500 font-bold">
                 Total Turnos: {filteredTurnos.length}
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  exportToCSV(
+                    'cierres_caja',
+                    ['Turno', 'Caja', 'Apertura', 'Cierre', 'Cajero', 'Sucursal', 'Fondo Inicial', 'Ventas Efectivo', 'Salidas', 'Esperado', 'Contado', 'Diferencia', 'Estado'],
+                    filteredTurnos.map((t) => [
+                      t.numero_turno || t.id,
+                      t.codigo_caja || '',
+                      t.fecha_apertura ? formatDateTimeNI(t.fecha_apertura) : '',
+                      t.fecha_cierre ? formatDateTimeNI(t.fecha_cierre) : '',
+                      t.cajero_nombre || 'Cajero',
+                      formatSucursalLabel(t.sucursal, sucursalesList),
+                      Number(t.total_inicial_cordobas || 0).toFixed(2),
+                      Number(t.total_ventas_efectivo || 0).toFixed(2),
+                      Number(t.total_salidas_efectivo || 0).toFixed(2),
+                      Number(t.efectivo_esperado_cordobas || 0).toFixed(2),
+                      t.total_contado_cordobas !== undefined ? Number(t.total_contado_cordobas).toFixed(2) : '',
+                      t.diferencia_cordobas !== undefined ? Number(t.diferencia_cordobas).toFixed(2) : '',
+                      t.estado || 'Abierta'
+                    ])
+                  );
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold cursor-pointer transition-colors"
+                title="Exportar cierres de caja a Excel / CSV"
+              >
+                <Download size={12} /> CSV
+              </button>
             </div>
           </div>
 

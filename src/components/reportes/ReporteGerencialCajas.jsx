@@ -9,6 +9,7 @@ import {
 import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel, formatDateNI, formatTimeNI } from '../../utils/dateUtils';
 import { normalizePaymentMethod, mergeTurnoMovements } from '../../utils/cashTurnoService';
 import ModuleStatusBar from '../ui/ModuleStatusBar';
+import CashShiftAuditModal from './CashShiftAuditModal';
 
 export default function ReporteGerencialCajas({
   user,
@@ -27,6 +28,7 @@ export default function ReporteGerencialCajas({
 
   const [fechaSeleccionada, setFechaSeleccionada] = useState(() => getLocalDateKey());
   const [internalSucursal, setInternalSucursal] = useState('Todas');
+  const [auditTurnoTarget, setAuditTurnoTarget] = useState(null);
   const filtroSucursal = filtroSucursalProp !== null ? filtroSucursalProp : internalSucursal;
   const setFiltroSucursal = (val) => {
     if (onChangeSucursal) onChangeSucursal(val);
@@ -762,16 +764,26 @@ export default function ReporteGerencialCajas({
                         C$ {efectivoTeoricoEnCaja.toFixed(2)}
                       </td>
                       <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
-                        {!isLive && totalContado !== null ? (
-                          <div>
-                            <span className={`font-mono font-black block leading-tight text-[11px] ${Math.abs(diferencia || 0) < 0.01 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                              {Math.abs(diferencia || 0) < 0.01 ? '✓ Exacto' : `Dif: C$ ${(diferencia || 0).toFixed(2)}`}
-                            </span>
-                            <span className="text-[10px] text-gray-400 font-mono">Cont: C$ {totalContado.toFixed(2)}</span>
-                          </div>
-                        ) : (
-                          <span className="text-[10px] text-gray-400">En curso</span>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {!isLive && totalContado !== null ? (
+                            <div>
+                              <span className={`font-mono font-black block leading-tight text-[11px] ${Math.abs(diferencia || 0) < 0.01 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                {Math.abs(diferencia || 0) < 0.01 ? '✓ Exacto' : `Dif: C$ ${(diferencia || 0).toFixed(2)}`}
+                              </span>
+                              <span className="text-[10px] text-gray-400 font-mono">Cont: C$ {totalContado.toFixed(2)}</span>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-gray-400">En curso</span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setAuditTurnoTarget(caja)}
+                            className="p-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-md cursor-pointer transition-colors"
+                            title="Auditar movimientos y facturas de este turno"
+                          >
+                            <Eye size={13} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1213,6 +1225,16 @@ export default function ReporteGerencialCajas({
             </div>
           </div>
         </div>
+      )}
+
+      {auditTurnoTarget && (
+        <CashShiftAuditModal
+          turno={auditTurnoTarget}
+          ventas={ventas}
+          movimientosCaja={movimientos}
+          sucursalesList={sucursales}
+          onClose={() => setAuditTurnoTarget(null)}
+        />
       )}
 
     </div>

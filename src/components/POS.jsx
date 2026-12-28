@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins, ChevronDown, SlidersHorizontal, Banknote, Eye } from 'lucide-react';
-import { ref, onValue, push, set, update, runTransaction } from 'firebase/database';
+import { ref, onValue, push, set, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -27,7 +27,7 @@ import { consumeNextConsecutiveAtomic } from '../utils/consecutivosService';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 import { findMatchingEmployeeForClient, resolveEmployeeForClientSelection } from '../utils/clientEmployeeMatch';
-import { formatTimeNI } from '../utils/dateUtils';
+import { formatTimeNI, formatDateNI } from '../utils/dateUtils';
 import { normalizePaymentMethod } from '../utils/cashTurnoService';
 import {
   resolveProductDiscountRule,
@@ -215,6 +215,72 @@ export default function POS() {
   const [loading, setLoading] = useState(true);
   const [clientes, setClientes] = useState([]);
   const [cxcList, setCxcList] = useState([]);
+  const [cotizaciones, setCotizaciones] = useState([]);
+  const [isCotizacionesModalOpen, setIsCotizacionesModalOpen] = useState(false);
+
+  useEffect(() => {
+    const unsubCot = onValue(ref(rtdb, 'cotizaciones'), (snap) => {
+      if (snap.exists()) {
+        const list = Object.entries(snap.val()).map(([id, v]) => ({ id, ...v }));
+        list.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+        setCotizaciones(list);
+      } else {
+        setCotizaciones([]);
+      }
+    });
+    return () => unsubCot();
+  }, []);
+
+  const handleSaveCotizacion = async () => {
+    if (!cart || cart.length === 0) {
+      return toast.error('Agrega al menos un artículo para guardar la cotización.');
+    }
+    try {
+      const cotRef = push(ref(rtdb, 'cotizaciones'));
+      const folio = `COT-${String(cotizaciones.length + 1).padStart(4, '0')}`;
+      const fechaIso = new Date().toISOString();
+      const venceIso = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      await set(cotRef, {
+        id: cotRef.key,
+        folio,
+        fecha: fechaIso,
+        fecha_vencimiento: venceIso,
+        sucursal,
+        id_cliente: selectedCliente?.value || 'MOSTRADOR',
+        nombre_cliente: selectedCliente?.label || 'CLIENTE DE MOSTRADOR',
+        items: cart.map((it) => ({ ...it })),
+        total: Number(total || 0),
+        usuario: user?.nombre_completo || user?.usuario || 'Caja POS',
+        estado: 'Vigente'
+      });
+      toast.success(`Cotización ${folio} guardada (no afecta inventario ni caja)`);
+    } catch (err) {
+      toast.error('Error al guardar cotización: ' + err.message);
+    }
+  };
+
+  const handleLoadCotizacion = (cot) => {
+    if (!cot || !Array.isArray(cot.items)) return;
+    updateActiveTab({
+      cart: cot.items.map((it) => ({ ...it })),
+      selectedCliente: {
+        value: cot.id_cliente || 'MOSTRADOR',
+        label: cot.nombre_cliente || 'CLIENTE DE MOSTRADOR'
+      },
+      name: cot.nombre_cliente && cot.nombre_cliente !== 'CLIENTE DE MOSTRADOR' ? cot.nombre_cliente : cot.folio
+    });
+    setIsCotizacionesModalOpen(false);
+    toast.success(`Cotización ${cot.folio || ''} cargada al carrito`);
+  };
+
+  const handleDeleteCotizacion = async (cot) => {
+    try {
+      await remove(ref(rtdb, `cotizaciones/${cot.id}`));
+      toast.success(`Cotización ${cot.folio || ''} eliminada`);
+    } catch (err) {
+      toast.error('Error al eliminar cotización: ' + err.message);
+    }
+  };
   const [mecanicos, setMecanicos] = useState([]);
   const [empleados, setEmpleados] = useState([]);
 
@@ -2362,6 +2428,20 @@ export default function POS() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => { setIsPosMenuOpen(false); handleSaveCotizacion(); }}
+                          className="w-full px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                        >
+                          <Save size={15} className="text-indigo-600" /> Guardar Cotización
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setIsPosMenuOpen(false); setIsCotizacionesModalOpen(true); }}
+                          className="w-full px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                        >
+                          <FileDown size={15} className="text-slate-600" /> Ver Cotizaciones ({cotizaciones.length})
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => { setIsPosMenuOpen(false); setPosOpsModal({ open: true, tab: 'deudas' }); }}
                           className="w-full px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
                         >
@@ -4029,6 +4109,90 @@ export default function POS() {
           setPosOpsModal({ open: false, tab: 'facturas' });
         }}
       />
+
+      {/* MODAL COTIZACIONES / PROFORMAS */}
+      {isCotizacionesModalOpen && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm" onClick={() => setIsCotizacionesModalOpen(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-[95vw] sm:max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="font-black text-sm sm:text-base">Cotizaciones / Proformas ({cotizaciones.length})</h3>
+                <p className="text-[11px] text-slate-300">Presupuestos guardados sin descontar stock ni afectar caja</p>
+              </div>
+              <button type="button" onClick={() => setIsCotizacionesModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-3 overflow-y-auto flex-1">
+              {cotizaciones.length === 0 ? (
+                <div className="p-8 text-center text-gray-400 text-xs">
+                  No hay cotizaciones guardadas. Usa "Operaciones → Guardar Cotización" desde el carrito.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-800 text-white text-[10px] uppercase">
+                      <tr>
+                        <th className="px-2.5 py-2">Folio / Fecha</th>
+                        <th className="px-2.5 py-2">Cliente</th>
+                        <th className="px-2.5 py-2 text-center">Ítems</th>
+                        <th className="px-2.5 py-2 text-right">Total</th>
+                        <th className="px-2.5 py-2 text-center">Estado</th>
+                        <th className="px-2.5 py-2 text-center">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {cotizaciones.map((cot) => {
+                        const isVencida = cot.fecha_vencimiento && new Date(cot.fecha_vencimiento) < new Date();
+                        return (
+                          <tr key={cot.id} className="hover:bg-slate-50">
+                            <td className="px-2.5 py-2 whitespace-nowrap">
+                              <span className="font-mono font-bold text-gray-900">{cot.folio || cot.id}</span>
+                              <div className="text-[10px] text-gray-500">{cot.fecha ? formatDateNI(cot.fecha) : '-'}</div>
+                            </td>
+                            <td className="px-2.5 py-2 font-semibold text-gray-800 truncate max-w-[180px]">{cot.nombre_cliente || 'CLIENTE DE MOSTRADOR'}</td>
+                            <td className="px-2.5 py-2 text-center font-mono">{Array.isArray(cot.items) ? cot.items.length : 0}</td>
+                            <td className="px-2.5 py-2 text-right font-mono font-black text-blue-700 whitespace-nowrap">C$ {Number(cot.total || 0).toFixed(2)}</td>
+                            <td className="px-2.5 py-2 text-center">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isVencida ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                                {isVencida ? 'Vencida' : (cot.estado || 'Vigente')}
+                              </span>
+                            </td>
+                            <td className="px-2.5 py-2 text-center whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleLoadCotizacion(cot)}
+                                  className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                                >
+                                  Cargar al POS
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCotizacion(cot)}
+                                  className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                                  title="Eliminar cotización"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 flex justify-end shrink-0">
+              <button type="button" onClick={() => setIsCotizacionesModalOpen(false)} className="px-4 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold cursor-pointer">
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );
