@@ -4,6 +4,7 @@ import { ref, onValue, update } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import toast from 'react-hot-toast';
 import { formatDateTimeNI } from '../../utils/dateUtils';
+import { sanitizeDecimalInput, parseDecimalInput, formatDecimalUS } from '../../utils/numberUtils';
 
 export default function ExchangeRateManager({ user }) {
   const [tasa, setTasa] = useState('36.6240');
@@ -18,11 +19,11 @@ export default function ExchangeRateManager({ user }) {
       if (snap.exists()) {
         const val = snap.val();
         if (typeof val === 'object' && val !== null) {
-          setTasa(val.valor?.toString() || '36.6240');
+          setTasa(val.valor !== undefined && val.valor !== null ? sanitizeDecimalInput(val.valor, 4) : '36.6240');
           setFechaActualizacion(val.fecha_actualizacion || '');
           setActualizadoPor(val.actualizado_por || '');
         } else {
-          setTasa(val?.toString() || '36.6240');
+          setTasa(val !== undefined && val !== null ? sanitizeDecimalInput(val, 4) : '36.6240');
         }
       }
       setLoading(false);
@@ -33,8 +34,8 @@ export default function ExchangeRateManager({ user }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    const num = parseFloat(tasa);
-    if (!num || num <= 0) {
+    const num = parseDecimalInput(tasa);
+    if (!Number.isFinite(num) || num <= 0) {
       return toast.error('Ingrese una tasa de cambio válida mayor a 0');
     }
 
@@ -47,9 +48,10 @@ export default function ExchangeRateManager({ user }) {
         fecha_actualizacion: now,
         actualizado_por: userName
       });
+      setTasa(sanitizeDecimalInput(num, 4));
       setFechaActualizacion(now);
       setActualizadoPor(userName);
-      toast.success(`Tasa de cambio actualizada: 1 USD = C$ ${num.toFixed(4)}`);
+      toast.success(`Tasa de cambio actualizada: 1 USD = C$ ${formatDecimalUS(num, 4)}`);
     } catch (err) {
       toast.error('Error al guardar tasa de cambio: ' + err.message);
     } finally {
@@ -87,11 +89,18 @@ export default function ExchangeRateManager({ user }) {
               C$
             </span>
             <input
-              type="number"
-              step="0.0001"
-              min="1"
+              type="text"
+              inputMode="decimal"
+              lang="en-US"
+              autoComplete="off"
               value={tasa}
-              onChange={(e) => setTasa(e.target.value)}
+              onChange={(e) => setTasa(sanitizeDecimalInput(e.target.value, 4))}
+              onBlur={() => {
+                const parsed = parseDecimalInput(tasa);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                  setTasa(sanitizeDecimalInput(parsed, 4));
+                }
+              }}
               className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-xl text-lg font-black text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
               placeholder="36.6240"
               required

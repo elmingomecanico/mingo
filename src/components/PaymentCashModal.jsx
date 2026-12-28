@@ -3,6 +3,7 @@ import { DollarSign, Coins, CheckCircle2, AlertCircle, X, ArrowRight, Edit3, Shi
 import { ref, update } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
+import { sanitizeDecimalInput, parseDecimalInput, formatDecimalUS } from '../utils/numberUtils';
 
 export default function PaymentCashModal({
   isOpen,
@@ -15,7 +16,7 @@ export default function PaymentCashModal({
   const [monedaPago, setMonedaPago] = useState('NIO'); // 'NIO' | 'USD'
   const [montoRecibido, setMontoRecibido] = useState('');
   const [isEditingTc, setIsEditingTc] = useState(false);
-  const [tempTc, setTempTc] = useState(tipoCambio.toString());
+  const [tempTc, setTempTc] = useState(sanitizeDecimalInput(tipoCambio, 4));
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -23,7 +24,7 @@ export default function PaymentCashModal({
       setMonedaPago(monedaFactura === 'USD' ? 'USD' : 'NIO');
       setMontoRecibido('');
       setIsEditingTc(false);
-      setTempTc(tipoCambio.toString());
+      setTempTc(sanitizeDecimalInput(tipoCambio, 4));
       setTimeout(() => {
         inputRef.current?.focus();
       }, 100);
@@ -32,12 +33,14 @@ export default function PaymentCashModal({
 
   if (!isOpen) return null;
 
-  const tc = parseFloat(tempTc) || tipoCambio || 36.6240;
+  const parsedTc = parseDecimalInput(tempTc);
+  const tc = Number.isFinite(parsedTc) && parsedTc > 0 ? parsedTc : (Number(tipoCambio) || 36.6240);
   const totalEnNio = Number(total) || 0;
   const totalEnUsd = Number((totalEnNio / tc).toFixed(2));
 
   // Cálculo del monto recibido en Córdobas para cuadrar contra el total en NIO
-  const numRecibido = parseFloat(montoRecibido) || 0;
+  const parsedRecibido = parseDecimalInput(montoRecibido);
+  const numRecibido = Number.isFinite(parsedRecibido) ? parsedRecibido : 0;
   const recibidoEnNio = monedaPago === 'USD' ? Number((numRecibido * tc).toFixed(2)) : numRecibido;
   const cambioEnNio = Number((recibidoEnNio - totalEnNio).toFixed(2));
   const cambioEnUsd = Number((cambioEnNio / tc).toFixed(2));
@@ -72,8 +75,8 @@ export default function PaymentCashModal({
   };
 
   const handleSaveTipoCambio = async () => {
-    const val = parseFloat(tempTc);
-    if (!val || val <= 0) {
+    const val = parseDecimalInput(tempTc);
+    if (!Number.isFinite(val) || val <= 0) {
       return toast.error('Ingrese una tasa de cambio válida');
     }
     try {
@@ -81,8 +84,9 @@ export default function PaymentCashModal({
         valor: val,
         fecha_actualizacion: new Date().toISOString()
       });
+      setTempTc(sanitizeDecimalInput(val, 4));
       setIsEditingTc(false);
-      toast.success(`Tasa de cambio actualizada a C$ ${val.toFixed(4)}`);
+      toast.success(`Tasa de cambio actualizada a C$ ${formatDecimalUS(val, 4)}`);
     } catch (err) {
       toast.error('Error al actualizar tasa de cambio: ' + err.message);
     }
@@ -157,11 +161,13 @@ export default function PaymentCashModal({
               {isEditingTc ? (
                 <div className="flex items-center gap-1 mt-1">
                   <input
-                    type="number"
-                    step="0.0001"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={tempTc}
-                    onChange={(e) => setTempTc(e.target.value)}
-                    className="w-20 border rounded px-1.5 py-0.5 text-xs font-bold font-mono outline-none"
+                    onChange={(e) => setTempTc(sanitizeDecimalInput(e.target.value, 4))}
+                    className="w-24 border rounded px-1.5 py-0.5 text-xs font-bold font-mono outline-none"
                   />
                   <button
                     type="button"
@@ -249,11 +255,12 @@ export default function PaymentCashModal({
               </span>
               <input
                 ref={inputRef}
-                type="number"
-                step="any"
-                min="0"
+                type="text"
+                inputMode="decimal"
+                lang="en-US"
+                autoComplete="off"
                 value={montoRecibido}
-                onChange={(e) => setMontoRecibido(e.target.value)}
+                onChange={(e) => setMontoRecibido(sanitizeDecimalInput(e.target.value, 2))}
                 placeholder="0.00"
                 className="w-full pl-12 pr-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-2xl text-2xl font-black text-gray-900 outline-none focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-100 font-mono transition-all"
               />
