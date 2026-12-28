@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Settings, Building2, Printer, Hash, ShieldAlert, ShieldCheck,
-  Store, Wrench, DollarSign, Mail, Globe, Sliders
+  Building2, Printer, Hash, ShieldCheck,
+  Store, Wrench, DollarSign, Mail, Globe, Sliders, ChevronDown
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { APP_FEATURE_FLAGS } from '../config/appConfig';
@@ -22,63 +22,66 @@ export default function Catalogos() {
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const isSuperAdmin = user?.rol === 'SuperAdmin';
   const [searchParams, setSearchParams] = useSearchParams();
+  const tabBarRef = useRef(null);
+  const [maxVisibleTabs, setMaxVisibleTabs] = useState(7);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
 
   const tabs = useMemo(() => [
     {
       id: 'sucursales',
-      name: 'Sucursales y Sedes',
-      icon: <Building2 size={16} />,
+      name: 'Sucursales',
+      icon: <Building2 size={14} />,
       desc: 'Administración de sedes, encargados, direcciones y prefijos de sucursal.'
     },
     {
       id: 'cajas',
-      name: 'Cajas Registradoras',
-      icon: <Store size={16} />,
+      name: 'Cajas',
+      icon: <Store size={14} />,
       desc: 'Gestión de terminales de cobro, asignación de vendedores y control de turnos.'
     },
     {
       id: 'tasa_cambio',
-      name: 'Moneda y Tasa',
-      icon: <DollarSign size={16} className="text-emerald-500" />,
+      name: 'Moneda',
+      icon: <DollarSign size={14} className="text-emerald-500" />,
       desc: 'Tasa oficial USD/NIO, parámetros cambiarios y bimonetarios del ERP.'
     },
     {
       id: 'impresion',
-      name: 'Formatos Imprimibles',
-      icon: <Printer size={16} />,
+      name: 'Impresión',
+      icon: <Printer size={14} />,
       desc: 'Editor WYSIWYG de tickets térmicos (80mm/58mm), encabezados y garantías.'
     },
     {
       id: 'consecutivos',
-      name: 'Folios y Códigos',
-      icon: <Hash size={16} />,
+      name: 'Folios',
+      icon: <Hash size={14} />,
       desc: 'Reglas de correlativos de factura, numeración inicial y formato de códigos visibles.'
     },
     {
       id: 'notificaciones',
-      name: 'Notificaciones Email',
-      icon: <Mail size={16} className="text-blue-500" />,
+      name: 'Correos',
+      icon: <Mail size={14} className="text-blue-500" />,
       desc: 'Alertas automáticas por correo para entradas, salidas, traspasos y entregas.'
     },
     {
       id: 'tienda_online',
       name: 'Tienda Online',
-      icon: <Globe size={16} className="text-indigo-500" />,
+      icon: <Globe size={14} className="text-indigo-500" />,
       desc: 'Controla qué información ve el público en la tienda en línea (precios, existencias, servicios, WhatsApp).'
     },
     ...(isSuperAdmin && APP_FEATURE_FLAGS.SHOW_DEV_TOOLS
       ? [{
           id: 'seguridad',
-          name: 'Seguridad (Fase 1)',
-          icon: <ShieldCheck size={16} className="text-rose-500" />,
+          name: 'Seguridad',
+          icon: <ShieldCheck size={14} className="text-rose-500" />,
           desc: 'Migración a Firebase Authentication, verificación de variables R2 en Cloudflare Pages y preparación para Paso B.'
         }]
       : []),
     ...(isAdminOrSuper
       ? [{
           id: 'auditoria',
-          name: 'Bitácora de Auditoría',
-          icon: <ShieldCheck size={16} className="text-emerald-500" />,
+          name: 'Auditoría',
+          icon: <ShieldCheck size={14} className="text-emerald-500" />,
           desc: 'Registro inmutable de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.'
         }]
       : []),
@@ -86,7 +89,7 @@ export default function Catalogos() {
       ? [{
           id: 'mantenimiento',
           name: 'Puesta a Cero',
-          icon: <Wrench size={16} className="text-amber-500" />,
+          icon: <Wrench size={14} className="text-amber-500" />,
           desc: 'Purga de transacciones de prueba, puesta a cero de existencias y auditoría de códigos duplicados.'
         }]
       : [])
@@ -107,8 +110,29 @@ export default function Catalogos() {
     }
   }, [searchParams, validTabIds]);
 
+  useEffect(() => {
+    const el = tabBarRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const computeMax = (width) => {
+      if (width >= 980) return 8;
+      if (width >= 820) return 6;
+      if (width >= 680) return 5;
+      if (width >= 520) return 3;
+      return 2;
+    };
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setMaxVisibleTabs(computeMax(entry.contentRect.width));
+      }
+    });
+    ro.observe(el);
+    setMaxVisibleTabs(computeMax(el.clientWidth));
+    return () => ro.disconnect();
+  }, [activeTab]);
+
   const handleTabChange = (nextTab) => {
     setActiveTab(nextTab);
+    setIsMoreOpen(false);
     if (nextTab === 'sucursales') {
       setSearchParams({}, { replace: true });
     } else {
@@ -119,20 +143,23 @@ export default function Catalogos() {
   const isAuditView = activeTab === 'auditoria' && isAdminOrSuper;
   const visibleConfigTabs = tabs.filter(t => t.id !== 'auditoria');
   const currentTabMeta = tabs.find(t => t.id === activeTab) || tabs[0];
+  const primaryTabs = visibleConfigTabs.slice(0, maxVisibleTabs);
+  const overflowTabs = visibleConfigTabs.slice(maxVisibleTabs);
+  const activeInOverflow = overflowTabs.some(t => t.id === activeTab);
 
   if (isAuditView) {
     return (
-      <div className="space-y-4 animate-in fade-in duration-500 w-full">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
-          <p className="text-gray-500 text-xs sm:text-sm">
+      <div className="space-y-3 animate-in fade-in duration-300 w-full">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+          <p className="text-gray-500 text-xs">
             Registro inmutable de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.
           </p>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold shrink-0">
-            <ShieldCheck size={14} className="text-emerald-600" />
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-[11px] font-bold shrink-0">
+            <ShieldCheck size={13} className="text-emerald-600" />
             <span>Solo lectura (Admin)</span>
           </div>
         </div>
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-5 lg:p-6 min-w-0">
+        <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-2.5 sm:p-4 min-w-0">
           <AuditoriaViewer />
         </div>
       </div>
@@ -140,66 +167,99 @@ export default function Catalogos() {
   }
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500 w-full">
-      {/* Barra superior compacta */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
-        <p className="text-gray-500 text-xs sm:text-sm">
-          Parámetros de empresa, sucursales, impresión térmica, folios y tienda en línea.
-        </p>
+    <div className="animate-in fade-in duration-300 w-full">
+      {/* Contenedor ancho completo con menú horizontal compacto + desplegable Más */}
+      <div className="bg-white rounded-xl shadow-xs border border-gray-200 w-full">
+        {/* Barra horizontal SIN scrollbar horizontal (las opciones sobrantes pasan a "Más ▾") */}
+        <div
+          ref={tabBarRef}
+          className="flex items-center justify-between gap-1.5 p-2 bg-gray-50/90 border-b border-gray-200 rounded-t-xl relative"
+        >
+          <div className="flex items-center gap-1 min-w-0">
+            {primaryTabs.map((tab) => {
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  title={tab.desc}
+                  onClick={() => handleTabChange(tab.id)}
+                  className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all duration-150 font-bold text-xs cursor-pointer ${
+                    isSelected
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-white text-gray-600 border border-gray-200/80 hover:bg-gray-100 hover:text-gray-900'
+                  }`}
+                >
+                  <span className={isSelected ? 'text-white [&>svg]:text-white' : ''}>
+                    {tab.icon}
+                  </span>
+                  <span>{tab.name}</span>
+                </button>
+              );
+            })}
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {overflowTabs.length > 0 && (
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsMoreOpen((prev) => !prev)}
+                  className={`whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold text-xs transition-all cursor-pointer ${
+                    activeInOverflow
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+                  }`}
+                  aria-expanded={isMoreOpen}
+                >
+                  <span>{activeInOverflow ? `Más · ${currentTabMeta.name}` : 'Más'}</span>
+                  <ChevronDown size={13} className={`transition-transform ${isMoreOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isMoreOpen && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setIsMoreOpen(false)} />
+                    <div className="absolute left-0 sm:right-0 sm:left-auto top-full mt-1.5 w-52 bg-white border border-gray-200 rounded-xl shadow-xl p-1.5 z-40 space-y-0.5">
+                      {overflowTabs.map((tab) => {
+                        const isSelected = activeTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            title={tab.desc}
+                            onClick={() => handleTabChange(tab.id)}
+                            className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-bold text-left transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-blue-600 text-white'
+                                : 'text-gray-700 hover:bg-gray-100'
+                            }`}
+                          >
+                            <span className={isSelected ? 'text-white [&>svg]:text-white' : ''}>
+                              {tab.icon}
+                            </span>
+                            <span className="truncate">{tab.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
           {isAdminOrSuper && (
             <Link
               to="/inventario?tab=politicas"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-xl text-xs font-bold transition-colors"
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"
+              title="Ir a Reglas Comerciales"
             >
-              <Sliders size={14} />
-              Reglas Comerciales
+              <Sliders size={13} />
+              <span className="hidden md:inline">Reglas</span>
             </Link>
           )}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-bold">
-            <ShieldAlert size={14} className="text-amber-600" />
-            <span>Panel Admin</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Contenedor ancho completo con tabs horizontales tipo pill */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden w-full">
-        {/* Barra horizontal deslizable de pestañas (Auditoría tiene su acceso propio en el menú lateral) */}
-        <div className="flex gap-1.5 overflow-x-auto scrollbar-hide p-2.5 sm:p-3 bg-gray-50/80 border-b border-gray-100">
-          {visibleConfigTabs.map((tab) => {
-            const isSelected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleTabChange(tab.id)}
-                className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-3.5 py-2 rounded-xl transition-all duration-150 font-bold text-xs sm:text-sm cursor-pointer ${
-                  isSelected
-                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-200'
-                    : 'bg-white text-gray-600 border border-gray-200/80 hover:bg-gray-100 hover:text-gray-800'
-                }`}
-              >
-                <span className={isSelected ? 'text-white' : ''}>
-                  {tab.icon}
-                </span>
-                <span>{tab.name}</span>
-              </button>
-            );
-          })}
         </div>
 
-        {/* Banda sutil con la descripción de la pestaña activa */}
-        {currentTabMeta?.desc && (
-          <div className="px-4 sm:px-6 py-2.5 bg-blue-50/40 border-b border-gray-100 text-xs text-gray-600 flex items-center gap-2">
-            <span className="text-blue-600 shrink-0">{currentTabMeta.icon}</span>
-            <span>{currentTabMeta.desc}</span>
-          </div>
-        )}
-
-        {/* Contenido Principal a ancho completo */}
-        <div className="p-3 sm:p-5 lg:p-6 min-w-0">
+        {/* Contenido Principal compacto a ancho completo */}
+        <div className="p-2.5 sm:p-3.5 min-w-0">
           {activeTab === 'sucursales' && <BranchManager user={user} />}
           {activeTab === 'cajas' && <CajasManager user={user} />}
           {activeTab === 'tasa_cambio' && <ExchangeRateManager user={user} />}

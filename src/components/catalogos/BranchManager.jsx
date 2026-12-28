@@ -181,113 +181,114 @@ export default function BranchManager({ user }) {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
+    <div className="space-y-3 animate-in fade-in duration-300">
       
-      {/* ENCABEZADO */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
-        <div>
-          <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-            <Building2 className="text-blue-600" size={24} />
-            Gestión de Sucursales y Sedes de la Empresa
-          </h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            Crea y administra todas las sedes del negocio, sus prefijos de factura, teléfonos y responsables.
-          </p>
-        </div>
+      {/* ENCABEZADO COMPACTO */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h2 className="text-sm font-black text-gray-800 flex items-center gap-1.5">
+          <Building2 className="text-blue-600" size={17} />
+          Sucursales y Sedes ({sucursales.length})
+        </h2>
 
         <button
           onClick={() => handleOpenModal()}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-2 transition-all active:scale-95 shrink-0"
+          className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0"
         >
-          <Plus size={18} />
-          + Nueva Sucursal
+          <Plus size={14} />
+          Nueva Sucursal
         </button>
       </div>
 
-      {/* TARJETAS DE SUCURSALES */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {sucursales.map(s => {
-          const isActiva = s.estado !== 'Inactiva';
-          const colorCls = COLOR_BADGES[s.color] || COLOR_BADGES.blue;
+      {/* TABLA COMPACTA DE SUCURSALES */}
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead className="bg-slate-800 text-white text-[10px] font-bold uppercase tracking-wider">
+              <tr>
+                <th className="px-2.5 py-2 whitespace-nowrap">Código</th>
+                <th className="px-2.5 py-2 whitespace-nowrap">Sucursal</th>
+                <th className="px-2.5 py-2 whitespace-nowrap hidden md:table-cell">Dirección / Teléfono</th>
+                <th className="px-2.5 py-2 whitespace-nowrap hidden lg:table-cell">Encargado</th>
+                <th className="px-2.5 py-2 text-center whitespace-nowrap">Prefijo</th>
+                <th className="px-2.5 py-2 text-center whitespace-nowrap">Estado</th>
+                <th className="px-2.5 py-2 text-right whitespace-nowrap">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 text-xs">
+              {sucursales.map(s => {
+                const isActiva = s.estado !== 'Inactiva';
+                const colorCls = COLOR_BADGES[s.color] || COLOR_BADGES.blue;
 
-          return (
-            <div 
-              key={s.id} 
-              className={`bg-white rounded-2xl p-5 border shadow-sm transition-all hover:shadow-md flex flex-col justify-between ${isActiva ? 'border-gray-100' : 'border-gray-200 opacity-60'}`}
-            >
-              <div>
-                {/* CABECERA DE TARJETA */}
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className={`text-[11px] font-black uppercase px-2.5 py-0.5 rounded-md border font-mono ${colorCls}`}>
+                return (
+                  <tr
+                    key={s.id}
+                    className={`hover:bg-blue-50/40 transition-colors ${!isActiva ? 'opacity-65 bg-gray-50/60' : ''}`}
+                  >
+                    <td className="px-2.5 py-1.5 whitespace-nowrap">
+                      <span className={`text-[11px] font-black uppercase px-2 py-0.5 rounded border font-mono ${colorCls}`}>
                         {s.codigo_visible || s.id}
                       </span>
-                      <span className="text-[10px] text-gray-400 font-mono">
-                        (ID: {s.id})
+                      <span className="text-[9px] text-gray-400 font-mono block mt-0.5">{s.id}</span>
+                    </td>
+                    <td className="px-2.5 py-1.5">
+                      <span className="font-bold text-gray-900 block leading-tight truncate max-w-[200px]" title={s.nombre || s.name}>
+                        {s.nombre || s.name}
                       </span>
+                      <span className="text-[10px] text-gray-400 font-medium">
+                        Alias: {s.short || s.id}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 hidden md:table-cell text-gray-600">
+                      <div className="flex items-center gap-1 truncate max-w-[240px]" title={s.direccion}>
+                        <MapPin size={12} className="text-gray-400 shrink-0" />
+                        <span className="truncate">{s.direccion || 'Sin dirección'}</span>
+                      </div>
+                      <div className="flex items-center gap-1 text-[10px] text-gray-400 mt-0.5">
+                        <Phone size={11} className="shrink-0" />
+                        <span>{s.telefono || 'Sin teléfono'}</span>
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-1.5 hidden lg:table-cell text-gray-700 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        <User size={12} className="text-gray-400 shrink-0" />
+                        {s.encargado || 'Sin asignar'}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
+                      <span className="font-mono font-bold text-blue-700 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded">
+                        {s.prefijo_factura || 'FAC-'}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isActiva ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'}`}>
                         {isActiva ? '● Activa' : '○ Inactiva'}
                       </span>
-                    </div>
-                    <h3 className="text-base font-black text-gray-900 mt-1 truncate">
-                      {s.nombre || s.name}
-                    </h3>
-                    <p className="text-xs text-gray-400 font-medium">
-                      Alias corto: <span className="text-gray-700 font-bold">{s.short || s.id}</span>
-                    </p>
-                  </div>
-
-                  <button
-                    onClick={() => handleOpenModal(s)}
-                    className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors shrink-0"
-                    title="Editar sucursal"
-                  >
-                    <Edit2 size={16} />
-                  </button>
-                </div>
-
-                {/* DETALLES DE SUCURSAL */}
-                <div className="space-y-2 py-3 border-y border-gray-100 text-xs text-gray-600">
-                  <div className="flex items-center gap-2 truncate">
-                    <MapPin size={14} className="text-gray-400 shrink-0" />
-                    <span className="truncate" title={s.direccion}>{s.direccion || 'Sin dirección'}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Phone size={14} className="text-gray-400 shrink-0" />
-                    <span>{s.telefono || 'Sin teléfono'}</span>
-                  </div>
-                  <div className="flex items-center gap-2 truncate">
-                    <User size={14} className="text-gray-400 shrink-0" />
-                    <span className="truncate">Encargado: <strong>{s.encargado || 'Sin asignar'}</strong></span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Hash size={14} className="text-gray-400 shrink-0" />
-                    <span>Prefijo Facturas: <strong className="font-mono text-blue-700">{s.prefijo_factura || 'FAC-'}</strong></span>
-                  </div>
-                </div>
-              </div>
-
-              {/* PIE DE TARJETA: ACCIONES */}
-              <div className="mt-4 pt-2 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => handleToggleEstado(s)}
-                  className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-colors ${isActiva ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'}`}
-                >
-                  {isActiva ? 'Desactivar Sede' : 'Activar Sede'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal(s)}
-                  className="text-xs font-bold text-blue-600 hover:text-blue-800"
-                >
-                  Configurar →
-                </button>
-              </div>
-            </div>
-          );
-        })}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleEstado(s)}
+                          className={`text-[11px] font-bold px-2 py-1 rounded-lg transition-colors cursor-pointer ${isActiva ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'}`}
+                        >
+                          {isActiva ? 'Desactivar' : 'Activar'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenModal(s)}
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                          title="Editar sucursal"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* ================= MODAL CREAR / EDITAR SUCURSAL ================= */}

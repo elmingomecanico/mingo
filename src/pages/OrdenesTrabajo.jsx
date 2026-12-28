@@ -388,14 +388,10 @@ export default function OrdenesTrabajo() {
               <thead className="bg-slate-800 text-white text-[10px] font-bold uppercase tracking-wider">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Orden / Fecha</th>
-                  <th className="px-2 py-2 whitespace-nowrap hidden md:table-cell">Sucursal</th>
-                  <th className="px-2 py-2 whitespace-nowrap">Cliente</th>
-                  <th className="px-2 py-2 whitespace-nowrap">Mecánico</th>
-                  <th className="px-2 py-2 whitespace-nowrap">Servicios</th>
-                  <th className="px-2 py-2 text-center whitespace-nowrap hidden lg:table-cell">Repuestos</th>
-                  <th className="px-2 py-2 text-right whitespace-nowrap">Mano Obra</th>
-                  <th className="px-2 py-2 text-right whitespace-nowrap">Comisión</th>
-                  <th className="px-2 py-2 text-center whitespace-nowrap">Estado</th>
+                  <th className="px-2.5 py-2 whitespace-nowrap">Mecánico</th>
+                  <th className="px-2.5 py-2 whitespace-nowrap">Servicios</th>
+                  <th className="px-2.5 py-2 text-right whitespace-nowrap">Mano Obra</th>
+                  <th className="px-2.5 py-2 text-center whitespace-nowrap">Estado</th>
                   <th className="px-3 py-2 text-right whitespace-nowrap">Acciones</th>
                 </tr>
               </thead>
@@ -404,18 +400,14 @@ export default function OrdenesTrabajo() {
                   const isFinalizada = ot.estado === 'Listo' || ot.estado === 'Completado';
                   const isCancelada = ot.estado === 'Cancelada';
                   const totalServicios = Number(ot.total_servicios || 0);
-                  const comisionPorc = Number(ot.comision_mecanico_porcentaje) || 50;
-                  const comisionMonto = Number(ot.comision_mecanico_monto) || (totalServicios * (comisionPorc / 100));
                   const firstServ = ot.servicios && ot.servicios.length > 0 ? ot.servicios[0] : null;
                   const extraServs = ot.servicios && ot.servicios.length > 1 ? ot.servicios.length - 1 : 0;
-                  const repTotalQty = Array.isArray(ot.repuestos)
-                    ? ot.repuestos.reduce((sum, r) => sum + Number(r.cantidad || 1), 0)
-                    : 0;
 
                   return (
                     <tr
                       key={ot.id}
-                      onClick={() => setSelectedOtId(ot.id)}
+                      onDoubleClick={() => setSelectedOtId(ot.id)}
+                      title="Doble clic para ver el detalle completo"
                       className="hover:bg-blue-50/40 transition-colors cursor-pointer"
                     >
                       <td className="px-3 py-1.5 whitespace-nowrap">
@@ -424,24 +416,14 @@ export default function OrdenesTrabajo() {
                           <span className="text-[10px] text-gray-400 font-medium leading-none">{formatDateNI(ot.fecha_creacion)}</span>
                         )}
                       </td>
-                      <td className="px-2 py-1.5 whitespace-nowrap hidden md:table-cell">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-100 px-1.5 py-0.5 rounded-md">
-                          <Building2 size={10} /> {getBranchBadge(getDocBranch(ot))}
-                        </span>
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <span className="font-semibold text-gray-700 block truncate max-w-[140px]" title={ot.nombre_cliente || 'Mostrador'}>
-                          {ot.nombre_cliente || 'Mostrador'}
-                        </span>
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <span className="text-gray-800 block truncate max-w-[150px]" title={ot.nombre_mecanico || 'Sin Asignar'}>
+                      <td className="px-2.5 py-1.5">
+                        <span className="text-gray-800 font-medium block truncate max-w-[180px]" title={ot.nombre_mecanico || 'Sin Asignar'}>
                           {ot.nombre_mecanico || 'Sin Asignar'}
                         </span>
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td className="px-2.5 py-1.5">
                         {firstServ ? (
-                          <div className="flex items-center gap-1 max-w-[230px]">
+                          <div className="flex items-center gap-1 max-w-[340px]">
                             <div className="min-w-0 flex-1">
                               <span className="font-medium text-gray-800 block truncate leading-tight" title={`${firstServ.cantidad}x ${firstServ.nombre}`}>
                                 {firstServ.cantidad}x {firstServ.nombre}
@@ -462,34 +444,15 @@ export default function OrdenesTrabajo() {
                           <span className="text-gray-400">—</span>
                         )}
                       </td>
-                      <td className="px-2 py-1.5 text-center whitespace-nowrap hidden lg:table-cell">
-                        {repTotalQty > 0 ? (
-                          <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-full">
-                            {repTotalQty} pzs
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-full">
-                            Revisión
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-mono font-bold text-gray-800 whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 text-right font-mono font-bold text-gray-800 whitespace-nowrap">
                         C$ {totalServicios.toFixed(2)}
                       </td>
-                      <td
-                        className={`px-2 py-1.5 text-right font-mono font-black whitespace-nowrap ${
-                          isCancelada ? 'text-gray-400 line-through' : isFinalizada ? 'text-emerald-700' : 'text-blue-700'
-                        }`}
-                        title={`Comisión ${comisionPorc}%`}
-                      >
-                        C$ {comisionMonto.toFixed(2)}
-                      </td>
-                      <td className="px-2 py-1.5 text-center whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusColor(ot.estado)}`}>
                           {ot.estado}
                         </span>
                       </td>
-                      <td className="px-3 py-1.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-3 py-1.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"

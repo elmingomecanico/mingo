@@ -1031,7 +1031,7 @@ export default function Inventario() {
         </div>
       )}
 
-      {isDedicatedView && (
+      {isDedicatedView && activeTab !== 'politicas' && (
         <p className="text-gray-500 text-xs sm:text-sm shrink-0">
           Configuración de descuentos, límites por producto y autorización de venta en negativo.
         </p>
@@ -1415,56 +1415,45 @@ export default function Inventario() {
       )}
 
       {activeTab === 'politicas' && (
-        <div className="space-y-6 animate-in fade-in duration-300">
-          {/* HEADER & RESUMEN DE GERENCIA */}
-          <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent p-4 sm:p-5 rounded-2xl border border-amber-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <div className="flex items-center gap-3">
-              <span className="p-2.5 rounded-xl bg-amber-600 text-white shadow-sm shrink-0">
-                <ShieldCheck size={22} />
-              </span>
-              <div>
-                <h2 className="text-base sm:text-lg font-black text-amber-950">
-                  Políticas de Inventario y Condiciones Comerciales
+        <div className="space-y-2.5 animate-in fade-in duration-300">
+          {/* PANEL COMPACTO DE POLÍTICAS GLOBALES (3 FILAS HORIZONTALES) */}
+          <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+            {/* Cabecera compacta */}
+            <div className="px-3.5 py-2 bg-amber-50/70 border-b border-amber-200/80 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="p-1.5 rounded-lg bg-amber-600 text-white shadow-xs shrink-0">
+                  <ShieldCheck size={15} />
+                </span>
+                <h2 className="text-xs sm:text-sm font-black text-amber-950 truncate">
+                  Políticas Globales de Inventario y Descuentos
                 </h2>
-                <p className="text-xs sm:text-sm text-amber-800">
-                  Control gerencial de venta en negativo (urgencias comerciales con mercancía física sin registrar en sistema) y topes de descuento.
-                </p>
               </div>
-            </div>
 
-            <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end">
               <button
                 type="button"
                 onClick={() => handleSavePoliticasGlobal(politicas)}
                 disabled={savingPoliticas}
-                className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md shadow-amber-200 transition-all active:scale-95"
+                className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
               >
-                <Check size={16} />
-                {savingPoliticas ? 'Guardando...' : 'Guardar Políticas Globales'}
+                <Check size={14} />
+                {savingPoliticas ? 'Guardando...' : 'Guardar Políticas'}
               </button>
             </div>
-          </div>
 
-          {/* TARJETAS DE POLÍTICAS GLOBALES */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* CARD 1: VENTA NEGATIVA GLOBAL */}
-            <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
-              politicas.permitir_venta_negativa_global
-                ? 'bg-amber-50/80 border-amber-300 ring-2 ring-amber-400/40 shadow-xs'
-                : 'bg-white border-gray-200'
-            }`}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1">
-                  <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                    politicas.permitir_venta_negativa_global ? 'bg-amber-200 text-amber-900' : 'bg-gray-100 text-gray-600'
-                  }`}>
-                    Regla Global por Defecto
-                  </span>
-                  <h3 className="font-bold text-gray-900 text-sm mt-1.5 flex items-center gap-1.5">
-                    <span>Venta en Negativo</span>
-                  </h3>
-                  <p className="text-xs text-gray-500 mt-1 leading-snug">
-                    Permite vender en el POS cuando el stock en sistema sea 0 o menor. Al ingresar la factura de compra física, el stock negativo se compensará automáticamente (ej: -2 + 10 = +8).
+            <div className="divide-y divide-gray-100">
+              {/* FILA 1: VENTA EN NEGATIVO */}
+              <div className={`px-3.5 py-2.5 flex items-center justify-between gap-3 ${politicas.permitir_venta_negativa_global ? 'bg-amber-50/35' : ''}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-bold text-gray-900 text-xs">Venta en Negativo</h3>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                      politicas.permitir_venta_negativa_global ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'
+                    }`}>
+                      {politicas.permitir_venta_negativa_global ? '⚡ AUTORIZADO' : '🔒 BLOQUEADO'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
+                    Permite vender en POS con stock ≤ 0; al ingresar la factura de compra física se compensa automáticamente (ej: -2 + 10 = +8).
                   </p>
                 </div>
 
@@ -1476,40 +1465,30 @@ export default function Inventario() {
                     setPoliticas(next);
                     handleSavePoliticasGlobal(next);
                   }}
-                  className={`w-12 h-7 flex items-center rounded-full p-1 cursor-pointer transition-colors duration-200 shrink-0 ${
+                  aria-label="Alternar venta en negativo"
+                  className={`w-10 h-5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors duration-200 shrink-0 ${
                     politicas.permitir_venta_negativa_global ? 'bg-amber-600' : 'bg-gray-300'
                   }`}
                 >
-                  <div className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform duration-200 ${
+                  <div className={`bg-white w-4 h-4 rounded-full shadow-xs transform transition-transform duration-200 ${
                     politicas.permitir_venta_negativa_global ? 'translate-x-5' : 'translate-x-0'
                   }`} />
                 </button>
               </div>
 
-              <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                <span className="text-gray-500 font-medium">Estado global:</span>
-                <span className={`font-black ${politicas.permitir_venta_negativa_global ? 'text-amber-700' : 'text-gray-700'}`}>
-                  {politicas.permitir_venta_negativa_global ? '⚡ AUTORIZADO' : '🔒 BLOQUEADO'}
-                </span>
-              </div>
-            </div>
-
-            {/* CARD 2: ALERTA DE STOCK NEGATIVO */}
-            <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
-              politicas.alerta_stock_negativo
-                ? 'bg-blue-50/60 border-blue-200 shadow-xs'
-                : 'bg-white border-gray-200'
-            }`}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1">
-                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                    Notificación en Caja
-                  </span>
-                  <h3 className="font-bold text-gray-900 text-sm mt-1.5 flex items-center gap-1.5">
-                    <span>Alerta Visual de Existencia Faltante</span>
-                  </h3>
-                  <p className="text-xs text-gray-500 mt-1 leading-snug">
-                    Muestra advertencia en color amarillo/naranja en el POS cuando un artículo se agregue o venda en números negativos para recordar al cajero que la compra está pendiente de cargar.
+              {/* FILA 2: ALERTA VISUAL */}
+              <div className={`px-3.5 py-2.5 flex items-center justify-between gap-3 ${politicas.alerta_stock_negativo ? 'bg-blue-50/30' : ''}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-bold text-gray-900 text-xs">Alerta Visual de Existencia Faltante</h3>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                      politicas.alerta_stock_negativo ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-600'
+                    }`}>
+                      {politicas.alerta_stock_negativo ? '🔔 ACTIVA' : 'SILENCIADA'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
+                    Muestra advertencia en POS cuando un artículo se vende en negativo para recordar cargar la compra pendiente.
                   </p>
                 </div>
 
@@ -1521,232 +1500,209 @@ export default function Inventario() {
                     setPoliticas(next);
                     handleSavePoliticasGlobal(next);
                   }}
-                  className={`w-12 h-7 flex items-center rounded-full p-1 cursor-pointer transition-colors duration-200 shrink-0 ${
+                  aria-label="Alternar alerta visual de existencia faltante"
+                  className={`w-10 h-5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors duration-200 shrink-0 ${
                     politicas.alerta_stock_negativo ? 'bg-blue-600' : 'bg-gray-300'
                   }`}
                 >
-                  <div className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform duration-200 ${
+                  <div className={`bg-white w-4 h-4 rounded-full shadow-xs transform transition-transform duration-200 ${
                     politicas.alerta_stock_negativo ? 'translate-x-5' : 'translate-x-0'
                   }`} />
                 </button>
               </div>
 
-              <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                <span className="text-gray-500 font-medium">Aviso en POS:</span>
-                <span className={`font-black ${politicas.alerta_stock_negativo ? 'text-blue-700' : 'text-gray-700'}`}>
-                  {politicas.alerta_stock_negativo ? '🔔 ACTIVA' : 'SILENCIADA'}
-                </span>
-              </div>
-            </div>
-
-            {/* CARD 3: DESCUENTO GLOBAL */}
-            <div className="p-4 sm:p-5 rounded-2xl border bg-white border-gray-200 shadow-xs flex flex-col justify-between">
+              {/* FILA 3: DESCUENTOS GLOBALES */}
               {(() => {
                 const globalDiscRule = getGlobalDiscountRule(politicas);
                 return (
-                  <>
-                    <div>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex-1">
-                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                            Margen Comercial
+                  <div className="px-3.5 py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-bold text-gray-900 text-xs">Política Global de Descuentos</h3>
+                          <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                            globalDiscRule.enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                          }`}>
+                            {globalDiscRule.label}
                           </span>
-                          <h3 className="font-bold text-gray-900 text-sm mt-1.5">
-                            Política Global de Descuentos
-                          </h3>
-                          <p className="text-xs text-gray-500 mt-1 leading-snug">
-                            Configura descuentos <strong>libres</strong>, con tope en <strong>porcentaje (%)</strong> o en <strong>córdobas (C$/ud)</strong> para artículos que hereden la regla global.
-                          </p>
                         </div>
+                        <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
+                          Define descuentos libres, tope en porcentaje (%) o en córdobas (C$/ud) para artículos que hereden la regla global.
+                        </p>
+                      </div>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextVal = !globalDiscRule.enabled;
-                            const next = { ...politicas, permitir_descuento_global: nextVal };
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextVal = !globalDiscRule.enabled;
+                          const next = { ...politicas, permitir_descuento_global: nextVal };
+                          setPoliticas(next);
+                          handleSavePoliticasGlobal(next);
+                        }}
+                        aria-label="Alternar política global de descuentos"
+                        className={`w-10 h-5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors duration-200 shrink-0 ${
+                          globalDiscRule.enabled ? 'bg-emerald-600' : 'bg-gray-300'
+                        }`}
+                      >
+                        <div className={`bg-white w-4 h-4 rounded-full shadow-xs transform transition-transform duration-200 ${
+                          globalDiscRule.enabled ? 'translate-x-5' : 'translate-x-0'
+                        }`} />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gray-50/80 px-2.5 py-1.5 rounded-lg border border-gray-100 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <label className="text-[10px] font-bold text-gray-600 uppercase whitespace-nowrap">Modalidad:</label>
+                        <select
+                          disabled={!globalDiscRule.enabled}
+                          value={globalDiscRule.rawType}
+                          onChange={(e) => {
+                            const next = { ...politicas, tipo_descuento_global: e.target.value };
                             setPoliticas(next);
                             handleSavePoliticasGlobal(next);
                           }}
-                          className={`w-12 h-7 flex items-center rounded-full p-1 cursor-pointer transition-colors duration-200 shrink-0 ${
-                            globalDiscRule.enabled ? 'bg-emerald-600' : 'bg-gray-300'
-                          }`}
+                          className="py-1 px-2 text-xs font-bold border border-gray-200 rounded-lg bg-white outline-none focus:border-emerald-500 disabled:bg-gray-100 disabled:text-gray-400 cursor-pointer"
                         >
-                          <div className={`bg-white w-5 h-5 rounded-full shadow-md transform transition-transform duration-200 ${
-                            globalDiscRule.enabled ? 'translate-x-5' : 'translate-x-0'
-                          }`} />
-                        </button>
+                          <option value="libre">✨ Descuento Libre</option>
+                          <option value="porcentaje">% Porcentaje Máximo</option>
+                          <option value="cordobas">💵 Córdobas Máx. (C$/ud)</option>
+                        </select>
                       </div>
 
-                      <div className="mt-3 space-y-2.5">
-                        <div>
-                          <label className="text-[11px] font-bold text-gray-700 uppercase block mb-1">Modalidad Global:</label>
-                          <select
-                            disabled={!globalDiscRule.enabled}
-                            value={globalDiscRule.rawType}
-                            onChange={(e) => {
-                              const next = { ...politicas, tipo_descuento_global: e.target.value };
-                              setPoliticas(next);
-                              handleSavePoliticasGlobal(next);
-                            }}
-                            className="w-full p-2 text-xs font-bold border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-emerald-500 disabled:bg-gray-100 disabled:text-gray-400 cursor-pointer"
-                          >
-                            <option value="libre">✨ Descuento Libre (Sin tope)</option>
-                            <option value="porcentaje">% Máximo en Porcentaje (%)</option>
-                            <option value="cordobas">💵 Máximo en Córdobas (C$/ud)</option>
-                          </select>
-                        </div>
-
-                        {globalDiscRule.enabled && globalDiscRule.rawType === 'porcentaje' && (
-                          <div className="flex items-center gap-2">
-                            <label className="text-xs font-bold text-gray-700 uppercase">Tope Global:</label>
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                value={politicas.descuento_maximo_global ?? 15}
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const val = raw === '' ? '' : Math.min(100, Math.max(0, Number(raw)));
-                                  setPoliticas({ ...politicas, descuento_maximo_global: val });
-                                }}
-                                onBlur={() => {
-                                  const clean = politicas.descuento_maximo_global === '' ? 15 : Math.min(100, Math.max(0, Number(politicas.descuento_maximo_global)));
-                                  const next = { ...politicas, descuento_maximo_global: clean };
-                                  setPoliticas(next);
-                                  handleSavePoliticasGlobal(next);
-                                }}
-                                className="w-16 p-1.5 text-center text-xs font-bold border border-gray-200 rounded-lg outline-none focus:border-emerald-500"
-                              />
-                              <span className="text-xs font-bold text-gray-500">%</span>
-                            </div>
-                          </div>
-                        )}
-
-                        {globalDiscRule.enabled && globalDiscRule.rawType === 'cordobas' && (
-                          <div className="flex items-center gap-2">
-                            <label className="text-xs font-bold text-gray-700 uppercase">Tope Global:</label>
-                            <div className="flex items-center gap-1">
-                              <span className="text-xs font-bold text-gray-500">C$</span>
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.5"
-                                value={politicas.descuento_maximo_cordobas_global ?? 50}
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const val = raw === '' ? '' : Math.max(0, Number(raw));
-                                  setPoliticas({ ...politicas, descuento_maximo_cordobas_global: val });
-                                }}
-                                onBlur={() => {
-                                  const clean = politicas.descuento_maximo_cordobas_global === '' ? 50 : Math.max(0, Number(politicas.descuento_maximo_cordobas_global));
-                                  const next = { ...politicas, descuento_maximo_cordobas_global: clean };
-                                  setPoliticas(next);
-                                  handleSavePoliticasGlobal(next);
-                                }}
-                                className="w-20 p-1.5 text-center text-xs font-bold border border-gray-200 rounded-lg outline-none focus:border-emerald-500"
-                              />
-                              <span className="text-[11px] font-bold text-gray-500">/ ud</span>
-                            </div>
-                          </div>
-                        )}
-
-                        {globalDiscRule.enabled && globalDiscRule.rawType === 'libre' && (
-                          <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-medium leading-snug">
-                            Sin límite fijo: el cajero puede rebajar en C$ o % libremente hasta el precio del artículo.
-                          </div>
-                        )}
-
-                        <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
+                      {globalDiscRule.enabled && globalDiscRule.rawType === 'porcentaje' && (
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-[10px] font-bold text-gray-600 uppercase">Tope:</label>
                           <input
-                            type="checkbox"
-                            checked={politicas.permitir_descuento_clientes_regulares !== false}
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={politicas.descuento_maximo_global ?? 15}
                             onChange={(e) => {
-                              const next = { ...politicas, permitir_descuento_clientes_regulares: e.target.checked };
+                              const raw = e.target.value;
+                              const val = raw === '' ? '' : Math.min(100, Math.max(0, Number(raw)));
+                              setPoliticas({ ...politicas, descuento_maximo_global: val });
+                            }}
+                            onBlur={() => {
+                              const clean = politicas.descuento_maximo_global === '' ? 15 : Math.min(100, Math.max(0, Number(politicas.descuento_maximo_global)));
+                              const next = { ...politicas, descuento_maximo_global: clean };
                               setPoliticas(next);
                               handleSavePoliticasGlobal(next);
                             }}
-                            className="mt-0.5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                            className="w-16 py-1 px-1.5 text-center text-xs font-bold border border-gray-200 rounded-lg bg-white outline-none focus:border-emerald-500"
                           />
-                          <span className="text-[11px] text-gray-600 leading-snug">
-                            Permitir descuentos manuales a <strong>clientes regulares registrados</strong> (sin descuento VIP fijo)
-                          </span>
-                        </label>
-                      </div>
-                    </div>
+                          <span className="text-xs font-bold text-gray-500">%</span>
+                        </div>
+                      )}
 
-                    <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between text-xs gap-2">
-                      <span className="text-gray-500 font-medium">Estado global:</span>
-                      <span className={`font-black text-right ${globalDiscRule.enabled ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {globalDiscRule.label}
-                      </span>
+                      {globalDiscRule.enabled && globalDiscRule.rawType === 'cordobas' && (
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-[10px] font-bold text-gray-600 uppercase">Tope:</label>
+                          <span className="text-xs font-bold text-gray-500">C$</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={politicas.descuento_maximo_cordobas_global ?? 50}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const val = raw === '' ? '' : Math.max(0, Number(raw));
+                              setPoliticas({ ...politicas, descuento_maximo_cordobas_global: val });
+                            }}
+                            onBlur={() => {
+                              const clean = politicas.descuento_maximo_cordobas_global === '' ? 50 : Math.max(0, Number(politicas.descuento_maximo_cordobas_global));
+                              const next = { ...politicas, descuento_maximo_cordobas_global: clean };
+                              setPoliticas(next);
+                              handleSavePoliticasGlobal(next);
+                            }}
+                            className="w-20 py-1 px-1.5 text-center text-xs font-bold border border-gray-200 rounded-lg bg-white outline-none focus:border-emerald-500"
+                          />
+                          <span className="text-[11px] font-bold text-gray-500">/ ud</span>
+                        </div>
+                      )}
+
+                      <label className="flex items-center gap-1.5 cursor-pointer select-none ml-auto">
+                        <input
+                          type="checkbox"
+                          checked={politicas.permitir_descuento_clientes_regulares !== false}
+                          onChange={(e) => {
+                            const next = { ...politicas, permitir_descuento_clientes_regulares: e.target.checked };
+                            setPoliticas(next);
+                            handleSavePoliticasGlobal(next);
+                          }}
+                          className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                        />
+                        <span className="text-[11px] text-gray-700 font-medium">
+                          Permitir a clientes regulares registrados
+                        </span>
+                      </label>
                     </div>
-                  </>
+                  </div>
                 );
               })()}
             </div>
           </div>
 
-          {/* ACCIONES MASIVAS */}
-          <div className="bg-gray-50 p-4 rounded-2xl border border-gray-200/80 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span className="text-xs font-black uppercase text-gray-600 tracking-wider flex items-center gap-1.5">
-                <Sparkles size={14} className="text-amber-600" />
-                Acciones Masivas Rápidas para el Catálogo ({products.length} productos)
-              </span>
-              <span className="text-[11px] text-gray-400">
-                Aplica la misma condición a todos los artículos en un solo clic
-              </span>
-            </div>
+          {/* ACCIONES MASIVAS COMPACTAS */}
+          <div className="bg-gray-50 px-3 py-2 rounded-xl border border-gray-200/80 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-black uppercase text-gray-600 tracking-wider flex items-center gap-1 shrink-0">
+              <Sparkles size={13} className="text-amber-600" />
+              Acciones masivas ({products.length}):
+            </span>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => handleBulkUpdatePolitica('heredar_todos')}
                 disabled={savingPoliticas}
-                className="px-3 py-1.5 bg-white hover:bg-gray-100 border border-gray-300 rounded-xl text-xs font-bold text-gray-700 shadow-2xs transition-colors flex items-center gap-1.5"
+                className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded-lg text-[11px] font-bold text-gray-700 transition-colors cursor-pointer"
+                title='Restablecer todos a "Heredar regla global" de venta en negativo'
               >
-                <span>🌐 Restablecer Todos a "Heredar Regla Global"</span>
+                🌐 Neg.: Heredar
               </button>
               <button
                 type="button"
                 onClick={() => handleBulkUpdatePolitica('permitir_todos')}
                 disabled={savingPoliticas}
-                className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl text-xs font-bold text-amber-800 shadow-2xs transition-colors flex items-center gap-1.5"
+                className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg text-[11px] font-bold text-amber-800 transition-colors cursor-pointer"
+                title="Permitir venta en negativo a todos los productos"
               >
-                <span>⚡ Permitir Venta en Negativo a Todos</span>
+                ⚡ Neg.: Permitir
               </button>
               <button
                 type="button"
                 onClick={() => handleBulkUpdatePolitica('bloquear_todos')}
                 disabled={savingPoliticas}
-                className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-xl text-xs font-bold text-rose-800 shadow-2xs transition-colors flex items-center gap-1.5"
+                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-lg text-[11px] font-bold text-rose-800 transition-colors cursor-pointer"
+                title="Bloquear venta en negativo a todos los productos"
               >
-                <span>🔒 Bloquear Venta en Negativo a Todos</span>
+                🔒 Neg.: Bloquear
               </button>
               <button
                 type="button"
                 onClick={() => handleBulkUpdatePolitica('heredar_descuentos_todos')}
                 disabled={savingPoliticas}
-                className="px-3 py-1.5 bg-white hover:bg-gray-100 border border-gray-300 rounded-xl text-xs font-bold text-gray-700 shadow-2xs transition-colors flex items-center gap-1.5"
+                className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded-lg text-[11px] font-bold text-gray-700 transition-colors cursor-pointer"
+                title="Descuento: todos heredar global"
               >
-                <span>🌐 Descuento: Todos Heredar Global</span>
+                🌐 Desc.: Heredar
               </button>
               <button
                 type="button"
                 onClick={() => handleBulkUpdatePolitica('descuento_libre_todos')}
                 disabled={savingPoliticas}
-                className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl text-xs font-bold text-emerald-800 shadow-2xs transition-colors flex items-center gap-1.5"
+                className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer"
+                title="Descuento libre a todos"
               >
-                <span>✨ Descuento Libre a Todos</span>
+                ✨ Desc.: Libre
               </button>
               <button
                 type="button"
                 onClick={() => handleBulkUpdatePolitica('bloquear_descuentos')}
                 disabled={savingPoliticas}
-                className="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 border border-gray-300 rounded-xl text-xs font-bold text-gray-800 shadow-2xs transition-colors flex items-center gap-1.5"
+                className="px-2.5 py-1 bg-gray-200 hover:bg-gray-300 border border-gray-300 rounded-lg text-[11px] font-bold text-gray-800 transition-colors cursor-pointer"
+                title="Bloquear descuentos a todos"
               >
-                <span>🚫 Bloquear Descuentos a Todos</span>
+                🚫 Desc.: Bloquear
               </button>
             </div>
           </div>

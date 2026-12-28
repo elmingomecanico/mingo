@@ -346,156 +346,149 @@ export default function CajasManager({ user }) {
   };
 
   return (
-    <div className="space-y-6">
-      
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h2 className="text-lg font-black text-gray-800 flex items-center gap-2">
-            <Store className="text-blue-600" size={20} />
-            Cajas Registradoras y Asignación de Vendedores
-          </h2>
-          <p className="text-xs text-gray-500">
-            Control gerencial de terminales físicas de cobro. Los vendedores sin caja asignada no pueden aperturar ni facturar.
-          </p>
-        </div>
+    <div className="space-y-3">
+      {/* Header compacto */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h2 className="text-sm font-black text-gray-800 flex items-center gap-1.5">
+          <Store className="text-blue-600" size={17} />
+          Cajas Registradoras ({cajas.length})
+        </h2>
 
         <button
           onClick={() => handleOpenModal()}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 shadow-md shadow-blue-200 transition-all active:scale-95"
+          className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
         >
-          <Plus size={16} /> Nueva Caja Registradora
+          <Plus size={14} /> Nueva Caja
         </button>
       </div>
 
-      {/* Grid de Cajas */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {loading ? (
-          <div className="col-span-full p-8 text-center text-gray-400 font-bold text-sm">
-            Cargando cajas registradoras...
-          </div>
-        ) : cajas.length === 0 ? (
-          <div className="col-span-full p-8 bg-gray-50 rounded-2xl border border-gray-200 text-center text-gray-500">
-            No hay cajas registradoras configuradas.
-          </div>
-        ) : (
-          cajas.map(c => {
-            const isActiva = c.estado === 'Activa';
-            const turnoActivo = turnosAbiertos[c.id];
-            const sucObj = sucursales.find(s => s.id === c.sucursal);
+      {/* Tabla compacta de Cajas */}
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead className="bg-slate-800 text-white text-[10px] font-bold uppercase tracking-wider">
+              <tr>
+                <th className="px-2.5 py-2 whitespace-nowrap">Código</th>
+                <th className="px-2.5 py-2 whitespace-nowrap">Caja</th>
+                <th className="px-2.5 py-2 whitespace-nowrap hidden md:table-cell">Sucursal</th>
+                <th className="px-2.5 py-2 whitespace-nowrap">Turno en Vivo</th>
+                <th className="px-2.5 py-2 whitespace-nowrap">Vendedor / Cajero</th>
+                <th className="px-2.5 py-2 text-center whitespace-nowrap">Estado</th>
+                <th className="px-2.5 py-2 text-right whitespace-nowrap">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 text-xs">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-gray-400 font-bold">
+                    Cargando cajas registradoras...
+                  </td>
+                </tr>
+              ) : cajas.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-gray-500">
+                    No hay cajas registradoras configuradas.
+                  </td>
+                </tr>
+              ) : (
+                cajas.map(c => {
+                  const isActiva = c.estado === 'Activa';
+                  const turnoActivo = turnosAbiertos[c.id];
+                  const sucObj = sucursales.find(s => s.id === c.sucursal);
 
-            return (
-              <div 
-                key={c.id} 
-                className={`bg-white rounded-2xl p-5 border transition-all ${
-                  isActiva ? 'border-gray-200 shadow-sm hover:border-blue-300' : 'border-gray-200 bg-gray-50/70 opacity-75'
-                }`}
-              >
-                {/* Encabezado de la tarjeta */}
-                <div className="flex justify-between items-start mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className="p-2.5 bg-blue-50 text-blue-700 rounded-xl font-mono font-black text-xs">
-                      {c.codigo || c.id}
-                    </span>
-                    <div>
-                      <h3 className="font-black text-gray-800 text-sm leading-tight">{c.nombre}</h3>
-                      <span className="text-[11px] font-bold text-gray-500 flex items-center gap-1 mt-0.5">
-                        <Building2 size={12} className="text-gray-400" />
-                        {sucObj ? sucObj.nombre : c.sucursal}
-                      </span>
-                    </div>
-                  </div>
-
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                    isActiva ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
-                  }`}>
-                    {c.estado}
-                  </span>
-                </div>
-
-                {/* Estado de Turno en Vivo */}
-                <div className="mb-3 p-2.5 rounded-xl bg-gray-50 border border-gray-100">
-                  {turnoActivo ? (
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-1.5 text-emerald-700 font-bold">
-                        <LockOpen size={14} className="text-emerald-600 animate-pulse" />
-                        <span>Turno Abierto ({turnoActivo.numero_turno})</span>
-                      </div>
-                      <span className="text-[11px] text-gray-600">
-                        {turnoActivo.cajero_nombre}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between text-xs text-gray-500">
-                      <div className="flex items-center gap-1.5">
-                        <Lock size={14} className="text-gray-400" />
-                        <span>Caja Cerrada (Sin turno activo)</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Usuario / Vendedor Asignado */}
-                <div className="mb-4 space-y-1">
-                  <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-                    Vendedor / Cajero Asignado
-                  </label>
-                  <select
-                    value={c.usuario_asignado_id || ''}
-                    onChange={(e) => handleQuickAssign(c, e.target.value)}
-                    className="w-full text-xs font-bold p-2 border border-gray-200 rounded-xl bg-white text-gray-800 outline-none focus:border-blue-500"
-                  >
-                    <option value="">🚫 Sin Asignar (Nadie puede operar)</option>
-                    {usuarios.map(u => (
-                      <option key={u.id} value={u.id}>
-                        👤 {u.nombre_completo || u.usuario} ({u.rol || 'Vendedor'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {c.descripcion && (
-                  <p className="text-[11px] text-gray-500 italic mb-4 line-clamp-2">
-                    "{c.descripcion}"
-                  </p>
-                )}
-
-                {/* Acciones */}
-                <div className="pt-3 border-t border-gray-100 flex justify-between items-center text-xs">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleEstado(c)}
-                    className={`font-bold transition-colors ${
-                      isActiva ? 'text-amber-700 hover:text-amber-900' : 'text-emerald-700 hover:text-emerald-900'
-                    }`}
-                  >
-                    {isActiva ? 'Desactivar' : 'Reactivar'}
-                  </button>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenModal(c)}
-                      className="text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1 p-1 hover:bg-blue-50 rounded-lg transition-colors"
-                    >
-                      <Edit2 size={14} /> Editar
-                    </button>
-                    {isAdminOrSuper && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCaja(c)}
-                        className="text-red-500 hover:text-red-700 p-1 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                        title="Desactivar / Eliminar Caja"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })
-        )}
+                  return (
+                    <tr key={c.id} className={`hover:bg-blue-50/40 transition-colors ${!isActiva ? 'opacity-65 bg-gray-50/60' : ''}`}>
+                      <td className="px-2.5 py-1.5 whitespace-nowrap">
+                        <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded font-mono font-black text-[11px]">
+                          {c.codigo || c.id}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        <span className="font-bold text-gray-800 block leading-tight truncate max-w-[200px]" title={c.nombre}>{c.nombre}</span>
+                        {c.descripcion && (
+                          <span className="text-[10px] text-gray-400 italic block truncate max-w-[200px]" title={c.descripcion}>
+                            {c.descripcion}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-1.5 whitespace-nowrap hidden md:table-cell text-gray-600">
+                        <span className="inline-flex items-center gap-1">
+                          <Building2 size={12} className="text-gray-400 shrink-0" />
+                          {sucObj ? (sucObj.short || sucObj.nombre) : c.sucursal}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5 whitespace-nowrap">
+                        {turnoActivo ? (
+                          <div className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                            <LockOpen size={11} className="text-emerald-600 shrink-0" />
+                            <span>{turnoActivo.numero_turno}</span>
+                            <span className="font-normal text-gray-600 hidden lg:inline">· {turnoActivo.cajero_nombre}</span>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
+                            <Lock size={11} /> Cerrada
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-1.5">
+                        <select
+                          value={c.usuario_asignado_id || ''}
+                          onChange={(e) => handleQuickAssign(c, e.target.value)}
+                          className="w-full max-w-[210px] text-[11px] font-bold py-1 px-1.5 border border-gray-200 rounded-lg bg-white text-gray-800 outline-none focus:border-blue-500 cursor-pointer"
+                        >
+                          <option value="">🚫 Sin Asignar</option>
+                          {usuarios.map(u => (
+                            <option key={u.id} value={u.id}>
+                              {u.nombre_completo || u.usuario} ({u.rol || 'Vendedor'})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                          isActiva ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
+                        }`}>
+                          {c.estado}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleEstado(c)}
+                            className={`text-[11px] font-bold px-2 py-1 rounded-lg transition-colors cursor-pointer ${
+                              isActiva ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {isActiva ? 'Desactivar' : 'Reactivar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenModal(c)}
+                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                            title="Editar caja"
+                          >
+                            <Edit2 size={14} />
+                          </button>
+                          {isAdminOrSuper && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCaja(c)}
+                              className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                              title="Desactivar / Eliminar Caja"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Modal Crear / Editar Caja */}
