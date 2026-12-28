@@ -22,6 +22,7 @@ import {
 import { normPersonText } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, formatSucursalShort, formatSucursalLabel, formatDateTimeNI, formatDateNI } from '../utils/dateUtils';
 import { sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
+import { can, canAny } from '../utils/routePermissions';
 import SupervisorAuthModal from './SupervisorAuthModal';
 
 export default function POSOperationsModal({
@@ -108,7 +109,7 @@ export default function POSOperationsModal({
     fecha_vencimiento: ''
   });
 
-  const isPrivilegedUser = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const isPrivilegedUser = can(user, 'autorizar.supervisor_pos');
   const cajeroNombre = user?.nombre_completo || user?.usuario || 'Caja POS';
 
   useEffect(() => {
@@ -220,12 +221,15 @@ export default function POSOperationsModal({
     };
   }, [isOpen]);
 
-  const requireSupervisorAuth = (title, description, callback) => {
-    if (isPrivilegedUser) {
+  const requireSupervisorAuth = (title, description, callback, directPerm = null) => {
+    const allowedDirectly = directPerm
+      ? (Array.isArray(directPerm) ? canAny(user, directPerm) : can(user, directPerm))
+      : isPrivilegedUser;
+    if (isPrivilegedUser || allowedDirectly) {
       callback({
         id: user?.id || null,
         usuario: user?.usuario || '',
-        nombre_completo: user?.nombre_completo || user?.usuario || 'Administrador',
+        nombre_completo: user?.nombre_completo || user?.usuario || 'Supervisor',
         rol: user?.rol
       });
       return;
@@ -604,7 +608,8 @@ export default function POSOperationsModal({
         } finally {
           setSubmitting(false);
         }
-      }
+      },
+      ['cxp.abonar', 'pos.abonos_pos']
     );
   };
 
@@ -719,7 +724,8 @@ export default function POSOperationsModal({
         } finally {
           setSubmitting(false);
         }
-      }
+      },
+      'pos.devoluciones'
     );
   };
 
@@ -748,7 +754,8 @@ export default function POSOperationsModal({
         } finally {
           setSubmitting(false);
         }
-      }
+      },
+      'pos.anular_factura'
     );
   };
 
@@ -877,7 +884,8 @@ export default function POSOperationsModal({
         } finally {
           setSubmitting(false);
         }
-      }
+      },
+      'pos.deudas_manuales'
     );
   };
 

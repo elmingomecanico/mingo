@@ -23,6 +23,7 @@ import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, toNicaraguaDateTimeInput } from '../utils/dateUtils';
 import { isCashInflowMovement, recalculateTurnoTotals, getSelectableTurnos, paySupplierCxP } from '../utils/cashTurnoService';
 import { round2, sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
+import { can } from '../utils/routePermissions';
 import {
   getDefaultCategoriesState,
   subscribeAccountingCategories,
@@ -39,19 +40,45 @@ export default function Contabilidad() {
   const { confirm, confirmWithReason } = useConfirm();
   const { user, sucursalActiva } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const canFlujo = can(user, 'contabilidad.ver');
+  const canBancos = can(user, 'contabilidad.bancos');
+  const canApertura = can(user, 'contabilidad.asiento_apertura');
+  const canResultados = can(user, 'contabilidad.estado_resultados');
+  const canCategorias = can(user, 'contabilidad.categorias');
+  const canCxp = can(user, 'cxp.ver');
+  const canCrearMov = can(user, 'contabilidad.crear_movimiento');
+  const canEditDelMov = can(user, 'contabilidad.editar_eliminar_movimiento');
+  const canAbonarCxp = can(user, 'cxp.abonar');
+  const canCrearCxp = can(user, 'cxp.crear_manual');
+
+  const allowedContabTabs = React.useMemo(() => {
+    const t = [];
+    if (canFlujo) t.push('flujo');
+    if (canBancos) t.push('bancos');
+    if (canApertura) t.push('apertura');
+    if (canResultados) t.push('resultados');
+    if (canCategorias) t.push('categorias');
+    if (canCxp) t.push('cxp');
+    return t;
+  }, [canFlujo, canBancos, canApertura, canResultados, canCategorias, canCxp]);
+
   const urlTab = searchParams.get('tab');
-  const [activeTab, setActiveTabState] = useState(() =>
-    VALID_CONTAB_TABS.includes(urlTab) ? urlTab : 'flujo'
-  );
+  const [activeTab, setActiveTabState] = useState(() => {
+    if (VALID_CONTAB_TABS.includes(urlTab) && allowedContabTabs.includes(urlTab)) return urlTab;
+    return allowedContabTabs[0] || (canCxp ? 'cxp' : 'flujo');
+  });
   const setActiveTab = (tab) => {
+    if (!allowedContabTabs.includes(tab)) return;
     setActiveTabState(tab);
     setSearchParams(tab === 'flujo' ? {} : { tab }, { replace: true });
   };
   useEffect(() => {
-    if (VALID_CONTAB_TABS.includes(urlTab) && urlTab !== activeTab) {
-      setActiveTabState(urlTab);
+    if (urlTab && VALID_CONTAB_TABS.includes(urlTab) && allowedContabTabs.includes(urlTab)) {
+      if (urlTab !== activeTab) setActiveTabState(urlTab);
+    } else if (allowedContabTabs.length > 0 && !allowedContabTabs.includes(activeTab)) {
+      setActiveTabState(allowedContabTabs[0]);
     }
-  }, [urlTab]);
+  }, [urlTab, allowedContabTabs, activeTab]);
   
   // Datos desde Firebase
   const [movimientos, setMovimientos] = useState([]);
@@ -1887,88 +1914,102 @@ export default function Contabilidad() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            onClick={() => {
-              setMovTipo('Ingreso');
-              setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Ingreso')[0] || '', origen_efectivo: '', id_turno: '' }));
-              setIsMovModalOpen(true);
-            }}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
-          >
-            <Plus size={14} />
-            Entrada
-          </button>
+          {canCrearMov && (
+            <>
+              <button
+                onClick={() => {
+                  setMovTipo('Ingreso');
+                  setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Ingreso')[0] || '', origen_efectivo: '', id_turno: '' }));
+                  setIsMovModalOpen(true);
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+              >
+                <Plus size={14} />
+                Entrada
+              </button>
 
-          <button
-            onClick={() => {
-              setMovTipo('Egreso');
-              setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Egreso')[0] || '', origen_efectivo: '', id_turno: '' }));
-              setIsMovModalOpen(true);
-            }}
-            className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
-          >
-            <Minus size={14} />
-            Salida / Gasto
-          </button>
+              <button
+                onClick={() => {
+                  setMovTipo('Egreso');
+                  setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Egreso')[0] || '', origen_efectivo: '', id_turno: '' }));
+                  setIsMovModalOpen(true);
+                }}
+                className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+              >
+                <Minus size={14} />
+                Salida / Gasto
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       {/* PESTAÑAS COMPACTAS SIN SCROLLBAR HORIZONTAL */}
       {activeTab !== 'cxp' && (
         <div className="flex flex-wrap gap-1 border-b border-gray-200 pb-1.5">
-          <button
-            onClick={() => setActiveTab('flujo')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'flujo' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
-          >
-            <FileText size={14} />
-            Libro Diario
-          </button>
+          {canFlujo && (
+            <button
+              onClick={() => setActiveTab('flujo')}
+              className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'flujo' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
+            >
+              <FileText size={14} />
+              Libro Diario
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('bancos')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'bancos' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
-          >
-            <Landmark size={14} />
-            Bancos
-            {cuentasBancarias.length > 0 && (
-              <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'bancos' ? 'bg-white/25 text-white' : 'bg-blue-100 text-blue-700'}`}>
-                {cuentasBancarias.length}
-              </span>
-            )}
-          </button>
+          {canBancos && (
+            <button
+              onClick={() => setActiveTab('bancos')}
+              className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'bancos' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
+            >
+              <Landmark size={14} />
+              Bancos
+              {cuentasBancarias.length > 0 && (
+                <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'bancos' ? 'bg-white/25 text-white' : 'bg-blue-100 text-blue-700'}`}>
+                  {cuentasBancarias.length}
+                </span>
+              )}
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('apertura')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'apertura' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
-          >
-            <Scale size={14} />
-            Apertura
-            {asientoApertura ? (
-              <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'apertura' ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
-                ✓
-              </span>
-            ) : (
-              <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'apertura' ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-700'}`}>
-                !
-              </span>
-            )}
-          </button>
+          {canApertura && (
+            <button
+              onClick={() => setActiveTab('apertura')}
+              className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'apertura' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
+            >
+              <Scale size={14} />
+              Apertura
+              {asientoApertura ? (
+                <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'apertura' ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
+                  ✓
+                </span>
+              ) : (
+                <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'apertura' ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-700'}`}>
+                  !
+                </span>
+              )}
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('resultados')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'resultados' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
-          >
-            <PieChart size={14} />
-            Resultados
-          </button>
+          {canResultados && (
+            <button
+              onClick={() => setActiveTab('resultados')}
+              className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'resultados' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
+            >
+              <PieChart size={14} />
+              Resultados
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('categorias')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'categorias' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
-          >
-            <Tag size={14} />
-            Categorías
-          </button>
+          {canCategorias && (
+            <button
+              onClick={() => setActiveTab('categorias')}
+              className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'categorias' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
+            >
+              <Tag size={14} />
+              Categorías
+            </button>
+          )}
         </div>
       )}
 
@@ -2144,7 +2185,7 @@ export default function Contabilidad() {
                             )}
                           </td>
                           <td className="px-3 py-2.5 text-center sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
-                            {isSuperAdmin ? (
+                            {canEditDelMov ? (
                               <div className="inline-flex items-center gap-1">
                                 {t.esManual && (
                                   <>
@@ -2293,13 +2334,15 @@ export default function Contabilidad() {
               >
                 {cxpMostrarTodasPendientes ? 'Pendientes + período' : 'Solo período'}
               </button>
-              <button
-                type="button"
-                onClick={openCreateNewCxp}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <BookOpen size={14} /> + Deuda / Cuaderno
-              </button>
+              {canCrearCxp && (
+                <button
+                  type="button"
+                  onClick={openCreateNewCxp}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <BookOpen size={14} /> + Deuda / Cuaderno
+                </button>
+              )}
             </div>
           </div>
 
@@ -2413,7 +2456,7 @@ export default function Contabilidad() {
                           </td>
                           <td className="px-2.5 py-2.5 text-center sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
-                              {isPendiente && (
+                              {isPendiente && canAbonarCxp && (
                                 <button
                                   onClick={() => {
                                     setAbonoModal(item);
@@ -2432,7 +2475,7 @@ export default function Contabilidad() {
                                   Abonar
                                 </button>
                               )}
-                              {isManual && (
+                              {isManual && canCrearCxp && (
                                 <>
                                   <button
                                     type="button"
@@ -2442,7 +2485,7 @@ export default function Contabilidad() {
                                   >
                                     <Edit2 size={14} />
                                   </button>
-                                  {(isSuperAdmin || user?.rol === 'Administrador') && (
+                                  {(isSuperAdmin || canEditDelMov) && (
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteManualCxp(item)}

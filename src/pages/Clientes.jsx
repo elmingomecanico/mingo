@@ -11,6 +11,7 @@ import {
 import toast from 'react-hot-toast';
 import { validateClienteDeletion, buildClienteMergePlan, executeClienteMerge, logSystemAudit } from '../utils/integrityService';
 import { useAuth } from '../context/AuthContext';
+import { can } from '../utils/routePermissions';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import { useConfirm } from '../context/ConfirmContext';
 import { findMatchingEmployeeForClient, normPersonText } from '../utils/clientEmployeeMatch';
@@ -27,7 +28,9 @@ const defaultMetodosDescuento = {
 export default function Clientes() {
   const { confirm } = useConfirm();
   const { user } = useAuth();
-  const canMerge = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const canMerge = can(user, 'clientes.unificar');
+  const canEditCli = can(user, 'clientes.crear_editar');
+  const canDelCli = can(user, 'clientes.eliminar');
   const [mergeSource, setMergeSource] = useState(null);
   const [mergeTarget, setMergeTarget] = useState(null);
   const [mergePlan, setMergePlan] = useState(null);
@@ -587,14 +590,16 @@ export default function Clientes() {
               <UserCheck size={13} />
               Empleados ({counts.empleadosCount})
             </button>
-            <button 
-              type="button"
-              onClick={() => handleOpenModal()}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs shrink-0 cursor-pointer"
-            >
-              <Plus size={16} />
-              Nuevo Cliente
-            </button>
+            {canEditCli && (
+              <button 
+                type="button"
+                onClick={() => handleOpenModal()}
+                className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs shrink-0 cursor-pointer"
+              >
+                <Plus size={16} />
+                Nuevo Cliente
+              </button>
+            )}
           </div>
         </div>
 
@@ -749,20 +754,24 @@ export default function Clientes() {
                                 <GitMerge size={16} />
                               </button>
                             )}
-                            <button 
-                              onClick={() => handleOpenModal(cliente, 'datos')} 
-                              className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer"
-                              title="Editar privilegios y condiciones"
-                            >
-                              <Edit2 size={16} />
-                            </button>
-                            <button 
-                              onClick={() => handleDelete(cliente.id, cliente.nombre)} 
-                              className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer"
-                              title="Eliminar cliente"
-                            >
-                              <Trash2 size={16} />
-                            </button>
+                            {canEditCli && (
+                              <button 
+                                onClick={() => handleOpenModal(cliente, 'datos')} 
+                                className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer"
+                                title="Editar privilegios y condiciones"
+                              >
+                                <Edit2 size={16} />
+                              </button>
+                            )}
+                            {canDelCli && (
+                              <button 
+                                onClick={() => handleDelete(cliente.id, cliente.nombre)} 
+                                className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer"
+                                title="Eliminar cliente"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>

@@ -10,6 +10,7 @@ import { downloadSanitizedBackup } from '../utils/exportUtils';
 import { logSystemAudit } from '../utils/integrityService';
 import { useAuth } from '../context/AuthContext';
 import { APP_FEATURE_FLAGS } from '../config/appConfig';
+import { can } from '../utils/routePermissions';
 import BranchManager from '../components/catalogos/BranchManager';
 import PrintFormatEditor from '../components/catalogos/PrintFormatEditor';
 import ConsecutivosManager from '../components/catalogos/ConsecutivosManager';
@@ -23,8 +24,8 @@ import SeguridadFase1Manager from '../components/catalogos/SeguridadFase1Manager
 
 export default function Catalogos() {
   const { user } = useAuth();
-  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const isSuperAdmin = user?.rol === 'SuperAdmin';
+  const canAudit = can(user, 'config.auditoria.ver');
   const [searchParams, setSearchParams] = useSearchParams();
   const tabBarRef = useRef(null);
   const [maxVisibleTabs, setMaxVisibleTabs] = useState(7);
@@ -53,79 +54,97 @@ export default function Catalogos() {
     }
   };
 
-  const tabs = useMemo(() => [
-    {
-      id: 'sucursales',
-      name: 'Sucursales',
-      icon: <Building2 size={14} />,
-      desc: 'Administración de sedes, encargados, direcciones y prefijos de sucursal.'
-    },
-    {
-      id: 'cajas',
-      name: 'Cajas',
-      icon: <Store size={14} />,
-      desc: 'Gestión de terminales de cobro, asignación de vendedores y control de turnos.'
-    },
-    {
-      id: 'tasa_cambio',
-      name: 'Moneda',
-      icon: <DollarSign size={14} className="text-emerald-500" />,
-      desc: 'Tasa oficial USD/NIO, parámetros cambiarios y bimonetarios del ERP.'
-    },
-    {
-      id: 'impresion',
-      name: 'Impresión',
-      icon: <Printer size={14} />,
-      desc: 'Editor WYSIWYG de tickets térmicos (80mm/58mm), encabezados y garantías.'
-    },
-    {
-      id: 'consecutivos',
-      name: 'Folios',
-      icon: <Hash size={14} />,
-      desc: 'Reglas de correlativos de factura, numeración inicial y formato de códigos visibles.'
-    },
-    {
-      id: 'notificaciones',
-      name: 'Correos',
-      icon: <Mail size={14} className="text-blue-500" />,
-      desc: 'Alertas automáticas por correo para entradas, salidas, traspasos y entregas.'
-    },
-    {
-      id: 'tienda_online',
-      name: 'Tienda Online',
-      icon: <Globe size={14} className="text-indigo-500" />,
-      desc: 'Controla qué información ve el público en la tienda en línea (precios, existencias, servicios, WhatsApp).'
-    },
-    ...(isSuperAdmin && APP_FEATURE_FLAGS.SHOW_DEV_TOOLS
-      ? [{
-          id: 'seguridad',
-          name: 'Seguridad',
-          icon: <ShieldCheck size={14} className="text-rose-500" />,
-          desc: 'Migración a Firebase Authentication, verificación de variables R2 en Cloudflare Pages y preparación para Paso B.'
-        }]
-      : []),
-    ...(isAdminOrSuper
-      ? [{
-          id: 'auditoria',
-          name: 'Auditoría',
-          icon: <ShieldCheck size={14} className="text-emerald-500" />,
-          desc: 'Registro inmutable de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.'
-        }]
-      : []),
-    ...(APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS
-      ? [{
-          id: 'mantenimiento',
-          name: 'Puesta a Cero',
-          icon: <Wrench size={14} className="text-amber-500" />,
-          desc: 'Purga de transacciones de prueba, puesta a cero de existencias y auditoría de códigos duplicados.'
-        }]
-      : [])
-  ], [isAdminOrSuper, isSuperAdmin]);
+  const tabs = useMemo(() => {
+    const canAllCfg = can(user, 'config.ver');
+    const items = [];
+    if (canAllCfg || can(user, 'config.sucursales')) {
+      items.push({
+        id: 'sucursales',
+        name: 'Sucursales',
+        icon: <Building2 size={14} />,
+        desc: 'Administración de sedes, encargados, direcciones y prefijos de sucursal.'
+      });
+    }
+    if (canAllCfg || can(user, 'config.cajas')) {
+      items.push({
+        id: 'cajas',
+        name: 'Cajas',
+        icon: <Store size={14} />,
+        desc: 'Gestión de terminales de cobro, asignación de vendedores y control de turnos.'
+      });
+    }
+    if (canAllCfg || can(user, 'config.moneda')) {
+      items.push({
+        id: 'tasa_cambio',
+        name: 'Moneda',
+        icon: <DollarSign size={14} className="text-emerald-500" />,
+        desc: 'Tasa oficial USD/NIO, parámetros cambiarios y bimonetarios del ERP.'
+      });
+    }
+    if (canAllCfg || can(user, 'config.impresion')) {
+      items.push({
+        id: 'impresion',
+        name: 'Impresión',
+        icon: <Printer size={14} />,
+        desc: 'Editor WYSIWYG de tickets térmicos (80mm/58mm), encabezados y garantías.'
+      });
+    }
+    if (canAllCfg || can(user, 'config.folios')) {
+      items.push({
+        id: 'consecutivos',
+        name: 'Folios',
+        icon: <Hash size={14} />,
+        desc: 'Reglas de correlativos de factura, numeración inicial y formato de códigos visibles.'
+      });
+    }
+    if (canAllCfg || can(user, 'config.notificaciones')) {
+      items.push({
+        id: 'notificaciones',
+        name: 'Correos',
+        icon: <Mail size={14} className="text-blue-500" />,
+        desc: 'Alertas automáticas por correo para entradas, salidas, traspasos y entregas.'
+      });
+    }
+    if (canAllCfg || can(user, 'config.tienda_online')) {
+      items.push({
+        id: 'tienda_online',
+        name: 'Tienda Online',
+        icon: <Globe size={14} className="text-indigo-500" />,
+        desc: 'Controla qué información ve el público en la tienda en línea (precios, existencias, servicios, WhatsApp).'
+      });
+    }
+    if (isSuperAdmin && APP_FEATURE_FLAGS.SHOW_DEV_TOOLS) {
+      items.push({
+        id: 'seguridad',
+        name: 'Seguridad',
+        icon: <ShieldCheck size={14} className="text-rose-500" />,
+        desc: 'Migración a Firebase Authentication, verificación de variables R2 en Cloudflare Pages y preparación para Paso B.'
+      });
+    }
+    if (canAudit) {
+      items.push({
+        id: 'auditoria',
+        name: 'Auditoría',
+        icon: <ShieldCheck size={14} className="text-emerald-500" />,
+        desc: 'Registro inmutable de anulaciones, eliminaciones, desactivaciones y autorizaciones sensibles.'
+      });
+    }
+    if (APP_FEATURE_FLAGS.SHOW_FACTORY_RESET_TOOLS && isSuperAdmin) {
+      items.push({
+        id: 'mantenimiento',
+        name: 'Puesta a Cero',
+        icon: <Wrench size={14} className="text-amber-500" />,
+        desc: 'Purga de transacciones de prueba, puesta a cero de existencias y auditoría de códigos duplicados.'
+      });
+    }
+    return items;
+  }, [user, canAudit, isSuperAdmin]);
 
   const validTabIds = useMemo(() => tabs.map(t => t.id), [tabs]);
 
   const resolveTabFromUrl = (rawTab) => {
-    return rawTab && validTabIds.includes(rawTab) ? rawTab : 'sucursales';
+    if (rawTab && validTabIds.includes(rawTab)) return rawTab;
+    return validTabIds[0] || 'sucursales';
   };
 
   const [activeTab, setActiveTab] = useState(() => resolveTabFromUrl(searchParams.get('tab')));
@@ -167,7 +186,7 @@ export default function Catalogos() {
     }
   };
 
-  const isAuditView = activeTab === 'auditoria' && isAdminOrSuper;
+  const isAuditView = activeTab === 'auditoria' && canAudit;
   const visibleConfigTabs = tabs.filter(t => t.id !== 'auditoria');
   const currentTabMeta = tabs.find(t => t.id === activeTab) || tabs[0];
   const primaryTabs = visibleConfigTabs.slice(0, maxVisibleTabs);
@@ -286,7 +305,7 @@ export default function Catalogos() {
                 <span className="hidden md:inline">{backingUp ? 'Generando...' : 'Respaldo JSON'}</span>
               </button>
             )}
-            {isAdminOrSuper && (
+            {can(user, 'productos.reglas.configurar') && (
               <Link
                 to="/inventario?tab=politicas"
                 className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"

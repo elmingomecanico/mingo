@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { can } from '../utils/routePermissions';
 import { registrarPendienteEntrega, procesarDespachoEntrega } from '../utils/entregasService';
 import DeliveryOrderPrinter from '../components/inventario/DeliveryOrderPrinter';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
@@ -16,6 +17,8 @@ import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function PendientesEntrega() {
   const { user, sucursalActiva } = useAuth();
+  const canRegistrarEntrega = can(user, 'entregas.registrar');
+  const canDespacharEntrega = can(user, 'entregas.despachar');
   const [registros, setRegistros] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -279,6 +282,9 @@ export default function PendientesEntrega() {
   // Guardar nuevo registro manual
   const handleSaveNewRecord = async (e) => {
     e.preventDefault();
+    if (!canRegistrarEntrega) {
+      return toast.error('No tienes permiso para registrar entregas en custodia.');
+    }
     if (isSubmitting) return;
     if (!newForm.cliente_nombre.trim()) return toast.error('Ingresa el nombre del cliente.');
     if (newForm.items.length === 0) return toast.error('Agrega al menos un repuesto al registro.');
@@ -530,7 +536,7 @@ export default function PendientesEntrega() {
                       </span>
                     </div>
 
-                    {!isCompleted && (
+                    {!isCompleted && canDespacharEntrega && (
                       <button
                         onClick={() => handleOpenDespacho(record)}
                         className="bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-sm shadow-emerald-600/20 transition-all cursor-pointer"

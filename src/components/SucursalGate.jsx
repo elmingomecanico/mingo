@@ -3,6 +3,7 @@ import { ref, get } from 'firebase/database';
 import { Store, MapPin, Building2 } from 'lucide-react';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { can } from '../utils/routePermissions';
 
 /**
  * Obliga a los usuarios con acceso a más de una sucursal (SuperAdmin, multisucursal
@@ -58,7 +59,7 @@ export default function SucursalGate({ forceOpen = false, onClose }) {
       const multi = Boolean(
         fresh.rol === 'SuperAdmin' ||
         fresh.permite_multisucursal ||
-        fresh.permisos?.includes('FACTURAR_MULTISUCURSAL') ||
+        can(fresh, 'pos.multisucursal') ||
         tieneCaja
       ) && lista.length > 1;
 

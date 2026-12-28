@@ -32,6 +32,7 @@ import { formatTimeNI, formatDateNI } from '../utils/dateUtils';
 import { normalizePaymentMethod } from '../utils/cashTurnoService';
 import { logSystemAudit } from '../utils/integrityService';
 import { round2, sanitizeDecimalInput, parseDecimalInput, formatDecimalUS } from '../utils/numberUtils';
+import { can, canAny } from '../utils/routePermissions';
 import {
   resolveProductDiscountRule,
   calculateMaxDiscountAmount,
@@ -239,6 +240,9 @@ export default function POS() {
   }, []);
 
   const handleSaveCotizacion = async () => {
+    if (!canCotizacionesPos) {
+      return toast.error('No tienes permiso para guardar cotizaciones.');
+    }
     if (savingCotizacion) return;
     if (!cart || cart.length === 0) {
       return toast.error('Agrega al menos un artículo para guardar la cotización.');
@@ -435,13 +439,19 @@ export default function POS() {
     user?.id_caja_asignada
   );
 
+  const effectivePosUser = currentUserRealtime || user;
+  const canEditExchangeRate = canAny(effectivePosUser, ['pos.cambiar_tasa', 'config.moneda']);
+  const canFacturarPos = can(effectivePosUser, 'pos.facturar');
+  const canCotizacionesPos = can(effectivePosUser, 'pos.cotizaciones');
+  const canAbrirCerrarCaja = can(effectivePosUser, 'pos.abrir_cerrar_caja');
+  const canMovimientosCaja = can(effectivePosUser, 'pos.movimientos_caja');
+  const canManualDiscountPerm = can(effectivePosUser, 'pos.descuento_manual') || can(effectivePosUser, 'pos.descuento_libre');
+
   const puedeFacturarMultisucursal = Boolean(
-    currentUserRealtime?.rol === 'SuperAdmin' ||
+    can(currentUserRealtime, 'pos.multisucursal') ||
+    can(user, 'pos.multisucursal') ||
     currentUserRealtime?.permite_multisucursal ||
-    currentUserRealtime?.permisos?.includes('FACTURAR_MULTISUCURSAL') ||
-    user?.rol === 'SuperAdmin' ||
     user?.permite_multisucursal ||
-    user?.permisos?.includes('FACTURAR_MULTISUCURSAL') ||
     tieneCajaAsignada
   );
 
@@ -818,7 +828,7 @@ export default function POS() {
 
   // Determinación estricta y blindada del descuento de un ítem según políticas globales, de producto y nivel de cliente:
   const allowRegularClientDiscount = politicasInventario?.permitir_descuento_clientes_regulares !== false;
-  const canManualDiscount = isMostrador || (!hasPrivilegios && allowRegularClientDiscount);
+  const canManualDiscount = canManualDiscountPerm && (isMostrador || (!hasPrivilegios && allowRegularClientDiscount));
 
   const getItemDiscount = (item) => {
     const itemTotal = getItemGrossSubtotal(item);
@@ -2444,7 +2454,7 @@ export default function POS() {
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold text-gray-500">Moneda / T.C.:</span>
                           <div className="flex items-center gap-1.5">
-                            {isEditingExchangeRate ? (
+                            {isEditingExchangeRate && canEditExchangeRate ? (
                               <div className="flex items-center gap-1">
                                 <input
                                   type="text"
@@ -2459,7 +2469,7 @@ export default function POS() {
                                   type="button"
                                   disabled={savingTc}
                                   onClick={async () => {
-                                    if (savingTc) return;
+                                    if (savingTc || !canEditExchangeRate) return;
                                     const val = parseDecimalInput(tempTcInput);
                                     if (!Number.isFinite(val) || val <= 0) return toast.error('Tasa inválida');
                                     setSavingTc(true);
@@ -2491,7 +2501,7 @@ export default function POS() {
                                   ✓
                                 </button>
                               </div>
-                            ) : (
+                            ) : canEditExchangeRate ? (
                               <button
                                 type="button"
                                 onClick={() => setIsEditingExchangeRate(true)}
@@ -2501,6 +2511,13 @@ export default function POS() {
                                 C$ {tipoCambio.toFixed(2)}
                                 <Edit3 size={10} className="text-gray-400" />
                               </button>
+                            ) : (
+                              <span
+                                className="font-mono font-bold text-gray-700 flex items-center gap-1"
+                                title="Solo usuarios autorizados pueden modificar la tasa oficial"
+                              >
+                                C$ {tipoCambio.toFixed(2)}
+                              </span>
                             )}
                             <div className="flex bg-gray-200 p-0.5 rounded-md font-bold">
                               <button
@@ -4201,7 +4218,12 @@ export default function POS() {
         total={total}
         tipoCambio={tipoCambio}
         monedaFactura={monedaFactura}
+        currentUser={effectivePosUser}
         onConfirm={(cashDetails) => {
+          if (!canFacturarPos) {
+            toast.error('No tienes permiso para emitir facturas.');
+            return;
+          }
           setIsPaymentCashModalOpen(false);
           processSale(cashDetails);
         }}

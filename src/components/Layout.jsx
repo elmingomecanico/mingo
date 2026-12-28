@@ -96,36 +96,36 @@ export default function Layout({ children }) {
     {
       title: 'Inicio',
       items: [
-        { name: 'Dashboard', path: '/dashboard', icon: <Home size={16} />, perm: 'PUBLICO', adminOnly: true },
+        { name: 'Dashboard', path: '/dashboard', icon: <Home size={16} />, perm: 'dashboard.ver' },
       ]
     },
     {
       title: 'Ventas & Taller',
       items: [
-        { name: 'Caja POS', path: '/pos', icon: <ShoppingCart size={16} />, perm: 'VER_POS' },
-        { name: 'Órdenes de Taller', path: '/taller', icon: <Wrench size={16} />, perm: 'VER_TALLER' },
-        { name: 'Servicios', path: '/servicios', icon: <Sliders size={16} />, perm: 'VER_INVENTARIO' },
-        { name: 'Entregas en Custodia', path: '/entregas', icon: <Clock size={16} />, perm: 'VER_POS' },
-        { name: 'Clientes', path: '/clientes', icon: <Users size={16} />, perm: 'VER_CLIENTES' },
+        { name: 'Caja POS', path: '/pos', icon: <ShoppingCart size={16} />, perm: 'pos.ver' },
+        { name: 'Órdenes de Taller', path: '/taller', icon: <Wrench size={16} />, perm: 'taller.ver' },
+        { name: 'Servicios', path: '/servicios', icon: <Sliders size={16} />, perm: 'servicios.ver' },
+        { name: 'Entregas en Custodia', path: '/entregas', icon: <Clock size={16} />, perm: 'entregas.ver' },
+        { name: 'Clientes', path: '/clientes', icon: <Users size={16} />, perm: 'clientes.ver' },
       ]
     },
     {
       title: 'Inventario & Compras',
       items: [
-        { name: 'Productos', path: '/inventario', icon: <Package size={16} />, perm: 'VER_INVENTARIO', matchTabs: ['catalogo', 'ajustes', 'tablas_catalogos', null], defaultTab: true },
-        { name: 'Movimientos', path: '/compras', icon: <ArrowRightLeft size={16} />, perm: 'VER_MOVIMIENTOS' },
-        { name: 'Proveedores', path: '/proveedores', icon: <Truck size={16} />, perm: 'VER_PROVEEDORES' },
-        { name: 'Kardex', path: '/kardex', icon: <Activity size={16} />, perm: 'VER_REPORTES' },
+        { name: 'Productos', path: '/inventario', icon: <Package size={16} />, perm: ['productos.ver', 'inventario.ajustar'], matchTabs: ['catalogo', 'ajustes', 'tablas_catalogos', null], defaultTab: true },
+        { name: 'Movimientos', path: '/compras', icon: <ArrowRightLeft size={16} />, perm: ['movimientos.ver', 'movimientos.entrada', 'movimientos.salida', 'movimientos.traspaso', 'movimientos.cruce', 'movimientos.unificar_codigos'] },
+        { name: 'Proveedores', path: '/proveedores', icon: <Truck size={16} />, perm: 'proveedores.ver' },
+        { name: 'Kardex', path: '/kardex', icon: <Activity size={16} />, perm: 'kardex.ver' },
       ]
     },
     {
       title: 'Finanzas & Reportes',
       items: [
-        { name: 'Monitor de Cajas', path: '/reportes?tab=gerencial', icon: <Store size={16} />, perm: 'VER_REPORTES', defaultTab: true },
-        { name: 'Contabilidad', path: '/contabilidad', icon: <Landmark size={16} />, perm: 'VER_CONTABILIDAD', excludeTabs: ['cxp'] },
-        { name: 'Cuentas por Cobrar', path: '/cxc', icon: <Wallet size={16} />, perm: 'VER_CXC' },
-        { name: 'Cuentas por Pagar', path: '/contabilidad?tab=cxp', icon: <CreditCard size={16} />, perm: 'VER_CXP' },
-        { name: 'Ventas', path: '/reportes?tab=ventas', icon: <Receipt size={16} />, perm: 'VER_REPORTES', matchTabs: ['ventas', 'cierres'] },
+        { name: 'Monitor de Cajas', path: '/reportes?tab=gerencial', icon: <Store size={16} />, perm: 'reportes.gerencial', defaultTab: true },
+        { name: 'Contabilidad', path: '/contabilidad', icon: <Landmark size={16} />, perm: ['contabilidad.ver', 'contabilidad.bancos', 'contabilidad.asiento_apertura', 'contabilidad.estado_resultados', 'contabilidad.categorias'], excludeTabs: ['cxp'] },
+        { name: 'Cuentas por Cobrar', path: '/cxc', icon: <Wallet size={16} />, perm: 'cxc.ver' },
+        { name: 'Cuentas por Pagar', path: '/contabilidad?tab=cxp', icon: <CreditCard size={16} />, perm: 'cxp.ver' },
+        { name: 'Ventas', path: '/reportes?tab=ventas', icon: <Receipt size={16} />, perm: ['reportes.ventas', 'reportes.cierres'], matchTabs: ['ventas', 'cierres'] },
       ]
     },
     {
@@ -135,7 +135,7 @@ export default function Layout({ children }) {
           name: 'Personal',
           path: '/rrhh?tab=expedientes',
           icon: <Users size={16} />,
-          perm: 'VER_USUARIOS',
+          perm: ['rrhh.ver', 'rrhh.asistencia', 'rrhh.solicitudes'],
           defaultTab: true,
           matchTabs: ['expedientes', 'asistencia', 'accesos_sucursales', 'solicitudes']
         },
@@ -143,19 +143,19 @@ export default function Layout({ children }) {
           name: 'Planilla',
           path: '/rrhh?tab=generar',
           icon: <CalendarDays size={16} />,
-          perm: 'VER_USUARIOS',
+          perm: 'rrhh.planilla.generar',
           matchTabs: ['generar', 'historial']
         },
-        { name: 'Deudas de Empleados', path: '/reportes?tab=empleados', icon: <HandCoins size={16} />, perm: 'VER_REPORTES' },
+        { name: 'Deudas de Empleados', path: '/reportes?tab=empleados', icon: <HandCoins size={16} />, perm: 'rrhh.deudas.ver' },
         { name: 'Mi Portal', path: '/mi-portal', icon: <UserCheck size={16} />, perm: 'PUBLICO' },
       ]
     },
     {
       title: 'Administración',
       items: [
-        { name: 'Reglas Comerciales', path: '/inventario?tab=politicas', icon: <BarChart2 size={16} />, perm: 'VER_INVENTARIO', adminOnly: true },
-        { name: 'Configuración', path: '/catalogos', icon: <Settings size={16} />, perm: 'VER_CATALOGOS', excludeTabs: ['auditoria'] },
-        { name: 'Bitácora de Auditoría', path: '/catalogos?tab=auditoria', icon: <ShieldCheck size={16} />, perm: 'VER_CATALOGOS', adminOnly: true },
+        { name: 'Reglas Comerciales', path: '/inventario?tab=politicas', icon: <BarChart2 size={16} />, perm: 'productos.reglas.configurar' },
+        { name: 'Configuración', path: '/catalogos', icon: <Settings size={16} />, perm: ['config.ver', 'config.sucursales', 'config.cajas', 'config.moneda', 'config.impresion', 'config.folios', 'config.notificaciones', 'config.tienda_online'], excludeTabs: ['auditoria'] },
+        { name: 'Bitácora de Auditoría', path: '/catalogos?tab=auditoria', icon: <ShieldCheck size={16} />, perm: 'config.auditoria.ver' },
         { name: 'Acerca de', path: '/acerca-de', icon: <Info size={16} />, perm: 'PUBLICO' },
       ]
     }

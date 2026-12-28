@@ -17,6 +17,7 @@ import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, get
 import { normalizePaymentMethod, recalculateTurnoTotals, mergeTurnoMovements } from '../utils/cashTurnoService';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 import { APP_FEATURE_FLAGS } from '../config/appConfig';
+import { can, canAny } from '../utils/routePermissions';
 
 const VALID_REPORTES_TABS = ['gerencial', 'ventas', 'cierres', 'empleados'];
 
@@ -26,19 +27,38 @@ export default function Reportes() {
   const [searchParams, setSearchParams] = useSearchParams();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const isSuperAdmin = user?.rol === 'SuperAdmin';
+  const canGerencial = can(user, 'reportes.gerencial');
+  const canVentas = can(user, 'reportes.ventas');
+  const canCierres = can(user, 'reportes.cierres');
+  const canEmpleadosDeudas = can(user, 'rrhh.deudas.ver');
+  const canAnularVenta = canAny(user, ['reportes.anular_venta', 'pos.anular_factura']);
+
+  const allowedReportesTabs = React.useMemo(() => {
+    const list = [];
+    if (canGerencial) list.push('gerencial');
+    if (canVentas) list.push('ventas');
+    if (canCierres) list.push('cierres');
+    if (canEmpleadosDeudas) list.push('empleados');
+    return list;
+  }, [canGerencial, canVentas, canCierres, canEmpleadosDeudas]);
+
   const [showAnuladas, setShowAnuladas] = useState(false);
   const [activeTab, setActiveTab] = useState(() => {
     const t = searchParams.get('tab');
-    return t && VALID_REPORTES_TABS.includes(t) ? t : 'gerencial';
+    if (t && VALID_REPORTES_TABS.includes(t) && allowedReportesTabs.includes(t)) return t;
+    return allowedReportesTabs[0] || 'gerencial';
   }); // 'gerencial' | 'ventas' | 'cierres' | 'empleados'
 
   useEffect(() => {
     const t = searchParams.get('tab');
-    const resolved = t && VALID_REPORTES_TABS.includes(t) ? t : 'gerencial';
+    const resolved = (t && VALID_REPORTES_TABS.includes(t) && allowedReportesTabs.includes(t))
+      ? t
+      : (allowedReportesTabs[0] || 'gerencial');
     if (resolved !== activeTab) setActiveTab(resolved);
-  }, [searchParams]);
+  }, [searchParams, allowedReportesTabs, activeTab]);
 
   const handleTabChange = (nextTab) => {
+    if (!allowedReportesTabs.includes(nextTab)) return;
     setActiveTab(nextTab);
     if (nextTab === 'gerencial') {
       setSearchParams({}, { replace: true });
@@ -71,8 +91,8 @@ export default function Reportes() {
   });
 
   const handleDeleteVenta = async (venta) => {
-    if (!isAdminOrSuper) {
-      toast.error('Solo un Administrador o SuperAdmin puede anular facturas.');
+    if (!canAnularVenta) {
+      toast.error('No tienes permiso para anular facturas.');
       return false;
     }
     if (venta.estado === 'Anulada') {
@@ -258,29 +278,33 @@ export default function Reportes() {
       {(activeTab === 'ventas' || activeTab === 'cierres') && (
         <div className="flex items-center justify-between gap-2 border-b border-gray-200 pb-1.5 flex-wrap">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-            <button
-              onClick={() => handleTabChange('ventas')}
-              className={`py-1.5 px-3 font-bold text-xs flex items-center gap-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-                activeTab === 'ventas'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-              }`}
-            >
-              <ShoppingBag size={14} />
-              Ventas ({filteredVentas.length})
-            </button>
+            {canVentas && (
+              <button
+                onClick={() => handleTabChange('ventas')}
+                className={`py-1.5 px-3 font-bold text-xs flex items-center gap-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                  activeTab === 'ventas'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                <ShoppingBag size={14} />
+                Ventas ({filteredVentas.length})
+              </button>
+            )}
 
-            <button
-              onClick={() => handleTabChange('cierres')}
-              className={`py-1.5 px-3 font-bold text-xs flex items-center gap-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-                activeTab === 'cierres'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-              }`}
-            >
-              <Lock size={14} />
-              Cierres de Caja ({filteredTurnos.length})
-            </button>
+            {canCierres && (
+              <button
+                onClick={() => handleTabChange('cierres')}
+                className={`py-1.5 px-3 font-bold text-xs flex items-center gap-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                  activeTab === 'cierres'
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                <Lock size={14} />
+                Cierres de Caja ({filteredTurnos.length})
+              </button>
+            )}
           </div>
 
           <select 
@@ -565,7 +589,7 @@ export default function Reportes() {
                               <Eye size={13} />
                               Detalle
                             </button>
-                            {isAdminOrSuper && !isAnulada && (
+                            {canAnularVenta && !isAnulada && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -1152,7 +1176,7 @@ export default function Reportes() {
               {/* Footer compacto */}
               <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2 shrink-0">
                 <div>
-                  {isAdminOrSuper && !isAnulada && (
+                  {canAnularVenta && !isAnulada && (
                     <button
                       type="button"
                       onClick={async () => {

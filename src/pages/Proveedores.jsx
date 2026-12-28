@@ -7,12 +7,15 @@ import { formatDateNI } from '../utils/dateUtils';
 import toast from 'react-hot-toast';
 import { validateProveedorDeletion, logSystemAudit } from '../utils/integrityService';
 import { useAuth } from '../context/AuthContext';
+import { can } from '../utils/routePermissions';
 import { useConfirm } from '../context/ConfirmContext';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function Proveedores() {
   const { confirm } = useConfirm();
   const { user } = useAuth();
+  const canEditProv = can(user, 'proveedores.crear_editar');
+  const canDelProv = can(user, 'proveedores.eliminar');
   const [proveedores, setProveedores] = useState([]);
   const [comprasList, setComprasList] = useState([]);
   const [cxpList, setCxpList] = useState([]);
@@ -195,14 +198,16 @@ export default function Proveedores() {
             />
             <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
           </div>
-          <button 
-            type="button"
-            onClick={() => handleOpenModal()}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs shrink-0 cursor-pointer"
-          >
-            <Plus size={16} />
-            Nuevo Proveedor
-          </button>
+          {canEditProv && (
+            <button 
+              type="button"
+              onClick={() => handleOpenModal()}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs shrink-0 cursor-pointer"
+            >
+              <Plus size={16} />
+              Nuevo Proveedor
+            </button>
+          )}
         </div>
 
         <div className="flex-1 min-h-0 erp-grid-scroll">
@@ -253,12 +258,16 @@ export default function Proveedores() {
                         >
                           <Eye size={14} /> Estado
                         </button>
-                        <button onClick={() => handleOpenModal(prov)} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer">
-                          <Edit2 size={16} />
-                        </button>
-                        <button onClick={() => handleDelete(prov.id, prov.nombre)} className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer">
-                          <Trash2 size={16} />
-                        </button>
+                        {canEditProv && (
+                          <button onClick={() => handleOpenModal(prov)} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer">
+                            <Edit2 size={16} />
+                          </button>
+                        )}
+                        {canDelProv && (
+                          <button onClick={() => handleDelete(prov.id, prov.nombre)} className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer">
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import { ConfirmProvider } from './context/ConfirmContext'
 import Layout from './components/Layout'
 import { isChunkLoadError, clearAppCachesAndReload } from './utils/chunkRecovery'
-import { isExecutiveUser, hasRoutePermission, getDefaultRouteForUser } from './utils/routePermissions'
+import { hasRoutePermission, getDefaultRouteForUser } from './utils/routePermissions'
 import { APP_FEATURE_FLAGS } from './config/appConfig'
 
 function lazyWithRetry(importer) {
@@ -156,12 +156,9 @@ function AppRouter() {
   // Función para validar permiso (centralizada con Layout.jsx)
   const hasPermission = (perm) => hasRoutePermission(user, perm);
 
-  const ProtectedRoute = ({ children, perm, adminOnly = false }) => {
+  const ProtectedRoute = ({ children, perm }) => {
     if (!user) {
       return <Navigate to="/login" replace />;
-    }
-    if (adminOnly && !isExecutiveUser(user)) {
-      return <Navigate to={getDefaultRouteForUser(user)} replace />;
     }
     if (perm && !hasPermission(perm)) {
       return <Navigate to={getDefaultRouteForUser(user)} replace />;
@@ -185,25 +182,25 @@ function AppRouter() {
         {/* ACCESO PERSONAL / FACTURACIÓN */}
         <Route path="/login" element={<React.Suspense fallback={<PageFallback />}><Login /></React.Suspense>} />
 
-        {/* RUTAS INTERNAS DEL ERP (PROTEGIDAS) */}
-        <Route path="/dashboard" element={<ProtectedRoute adminOnly={true}><Home /></ProtectedRoute>} />
-        <Route path="/pos" element={<ProtectedRoute perm="VER_POS"><POS /></ProtectedRoute>} />
-        <Route path="/entregas" element={<ProtectedRoute perm="VER_POS"><PendientesEntrega /></ProtectedRoute>} />
-        <Route path="/taller" element={<ProtectedRoute perm="VER_TALLER"><OrdenesTrabajo /></ProtectedRoute>} />
-        <Route path="/inventario" element={<ProtectedRoute perm="VER_INVENTARIO"><Inventario /></ProtectedRoute>} />
-        <Route path="/clientes" element={<ProtectedRoute perm="VER_CLIENTES"><Clientes /></ProtectedRoute>} />
-        <Route path="/cxc" element={<ProtectedRoute perm="VER_CXC"><CxC /></ProtectedRoute>} />
-        <Route path="/proveedores" element={<ProtectedRoute perm="VER_PROVEEDORES"><Proveedores /></ProtectedRoute>} />
-        <Route path="/cxp" element={<ProtectedRoute perm="VER_CXP"><Navigate to="/contabilidad?tab=cxp" replace /></ProtectedRoute>} />
-        <Route path="/contabilidad" element={<ProtectedRoute perm="VER_CONTABILIDAD"><Contabilidad /></ProtectedRoute>} />
-        <Route path="/compras" element={<ProtectedRoute perm="VER_MOVIMIENTOS"><Compras /></ProtectedRoute>} />
-        <Route path="/movimientos" element={<ProtectedRoute perm="VER_MOVIMIENTOS"><Compras /></ProtectedRoute>} />
-        <Route path="/servicios" element={<ProtectedRoute perm="VER_INVENTARIO"><Servicios /></ProtectedRoute>} />
-        <Route path="/reportes" element={<ProtectedRoute perm="VER_REPORTES"><Reportes /></ProtectedRoute>} />
-        <Route path="/kardex" element={<ProtectedRoute perm="VER_REPORTES"><Kardex /></ProtectedRoute>} />
-        <Route path="/catalogos" element={<ProtectedRoute perm="VER_CATALOGOS"><Catalogos /></ProtectedRoute>} />
-        <Route path="/usuarios" element={<ProtectedRoute perm="VER_USUARIOS"><Navigate to="/rrhh" replace /></ProtectedRoute>} />
-        <Route path="/rrhh" element={<ProtectedRoute perm="VER_USUARIOS"><RRHH /></ProtectedRoute>} />
+        {/* RUTAS INTERNAS DEL ERP (PROTEGIDAS CON PERMISOS ATÓMICOS) */}
+        <Route path="/dashboard" element={<ProtectedRoute perm="dashboard.ver"><Home /></ProtectedRoute>} />
+        <Route path="/pos" element={<ProtectedRoute perm="pos.ver"><POS /></ProtectedRoute>} />
+        <Route path="/entregas" element={<ProtectedRoute perm="entregas.ver"><PendientesEntrega /></ProtectedRoute>} />
+        <Route path="/taller" element={<ProtectedRoute perm="taller.ver"><OrdenesTrabajo /></ProtectedRoute>} />
+        <Route path="/inventario" element={<ProtectedRoute perm={['productos.ver', 'productos.reglas.configurar', 'inventario.ajustar']}><Inventario /></ProtectedRoute>} />
+        <Route path="/clientes" element={<ProtectedRoute perm="clientes.ver"><Clientes /></ProtectedRoute>} />
+        <Route path="/cxc" element={<ProtectedRoute perm="cxc.ver"><CxC /></ProtectedRoute>} />
+        <Route path="/proveedores" element={<ProtectedRoute perm="proveedores.ver"><Proveedores /></ProtectedRoute>} />
+        <Route path="/cxp" element={<ProtectedRoute perm="cxp.ver"><Navigate to="/contabilidad?tab=cxp" replace /></ProtectedRoute>} />
+        <Route path="/contabilidad" element={<ProtectedRoute perm={['contabilidad.ver', 'cxp.ver', 'contabilidad.bancos', 'contabilidad.asiento_apertura', 'contabilidad.estado_resultados', 'contabilidad.categorias']}><Contabilidad /></ProtectedRoute>} />
+        <Route path="/compras" element={<ProtectedRoute perm={['movimientos.ver', 'movimientos.entrada', 'movimientos.salida', 'movimientos.traspaso', 'movimientos.cruce', 'movimientos.unificar_codigos']}><Compras /></ProtectedRoute>} />
+        <Route path="/movimientos" element={<ProtectedRoute perm={['movimientos.ver', 'movimientos.entrada', 'movimientos.salida', 'movimientos.traspaso', 'movimientos.cruce', 'movimientos.unificar_codigos']}><Compras /></ProtectedRoute>} />
+        <Route path="/servicios" element={<ProtectedRoute perm="servicios.ver"><Servicios /></ProtectedRoute>} />
+        <Route path="/reportes" element={<ProtectedRoute perm={['reportes.gerencial', 'reportes.ventas', 'reportes.cierres', 'rrhh.deudas.ver']}><Reportes /></ProtectedRoute>} />
+        <Route path="/kardex" element={<ProtectedRoute perm="kardex.ver"><Kardex /></ProtectedRoute>} />
+        <Route path="/catalogos" element={<ProtectedRoute perm={['config.ver', 'config.auditoria.ver', 'config.sucursales', 'config.cajas', 'config.moneda', 'config.impresion', 'config.folios', 'config.notificaciones', 'config.tienda_online']}><Catalogos /></ProtectedRoute>} />
+        <Route path="/usuarios" element={<ProtectedRoute perm={['rrhh.ver', 'rrhh.planilla.generar', 'rrhh.asistencia', 'rrhh.solicitudes']}><Navigate to="/rrhh" replace /></ProtectedRoute>} />
+        <Route path="/rrhh" element={<ProtectedRoute perm={['rrhh.ver', 'rrhh.planilla.generar', 'rrhh.asistencia', 'rrhh.solicitudes']}><RRHH /></ProtectedRoute>} />
         <Route path="/mi-portal" element={<ProtectedRoute><PortalEmpleado /></ProtectedRoute>} />
         <Route path="/acerca-de" element={<ProtectedRoute><AcercaDe /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -18,38 +18,12 @@ import { reverseAndDeletePayroll, saveOrRectifyPayroll, reverseAndDeleteEmployee
 import { round2, parseDecimalInput, sanitizeDecimalInput } from '../utils/numberUtils';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
+import AtomicPermissionsMatrix from '../components/rrhh/AtomicPermissionsMatrix';
+import { AVAILABLE_ROLES, resolveEffectivePermissions, getRoleTemplate } from '../config/permissionsCatalog';
+import { can } from '../utils/routePermissions';
 import { formatSucursalLabel, getDocBranch, getLocalDateKey, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
 import { provisionUserInSecondaryAuth } from '../utils/authBridge';
 import { recalculateTurnoTotals, payEmployeeDebt, getSelectableTurnos, normalizePaymentMethod } from '../utils/cashTurnoService';
-
-const PERMISOS_CATEGORIAS = {
-  'Ventas y Facturación': [
-    { id: 'VER_POS', label: 'Acceso a Caja POS' },
-    { id: 'FACTURAR_MULTISUCURSAL', label: 'Facturar desde Todas las Sucursales (Multisucursal)' },
-    { id: 'ANULAR_FACTURA', label: 'Anular Facturas' }
-  ],
-  'Órdenes y Taller': [
-    { id: 'VER_TALLER', label: 'Ver Órdenes de Trabajo' }
-  ],
-  'Inventario y Compras': [
-    { id: 'VER_INVENTARIO', label: 'Ver Inventario' },
-    { id: 'VER_COMPRAS', label: 'Ver Compras' },
-    { id: 'CREAR_PRODUCTO', label: 'Crear/Editar Productos' },
-    { id: 'AJUSTE_INVENTARIO', label: 'Ajustar Stock Manualmente' }
-  ],
-  'Finanzas y Cuentas': [
-    { id: 'VER_CONTABILIDAD', label: 'Acceso a Contabilidad y Libro Diario' },
-    { id: 'VER_CXC', label: 'Ver Cuentas por Cobrar (CxC)' },
-    { id: 'VER_CXP', label: 'Ver Cuentas por Pagar (CxP)' },
-    { id: 'VER_REPORTES', label: 'Ver Reportes y Estadísticas' }
-  ],
-  'Catálogos y Usuarios': [
-    { id: 'VER_CLIENTES', label: 'Ver Clientes' },
-    { id: 'VER_PROVEEDORES', label: 'Ver Proveedores' },
-    { id: 'VER_CATALOGOS', label: 'Acceder a Ajustes / Catálogos' },
-    { id: 'VER_USUARIOS', label: 'Gestionar Usuarios y RRHH' }
-  ]
-};
 
 const VALID_RRHH_TABS = ['expedientes', 'asistencia', 'accesos_sucursales', 'solicitudes', 'generar', 'historial', 'deudas'];
 
@@ -57,7 +31,15 @@ export default function RRHH() {
   const { user, sucursalActiva } = useAuth();
   const { confirm, confirmWithReason } = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
+  const isSuperAdmin = user?.rol === 'SuperAdmin';
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const canManagePerms = can(user, 'rrhh.gestionar_permisos');
+  const canEditEmpleado = can(user, 'rrhh.crear_editar_empleado');
+  const canEditDelDeuda = can(user, 'rrhh.deudas.editar_eliminar');
+  const canRectifyPayroll = can(user, 'rrhh.planilla.rectificar_eliminar') || isAdminOrSuper;
+  const availableRolesForEditor = isSuperAdmin
+    ? AVAILABLE_ROLES
+    : AVAILABLE_ROLES.filter((r) => r.value !== 'SuperAdmin');
   const [savingAction, setSavingAction] = useState(false);
   const [activeTab, setActiveTab] = useState(() => {
     const t = searchParams.get('tab');
@@ -408,7 +390,9 @@ export default function RRHH() {
   // Abrir Ficha de Expediente
   const handleOpenExpediente = (emp) => {
     setSelectedExpediente(emp);
-    const hasMulti = Boolean(emp.permite_multisucursal || emp.permisos?.includes('FACTURAR_MULTISUCURSAL'));
+    const effectiveSet = resolveEffectivePermissions(emp);
+    const hasMulti = Boolean(emp.permite_multisucursal || effectiveSet.has('pos.multisucursal'));
+    if (hasMulti) effectiveSet.add('pos.multisucursal');
     setFormExpediente({
       nombre_completo: emp.nombre_completo || '',
       cedula: emp.cedula || '',
@@ -432,7 +416,7 @@ export default function RRHH() {
       usuario: emp.usuario || '',
       password: emp.password || '',
       rol: emp.rol || 'Usuario',
-      permisos: emp.permisos || [],
+      permisos: Array.from(effectiveSet),
       permite_multisucursal: hasMulti,
       // Caja Registradora
       id_caja_asignada: emp.id_caja_asignada || '',
@@ -446,6 +430,13 @@ export default function RRHH() {
   const handleSaveExpediente = async (e) => {
     e.preventDefault();
     if (savingAction || !selectedExpediente) return;
+    if (!canEditEmpleado && !canManagePerms) {
+      return toast.error('No tienes permiso para editar expedientes.');
+    }
+    const targetIsSuperAdmin = selectedExpediente.rol === 'SuperAdmin';
+    if ((targetIsSuperAdmin || formExpediente.rol === 'SuperAdmin') && !isSuperAdmin) {
+      return toast.error('Solo un SuperAdmin puede modificar o asignar el rol SuperAdmin.');
+    }
 
     setSavingAction(true);
     try {
@@ -455,11 +446,34 @@ export default function RRHH() {
         ? Number(periodos.reduce((acc, p) => acc + Number(p.dias || 0), 0).toFixed(1))
         : Number(formExpediente.dias_vacaciones_tomados || 0);
 
-      let perms = [...(formExpediente.permisos || [])];
-      if (formExpediente.permite_multisucursal && !perms.includes('FACTURAR_MULTISUCURSAL')) {
-        perms.push('FACTURAR_MULTISUCURSAL');
-      } else if (!formExpediente.permite_multisucursal && perms.includes('FACTURAR_MULTISUCURSAL')) {
-        perms = perms.filter(p => p !== 'FACTURAR_MULTISUCURSAL');
+      // Resolver permisos con anti-escalamiento estricto
+      let finalRol = selectedExpediente.rol || 'Usuario';
+      let finalPerms = Array.isArray(selectedExpediente.permisos) ? [...selectedExpediente.permisos] : [];
+      let finalVersion = Number(selectedExpediente.permisos_version || 0);
+      let finalMulti = Boolean(selectedExpediente.permite_multisucursal);
+
+      if (canManagePerms && (!targetIsSuperAdmin || isSuperAdmin)) {
+        finalRol = formExpediente.rol || selectedExpediente.rol || 'Usuario';
+        const requested = new Set(Array.isArray(formExpediente.permisos) ? formExpediente.permisos : []);
+        if (formExpediente.permite_multisucursal) requested.add('pos.multisucursal');
+        else requested.delete('pos.multisucursal');
+
+        if (isSuperAdmin) {
+          finalPerms = Array.from(requested);
+        } else {
+          // Conservar permisos previos que el editor no tiene; solo aceptar cambios sobre permisos que sí posee
+          const prevEff = resolveEffectivePermissions(selectedExpediente);
+          const merged = new Set();
+          prevEff.forEach((p) => {
+            if (!can(user, p)) merged.add(p);
+          });
+          requested.forEach((p) => {
+            if (can(user, p)) merged.add(p);
+          });
+          finalPerms = Array.from(merged);
+        }
+        finalVersion = 2;
+        finalMulti = finalPerms.includes('pos.multisucursal');
       }
 
       let resolvedCajaNombre = '';
@@ -488,9 +502,10 @@ export default function RRHH() {
         contacto_emergencia: formExpediente.contacto_emergencia ? formExpediente.contacto_emergencia.trim() : '',
         notas_expediente: formExpediente.notas_expediente ? formExpediente.notas_expediente.trim() : '',
         usuario: formExpediente.usuario ? formExpediente.usuario.trim() : (selectedExpediente.usuario || ''),
-        rol: formExpediente.rol || selectedExpediente.rol || 'Usuario',
-        permisos: perms,
-        permite_multisucursal: Boolean(formExpediente.permite_multisucursal),
+        rol: finalRol,
+        permisos: finalPerms,
+        permisos_version: finalVersion,
+        permite_multisucursal: finalMulti,
         id_caja_asignada: formExpediente.id_caja_asignada || '',
         nombre_caja_asignada: resolvedCajaNombre
       };
@@ -587,7 +602,7 @@ export default function RRHH() {
       password: '',
       rol: 'Usuario',
       funcion: 'Mecánico',
-      permisos: [],
+      permisos: getRoleTemplate('Usuario'),
       permite_multisucursal: false,
       estado: 'Activo',
       id_sucursal: 'SUC-01',
@@ -609,6 +624,12 @@ export default function RRHH() {
   const handleSaveNuevoColaborador = async (e) => {
     e.preventDefault();
     if (savingAction) return;
+    if (!canEditEmpleado) {
+      return toast.error('No tienes permiso para crear nuevos colaboradores.');
+    }
+    if (nuevoUsuarioForm.rol === 'SuperAdmin' && !isSuperAdmin) {
+      return toast.error('Solo un SuperAdmin puede crear otra cuenta SuperAdmin.');
+    }
     if (!nuevoUsuarioForm.nombre_completo.trim()) {
       return toast.error("El nombre completo es requerido");
     }
@@ -625,12 +646,18 @@ export default function RRHH() {
       const itemRef = push(ref(rtdb, 'usuarios'));
       const userId = itemRef.key;
 
-      let perms = [...nuevoUsuarioForm.permisos];
-      if (nuevoUsuarioForm.permite_multisucursal && !perms.includes('FACTURAR_MULTISUCURSAL')) {
-        perms.push('FACTURAR_MULTISUCURSAL');
-      } else if (!nuevoUsuarioForm.permite_multisucursal && perms.includes('FACTURAR_MULTISUCURSAL')) {
-        perms = perms.filter(p => p !== 'FACTURAR_MULTISUCURSAL');
-      }
+      const requestedPerms = new Set(
+        canManagePerms
+          ? (Array.isArray(nuevoUsuarioForm.permisos) ? nuevoUsuarioForm.permisos : [])
+          : getRoleTemplate('Usuario')
+      );
+      if (canManagePerms && nuevoUsuarioForm.permite_multisucursal) requestedPerms.add('pos.multisucursal');
+      else if (canManagePerms && !nuevoUsuarioForm.permite_multisucursal) requestedPerms.delete('pos.multisucursal');
+
+      const finalPerms = isSuperAdmin
+        ? Array.from(requestedPerms)
+        : Array.from(requestedPerms).filter((p) => can(user, p));
+      const finalMulti = finalPerms.includes('pos.multisucursal');
 
       let resolvedCajaNombre = '';
       if (nuevoUsuarioForm.id_caja_asignada) {
@@ -648,10 +675,11 @@ export default function RRHH() {
         password: nuevoUsuarioForm.password.trim(),
         rol: nuevoUsuarioForm.rol,
         funcion: nuevoUsuarioForm.funcion,
-        permisos: perms,
+        permisos: finalPerms,
+        permisos_version: 2,
         estado: nuevoUsuarioForm.estado,
         id_sucursal: nuevoUsuarioForm.id_sucursal,
-        permite_multisucursal: Boolean(nuevoUsuarioForm.permite_multisucursal),
+        permite_multisucursal: finalMulti,
         tipo_salario: nuevoUsuarioForm.tipo_salario,
         salario_base: Number(nuevoUsuarioForm.salario_base) || 0,
         porcentaje_comision: Number(nuevoUsuarioForm.porcentaje_comision) || 0,
@@ -1205,7 +1233,7 @@ export default function RRHH() {
 
   const handleSaveEditDeuda = async (e) => {
     e.preventDefault();
-    if (savingAction || !editingDeuda || user?.rol !== 'SuperAdmin') return;
+    if (savingAction || !editingDeuda || !canEditDelDeuda) return;
     const montoTotal = round2(parseDecimalInput(editDeudaForm.monto_total));
     const cuotaPago = round2(parseDecimalInput(editDeudaForm.cuota_por_pago) || 0);
     const saldoPend = round2(parseDecimalInput(editDeudaForm.saldo_pendiente));
@@ -1254,7 +1282,7 @@ export default function RRHH() {
   };
 
   const handleDeleteDeudaSuperAdmin = async (ad) => {
-    if (user?.rol !== 'SuperAdmin') return;
+    if (!canEditDelDeuda) return;
     const empName = ad.nombre_empleado || usuarios.find(u => u.id === ad.id_empleado)?.nombre_completo || 'Empleado';
     const motivo = await confirmWithReason({
       title: '¿Eliminar Deuda / Adelanto de Empleado?',
@@ -1883,7 +1911,7 @@ export default function RRHH() {
   };
 
   const handleDeleteNomina = async (nom) => {
-    if (!isAdminOrSuper || !nom) return;
+    if (!canRectifyPayroll || !nom) return;
     const wasApproved = !nom.estado || nom.estado === 'Aprobada';
     const motivo = await confirmWithReason({
       title: '¿Eliminar planilla de nómina?',
@@ -3686,15 +3714,16 @@ export default function RRHH() {
                         <label className="block text-xs font-bold text-gray-600 mb-1 uppercase">Rol en el Sistema</label>
                         <select
                           value={formExpediente.rol || 'Usuario'}
+                          disabled={!canManagePerms || (selectedExpediente?.rol === 'SuperAdmin' && !isSuperAdmin)}
                           onChange={e => setFormExpediente({ ...formExpediente, rol: e.target.value })}
-                          className="w-full border p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white font-bold"
+                          className="w-full border p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white font-bold disabled:bg-gray-100 disabled:text-gray-500"
                         >
-                          <option value="SuperAdmin">SuperAdmin (Acceso Total)</option>
-                          <option value="Administrador">Administrador</option>
-                          <option value="Cajero">Cajero</option>
-                          <option value="Mecánico">Mecánico</option>
-                          <option value="Vendedor">Vendedor</option>
-                          <option value="Usuario">Usuario General</option>
+                          {availableRolesForEditor.map(r => (
+                            <option key={r.value} value={r.value}>{r.label}</option>
+                          ))}
+                          {!isSuperAdmin && formExpediente.rol === 'SuperAdmin' && (
+                            <option value="SuperAdmin">SuperAdmin (Acceso Total)</option>
+                          )}
                         </select>
                       </div>
                     </div>
@@ -3708,73 +3737,33 @@ export default function RRHH() {
                       </div>
                       <input
                         type="checkbox"
+                        disabled={!canManagePerms || (selectedExpediente?.rol === 'SuperAdmin' && !isSuperAdmin) || (!isSuperAdmin && !can(user, 'pos.multisucursal'))}
                         checked={Boolean(formExpediente.permite_multisucursal)}
-                        onChange={e => setFormExpediente({ ...formExpediente, permite_multisucursal: e.target.checked })}
-                        className="w-5 h-5 text-blue-600 rounded cursor-pointer"
+                        onChange={e => {
+                          const checked = e.target.checked;
+                          const setP = new Set(formExpediente.permisos || []);
+                          if (checked) setP.add('pos.multisucursal');
+                          else setP.delete('pos.multisucursal');
+                          setFormExpediente({ ...formExpediente, permite_multisucursal: checked, permisos: Array.from(setP) });
+                        }}
+                        className="w-5 h-5 text-blue-600 rounded cursor-pointer disabled:cursor-not-allowed"
                       />
                     </div>
                   </div>
 
-                  {/* Checklist de Permisos Granulares */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-bold text-gray-800 text-sm flex items-center gap-2">
-                        <ShieldCheck size={18} className="text-blue-600" /> Permisos Granulares por Módulo
-                      </h4>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const todos = Object.values(PERMISOS_CATEGORIAS).flat().map(p => p.id);
-                            setFormExpediente({ ...formExpediente, permisos: todos });
-                          }}
-                          className="text-[11px] font-bold text-blue-600 hover:underline"
-                        >
-                          Marcar Todos
-                        </button>
-                        <span className="text-gray-300">|</span>
-                        <button
-                          type="button"
-                          onClick={() => setFormExpediente({ ...formExpediente, permisos: [] })}
-                          className="text-[11px] font-bold text-gray-500 hover:underline"
-                        >
-                          Desmarcar Todos
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {Object.entries(PERMISOS_CATEGORIAS).map(([catNombre, permsList]) => (
-                        <div key={catNombre} className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                          <h5 className="text-xs font-bold text-gray-700 uppercase mb-2 border-b border-gray-200 pb-1">
-                            {catNombre}
-                          </h5>
-                          <div className="space-y-1.5">
-                            {permsList.map(p => {
-                              const checked = (formExpediente.permisos || []).includes(p.id);
-                              return (
-                                <label key={p.id} className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer hover:bg-white p-1 rounded transition-colors">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={e => {
-                                      const current = formExpediente.permisos || [];
-                                      const updated = e.target.checked
-                                        ? [...current, p.id]
-                                        : current.filter(x => x !== p.id);
-                                      setFormExpediente({ ...formExpediente, permisos: updated });
-                                    }}
-                                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
-                                  />
-                                  <span>{p.label}</span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  {/* Matriz de Permisos Atómicos Configurables */}
+                  <AtomicPermissionsMatrix
+                    selectedRole={formExpediente.rol || 'Usuario'}
+                    value={formExpediente.permisos || []}
+                    onChange={(nextPerms) => setFormExpediente({
+                      ...formExpediente,
+                      permisos: nextPerms,
+                      permite_multisucursal: nextPerms.includes('pos.multisucursal')
+                    })}
+                    editorUser={user}
+                    readOnly={!canManagePerms}
+                    targetIsSuperAdmin={formExpediente.rol === 'SuperAdmin'}
+                  />
                 </div>
               )}
 
@@ -4537,15 +4526,13 @@ export default function RRHH() {
                       <label className="block text-xs font-bold text-gray-600 mb-1 uppercase">Rol de Sistema</label>
                       <select
                         value={nuevoUsuarioForm.rol}
+                        disabled={!canManagePerms}
                         onChange={e => setNuevoUsuarioForm({ ...nuevoUsuarioForm, rol: e.target.value })}
-                        className="w-full border p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white font-bold"
+                        className="w-full border p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white font-bold disabled:bg-gray-100 disabled:text-gray-500"
                       >
-                        <option value="SuperAdmin">SuperAdmin (Acceso Total)</option>
-                        <option value="Administrador">Administrador</option>
-                        <option value="Cajero">Cajero</option>
-                        <option value="Mecánico">Mecánico</option>
-                        <option value="Vendedor">Vendedor</option>
-                        <option value="Usuario">Usuario General</option>
+                        {availableRolesForEditor.map(r => (
+                          <option key={r.value} value={r.value}>{r.label}</option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -4559,72 +4546,32 @@ export default function RRHH() {
                     </div>
                     <input
                       type="checkbox"
+                      disabled={!canManagePerms || (!isSuperAdmin && !can(user, 'pos.multisucursal'))}
                       checked={Boolean(nuevoUsuarioForm.permite_multisucursal)}
-                      onChange={e => setNuevoUsuarioForm({ ...nuevoUsuarioForm, permite_multisucursal: e.target.checked })}
-                      className="w-5 h-5 text-blue-600 rounded cursor-pointer"
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        const setP = new Set(nuevoUsuarioForm.permisos || []);
+                        if (checked) setP.add('pos.multisucursal');
+                        else setP.delete('pos.multisucursal');
+                        setNuevoUsuarioForm({ ...nuevoUsuarioForm, permite_multisucursal: checked, permisos: Array.from(setP) });
+                      }}
+                      className="w-5 h-5 text-blue-600 rounded cursor-pointer disabled:cursor-not-allowed"
                     />
                   </div>
 
-                  {/* Checklist permisos */}
-                  <div className="space-y-3 pt-2">
-                    <div className="flex items-center justify-between">
-                      <h5 className="font-bold text-gray-800 text-xs uppercase flex items-center gap-1.5">
-                        <ShieldCheck size={16} className="text-blue-600" /> Permisos por Módulo
-                      </h5>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const todos = Object.values(PERMISOS_CATEGORIAS).flat().map(p => p.id);
-                            setNuevoUsuarioForm({ ...nuevoUsuarioForm, permisos: todos });
-                          }}
-                          className="text-[11px] font-bold text-blue-600 hover:underline"
-                        >
-                          Marcar Todos
-                        </button>
-                        <span className="text-gray-300">|</span>
-                        <button
-                          type="button"
-                          onClick={() => setNuevoUsuarioForm({ ...nuevoUsuarioForm, permisos: [] })}
-                          className="text-[11px] font-bold text-gray-500 hover:underline"
-                        >
-                          Desmarcar Todos
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {Object.entries(PERMISOS_CATEGORIAS).map(([catNombre, permsList]) => (
-                        <div key={catNombre} className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                          <h6 className="text-[11px] font-bold text-gray-600 uppercase mb-2 border-b border-gray-200 pb-1">
-                            {catNombre}
-                          </h6>
-                          <div className="space-y-1.5">
-                            {permsList.map(p => {
-                              const checked = (nuevoUsuarioForm.permisos || []).includes(p.id);
-                              return (
-                                <label key={p.id} className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer hover:bg-white p-1 rounded transition-colors">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={e => {
-                                      const current = nuevoUsuarioForm.permisos || [];
-                                      const updated = e.target.checked
-                                        ? [...current, p.id]
-                                        : current.filter(x => x !== p.id);
-                                      setNuevoUsuarioForm({ ...nuevoUsuarioForm, permisos: updated });
-                                    }}
-                                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
-                                  />
-                                  <span>{p.label}</span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  {/* Matriz de Permisos Atómicos Configurables */}
+                  <AtomicPermissionsMatrix
+                    selectedRole={nuevoUsuarioForm.rol || 'Usuario'}
+                    value={nuevoUsuarioForm.permisos || []}
+                    onChange={(nextPerms) => setNuevoUsuarioForm({
+                      ...nuevoUsuarioForm,
+                      permisos: nextPerms,
+                      permite_multisucursal: nextPerms.includes('pos.multisucursal')
+                    })}
+                    editorUser={user}
+                    readOnly={!canManagePerms}
+                    targetIsSuperAdmin={nuevoUsuarioForm.rol === 'SuperAdmin'}
+                  />
                 </div>
 
               </div>

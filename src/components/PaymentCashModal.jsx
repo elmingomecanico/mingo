@@ -5,6 +5,7 @@ import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
 import { sanitizeDecimalInput, parseDecimalInput, formatDecimalUS } from '../utils/numberUtils';
 import { logSystemAudit } from '../utils/integrityService';
+import { canAny } from '../utils/routePermissions';
 
 export default function PaymentCashModal({
   isOpen,
@@ -12,8 +13,10 @@ export default function PaymentCashModal({
   total = 0, // Total en córdobas (C$)
   tipoCambio = 36.6240,
   onConfirm,
-  monedaFactura = 'NIO' // 'NIO' | 'USD'
+  monedaFactura = 'NIO', // 'NIO' | 'USD'
+  currentUser = null
 }) {
+  const canEditExchangeRate = canAny(currentUser, ['pos.cambiar_tasa', 'config.moneda']);
   const [monedaPago, setMonedaPago] = useState('NIO'); // 'NIO' | 'USD'
   const [montoRecibido, setMontoRecibido] = useState('');
   const [isEditingTc, setIsEditingTc] = useState(false);
@@ -76,6 +79,9 @@ export default function PaymentCashModal({
   };
 
   const handleSaveTipoCambio = async () => {
+    if (!canEditExchangeRate) {
+      return toast.error('No tienes permiso para modificar la tasa de cambio oficial.');
+    }
     const val = parseDecimalInput(tempTc);
     if (!Number.isFinite(val) || val <= 0) {
       return toast.error('Ingrese una tasa de cambio válida');
@@ -167,7 +173,7 @@ export default function PaymentCashModal({
               <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
                 T.C. Oficial
               </span>
-              {isEditingTc ? (
+              {isEditingTc && canEditExchangeRate ? (
                 <div className="flex items-center gap-1 mt-1">
                   <input
                     type="text"
@@ -192,14 +198,16 @@ export default function PaymentCashModal({
                   <span className="font-mono font-bold text-xs text-gray-700">
                     C$ {tc.toFixed(4)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingTc(true)}
-                    className="text-gray-400 hover:text-blue-600 p-0.5 rounded transition-colors"
-                    title="Editar Tasa de Cambio"
-                  >
-                    <Edit3 size={13} />
-                  </button>
+                  {canEditExchangeRate && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingTc(true)}
+                      className="text-gray-400 hover:text-blue-600 p-0.5 rounded transition-colors"
+                      title="Editar Tasa de Cambio"
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                  )}
                 </div>
               )}
               <span className="text-[10px] text-gray-400 block mt-0.5">1 USD = C$ {tc.toFixed(2)}</span>

@@ -8,6 +8,7 @@ import {
 import { exportToCSV, computeAgingSummary, getAgingBucketKey, AGING_BUCKETS_META } from '../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { can, canAny } from '../utils/routePermissions';
 import { useConfirm } from '../context/ConfirmContext';
 import { logSystemAudit } from '../utils/integrityService';
 import { recalculateTurnoTotals, getSelectableTurnos, payCustomerCxC, payCustomerCxCGroup } from '../utils/cashTurnoService';
@@ -33,7 +34,9 @@ const toDateInputValue = (isoStr) => {
 export default function CxC() {
   const { user, sucursalActiva } = useAuth();
   const { confirmWithReason } = useConfirm();
-  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const isAdminOrSuper = canAny(user, ['contabilidad.editar_eliminar_movimiento', 'cxc.crear_manual']);
+  const canAbonarCxc = can(user, 'cxc.abonar');
+  const canCrearCxc = can(user, 'cxc.crear_manual');
   const [cxcList, setCxcList] = useState([]);
   const [ventasMap, setVentasMap] = useState({});
   const [clientesMap, setClientesMap] = useState({});
@@ -652,14 +655,16 @@ export default function CxC() {
               />
               <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
             </div>
-            <button
-              type="button"
-              onClick={openCreateManualModal}
-              className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <BookOpen size={15} />
-              + Cuenta / Cuaderno
-            </button>
+            {canCrearCxc && (
+              <button
+                type="button"
+                onClick={openCreateManualModal}
+                className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <BookOpen size={15} />
+                + Cuenta / Cuaderno
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -911,7 +916,7 @@ export default function CxC() {
                               >
                                 {isExp ? 'Ocultar' : 'Detalle'}
                               </button>
-                              {!isPaid && (
+                              {!isPaid && canAbonarCxc && (
                                 <button
                                   type="button"
                                   onClick={() => openGroupAbonoModal(g)}
@@ -981,7 +986,7 @@ export default function CxC() {
                                               </td>
                                               <td className="px-3 py-2 text-center">
                                                 <div className="inline-flex items-center gap-1">
-                                                  {cxc.estado !== 'Pagado' && sal > 0 && (
+                                                  {cxc.estado !== 'Pagado' && sal > 0 && canAbonarCxc && (
                                                     <button
                                                       type="button"
                                                       onClick={() => {
@@ -999,7 +1004,7 @@ export default function CxC() {
                                                       Abonar
                                                     </button>
                                                   )}
-                                                  {isMan && (
+                                                  {isMan && canCrearCxc && (
                                                     <>
                                                       <button type="button" onClick={() => openEditManualModal(cxc)} className="p-1 text-gray-500 hover:text-blue-600 cursor-pointer" title="Editar">
                                                         <Edit2 size={13} />
@@ -1127,7 +1132,7 @@ export default function CxC() {
                       </td>
                       <td className="p-4 text-center">
                         <div className="inline-flex items-center gap-1.5">
-                          {cxc.estado === 'Pendiente' && (
+                          {cxc.estado === 'Pendiente' && canAbonarCxc && (
                             <button
                               onClick={() => {
                                 setAbonoModal(cxc);
@@ -1144,7 +1149,7 @@ export default function CxC() {
                               Abonar
                             </button>
                           )}
-                          {isManual && (
+                          {isManual && canCrearCxc && (
                             <>
                               <button
                                 type="button"

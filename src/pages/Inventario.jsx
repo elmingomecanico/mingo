@@ -3,6 +3,7 @@ import { useSearchParams, Navigate } from 'react-router-dom';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { can } from '../utils/routePermissions';
 import { isExecutiveUser } from '../utils/routePermissions';
 import { 
   Search, Plus, Edit2, Trash2, Package, History, Maximize2, ScanBarcode, 
@@ -150,7 +151,11 @@ export default function Inventario() {
 
   const activeConfigurableColCount = CATALOG_COLUMNS.filter(c => visibleCols[c.key]).length;
   const visibleColCount = 2 + activeConfigurableColCount;
-  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const isAdminOrSuper = can(user, 'productos.reglas.configurar');
+  const canEditProd = can(user, 'productos.crear_editar');
+  const canDelProd = can(user, 'productos.eliminar_reactivar');
+  const canAjustarStock = can(user, 'inventario.ajustar');
+  const canCatalogosAux = can(user, 'productos.catalogos_aux');
   const [showInactivos, setShowInactivos] = useState(false);
   const [sucursal, setSucursal] = useState(sucursalActiva || 'SUC-01');
 
@@ -696,8 +701,8 @@ export default function Inventario() {
   };
 
   const handleDeleteProduct = async (prod) => {
-    if (!isAdminOrSuper) {
-      return toast.error('Solo un Administrador o SuperAdmin puede eliminar o desactivar productos.');
+    if (!canDelProd) {
+      return toast.error('No tienes permiso para eliminar o desactivar productos.');
     }
     const { id, name } = prod;
     const val = await validateProductDeletion(id);
@@ -1173,10 +1178,14 @@ export default function Inventario() {
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-0.5">
           <div className="flex gap-1.5 overflow-x-auto scrollbar-hide min-w-0">
             <button onClick={() => handleTabChange('catalogo')} className={`px-3.5 py-2 font-bold text-xs sm:text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'catalogo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Catálogo de Productos</button>
-            <button onClick={() => handleTabChange('ajustes')} className={`px-3.5 py-2 font-bold text-xs sm:text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'ajustes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Ajustes de Inventario</button>
-            <button onClick={() => handleTabChange('tablas_catalogos')} className={`px-3.5 py-2 font-bold text-xs sm:text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-              <Layers size={15} /> Categorías, Unidades, Marcas y Ubicaciones
-            </button>
+            {canAjustarStock && (
+              <button onClick={() => handleTabChange('ajustes')} className={`px-3.5 py-2 font-bold text-xs sm:text-sm border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'ajustes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Ajustes de Inventario</button>
+            )}
+            {canCatalogosAux && (
+              <button onClick={() => handleTabChange('tablas_catalogos')} className={`px-3.5 py-2 font-bold text-xs sm:text-sm border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${activeTab === 'tablas_catalogos' ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+                <Layers size={15} /> Categorías, Unidades, Marcas y Ubicaciones
+              </button>
+            )}
           </div>
           <select 
             value={sucursal}
@@ -1345,12 +1354,14 @@ export default function Inventario() {
                 )}
               </div>
 
-              <button 
-                onClick={() => handleOpenModal()}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Plus size={15} /> Nuevo Producto
-              </button>
+              {canEditProd && (
+                <button 
+                  onClick={() => handleOpenModal()}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus size={15} /> Nuevo Producto
+                </button>
+              )}
             </div>
           </div>
 
@@ -1569,14 +1580,16 @@ export default function Inventario() {
                           onDoubleClick={(e) => e.stopPropagation()}
                         >
                           <div className="flex items-center justify-center gap-0.5">
-                            <button 
-                              onClick={() => handleOpenModal(prod)}
-                              className="text-blue-600 hover:text-blue-800 hover:bg-blue-100 p-1 rounded transition-colors cursor-pointer"
-                              title="Editar Producto"
-                            >
-                              <Edit2 size={15} />
-                            </button>
-                            {isAdminOrSuper && (
+                            {canEditProd && (
+                              <button 
+                                onClick={() => handleOpenModal(prod)}
+                                className="text-blue-600 hover:text-blue-800 hover:bg-blue-100 p-1 rounded transition-colors cursor-pointer"
+                                title="Editar Producto"
+                              >
+                                <Edit2 size={15} />
+                              </button>
+                            )}
+                            {canDelProd && (
                               prod.estado === 'Inactivo' ? (
                                 <button
                                   onClick={() => handleReactivarProduct(prod)}
@@ -1701,7 +1714,7 @@ export default function Inventario() {
         </div>
       )}
 
-      {activeTab === 'politicas' && isExecutiveUser(user) && (
+      {activeTab === 'politicas' && (isExecutiveUser(user) || isAdminOrSuper) && (
         <div className="space-y-2.5 animate-in fade-in duration-300">
           {/* PANEL COMPACTO DE POLÍTICAS GLOBALES (3 FILAS HORIZONTALES) */}
           <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">

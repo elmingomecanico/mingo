@@ -1,5 +1,5 @@
 ﻿import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { ref, get, push, set, update } from 'firebase/database';
+import { ref, get, push, set, update, onValue } from 'firebase/database';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { rtdb, auth } from '../firebase';
 import toast from 'react-hot-toast';
@@ -86,6 +86,55 @@ export function AuthProvider({ children }) {
 
     return () => unsubAuth();
   }, []);
+
+  // Sincronización en vivo de permisos, rol, caja asignada y estado del usuario
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId) return undefined;
+
+    const userRef = ref(rtdb, `usuarios/${userId}`);
+    const unsub = onValue(userRef, (snap) => {
+      if (!snap.exists()) {
+        signOut(auth).catch(() => {});
+        setUser(null);
+        setSucursalActivaState(null);
+        localStorage.removeItem('mingo_user');
+        localStorage.removeItem('mingo_sucursal_activa');
+        toast.error('Tu sesión fue cerrada porque la cuenta ya no existe.');
+        return;
+      }
+
+      const raw = snap.val();
+      if (raw?.estado === 'Inactivo') {
+        signOut(auth).catch(() => {});
+        setUser(null);
+        setSucursalActivaState(null);
+        localStorage.removeItem('mingo_user');
+        localStorage.removeItem('mingo_sucursal_activa');
+        toast.error('Tu sesión fue cerrada porque el usuario está inactivo.');
+        return;
+      }
+
+      const fresh = stripSensitiveFields({ id: userId, ...raw });
+      setUser((prev) => {
+        if (!prev || prev.id !== userId) return prev;
+        const prevClean = stripSensitiveFields(prev);
+        if (JSON.stringify(prevClean) === JSON.stringify(fresh)) {
+          return prev;
+        }
+        try {
+          localStorage.setItem('mingo_user', JSON.stringify(fresh));
+        } catch {
+          // ignore storage errors
+        }
+        return fresh;
+      });
+    }, () => {
+      // Silenciar errores transitorios de red
+    });
+
+    return () => unsub();
+  }, [user?.id]);
 
   // Define la sucursal de trabajo de la sesión y deja constancia en la bitácora de accesos
   const seleccionarSucursal = async (sucursalId, sucursalNombre = '', tipo = 'inicio_sesion') => {

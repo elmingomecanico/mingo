@@ -9,6 +9,7 @@ import { exportToCSV } from '../../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { reverseAndDeleteEmployeeDebt, logSystemAudit } from '../../utils/integrityService';
+import { can } from '../../utils/routePermissions';
 import { round2, sanitizeDecimalInput, parseDecimalInput } from '../../utils/numberUtils';
 import { payEmployeeDebt, getSelectableTurnos, normalizePaymentMethod } from '../../utils/cashTurnoService';
 import {
@@ -22,8 +23,9 @@ export default function ReporteEmpleadosDeudas({
   onChangeSucursal = null
 }) {
   const { confirmWithReason } = useConfirm();
-  const isSuperAdmin = user?.rol === 'SuperAdmin';
+  const isSuperAdmin = can(user, 'rrhh.deudas.editar_eliminar');
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const canGestionarDeudas = can(user, 'rrhh.deudas.gestionar');
 
   const [deudas, setDeudas] = useState([]);
   const [usuarios, setUsuarios] = useState([]);
@@ -433,7 +435,7 @@ export default function ReporteEmpleadosDeudas({
 
   const handleDeleteDeuda = async (d) => {
     if (!isSuperAdmin) {
-      return toast.error('Solo el SuperAdministrador puede eliminar deudas o adelantos de empleados.');
+      return toast.error('No tienes permiso para eliminar deudas o adelantos de empleados.');
     }
     const empName = d.nombre_empleado || usuariosMap[d.id_empleado]?.nombre_completo || 'Empleado';
     const motivo = await confirmWithReason({
@@ -790,7 +792,7 @@ export default function ReporteEmpleadosDeudas({
                       </td>
                       <td className="px-3 py-2.5 text-center no-print sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
-                          {(d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0 && (
+                          {(d.estado || 'Activo') !== 'Pagado' && Number(d.saldo_pendiente || 0) > 0 && canGestionarDeudas && (
                             <button
                               type="button"
                               onClick={() => openAbonoModal(d)}

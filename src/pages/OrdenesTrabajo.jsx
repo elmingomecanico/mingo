@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
 import { logSystemAudit } from '../utils/integrityService';
+import { can, canAny } from '../utils/routePermissions';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, formatSucursalLabel, formatDateNI
@@ -14,7 +15,9 @@ import {
 export default function OrdenesTrabajo() {
   const { confirmWithReason } = useConfirm();
   const { user } = useAuth();
-  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const isAdminOrSuper = can(user, 'taller.reabrir_finalizada');
+  const canGestionarEstados = can(user, 'taller.gestionar_estados');
+  const canVerOtrosMecanicos = canAny(user, ['reportes.ventas', 'taller.reabrir_finalizada', 'rrhh.ver']);
   const [ordenes, setOrdenes] = useState([]);
   const [sucursalesList, setSucursalesList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -92,7 +95,11 @@ export default function OrdenesTrabajo() {
       const targetOt = ordenes.find(o => o.id === id);
       if (!targetOt) return;
 
-      if (!isAdminOrSuper && targetOt.id_mecanico && targetOt.id_mecanico !== user?.id) {
+      if (!canGestionarEstados && !isAdminOrSuper) {
+      toast.error('No tienes permiso para cambiar el estado de órdenes.');
+      return;
+    }
+    if (!isAdminOrSuper && targetOt.id_mecanico && targetOt.id_mecanico !== user?.id) {
         toast.error('Solo el mecánico asignado o un Administrador/SuperAdmin puede cambiar el estado de esta orden.');
         return;
       }
@@ -321,8 +328,8 @@ export default function OrdenesTrabajo() {
           </select>
         </div>
 
-        {/* Solo administradores o super admins pueden ver trabajos de otros mecánicos */}
-        {(user?.rol === 'SuperAdmin' || user?.permisos?.includes('VER_REPORTES')) && (
+        {/* Solo usuarios con permiso de gestión/reportes pueden ver filtros de otros mecánicos */}
+        {canVerOtrosMecanicos && (
           <div className="flex-1 min-w-[140px] max-w-[200px]">
             <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Mecánico</label>
             <select 

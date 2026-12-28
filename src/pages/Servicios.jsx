@@ -8,12 +8,14 @@ import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../ut
 import { useConfirm } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
 import { validateServiceDeletion, logSystemAudit } from '../utils/integrityService';
+import { can } from '../utils/routePermissions';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function Servicios() {
   const { confirm, confirmWithReason } = useConfirm();
   const { user } = useAuth();
-  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const canEditServ = can(user, 'servicios.crear_editar');
+  const canDelServ = can(user, 'servicios.eliminar_reactivar');
   const [servicios, setServicios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -160,8 +162,8 @@ export default function Servicios() {
   };
 
   const handleDelete = async (serv) => {
-    if (!isAdminOrSuper) {
-      return toast.error('Solo un Administrador o SuperAdmin puede eliminar o desactivar servicios.');
+    if (!canDelServ) {
+      return toast.error('No tienes permiso para eliminar o desactivar servicios.');
     }
     const { id, nombre } = serv;
     const val = await validateServiceDeletion(id);
@@ -226,8 +228,8 @@ export default function Servicios() {
 
   const [reactivatingId, setReactivatingId] = useState(null);
   const handleReactivar = async (serv) => {
-    if (!isAdminOrSuper) {
-      return toast.error('Solo un Administrador o SuperAdmin puede reactivar servicios.');
+    if (!canDelServ) {
+      return toast.error('No tienes permiso para reactivar servicios.');
     }
     if (reactivatingId === serv.id) return;
     setReactivatingId(serv.id);
@@ -346,10 +348,12 @@ export default function Servicios() {
                     </td>
                     <td className="px-3 py-2.5 text-center whitespace-nowrap">
                       <div className="inline-flex justify-center gap-1">
-                        <button onClick={() => handleOpenModal(serv)} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer" title="Editar servicio">
-                          <Edit2 size={16} />
-                        </button>
-                        {isAdminOrSuper && (
+                        {canEditServ && (
+                          <button onClick={() => handleOpenModal(serv)} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors cursor-pointer" title="Editar servicio">
+                            <Edit2 size={16} />
+                          </button>
+                        )}
+                        {canDelServ && (
                           serv.estado === 'Inactivo' ? (
                             <button onClick={() => handleReactivar(serv)} className="text-emerald-600 hover:bg-emerald-50 p-1.5 rounded-lg transition-colors cursor-pointer" title="Reactivar servicio">
                               <RotateCcw size={16} />

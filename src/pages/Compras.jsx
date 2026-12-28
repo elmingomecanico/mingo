@@ -28,6 +28,7 @@ import { reverseAndDeletePurchase, logSystemAudit } from '../utils/integrityServ
 import { recalculateTurnoTotals } from '../utils/cashTurnoService';
 import { round2, round3, sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
 import { useConfirm } from '../context/ConfirmContext';
+import { can } from '../utils/routePermissions';
 import { DEFAULT_UNIDADES_CATALOG, DEFAULT_UNIDADES_MEDIDA } from '../config/appConfig';
 import { stripControlChars, sanitizeBarcode, findItemByBarcode, matchesProductSearch } from '../utils/barcodeService';
 import {
@@ -105,17 +106,30 @@ export default function Compras() {
   useEffect(() => {
     setTopbarSlot(document.getElementById('topbar-page-actions'));
   }, []);
-  const validTipoIds = useMemo(() => MOVEMENT_TYPES.map((m) => m.id), []);
+  const { user, sucursalActiva } = useAuth();
+  const visibleMovementTypes = useMemo(() => {
+    const map = {
+      entrada: 'movimientos.entrada',
+      salida: 'movimientos.salida',
+      traspaso: 'movimientos.traspaso',
+      cruce: 'movimientos.cruce',
+      unificacion: 'movimientos.unificar_codigos'
+    };
+    const filtered = MOVEMENT_TYPES.filter((m) => can(user, map[m.id]));
+    return filtered.length > 0 ? filtered : MOVEMENT_TYPES.filter((m) => m.id === 'entrada' && can(user, 'movimientos.ver'));
+  }, [user]);
+  const validTipoIds = useMemo(() => visibleMovementTypes.map((m) => m.id), [visibleMovementTypes]);
   const [tipoMovimiento, setTipoMovimiento] = useState(() => {
     const t = searchParams.get('tipo');
-    return t && MOVEMENT_TYPES.some((m) => m.id === t) ? t : 'entrada';
+    if (t && validTipoIds.includes(t)) return t;
+    return validTipoIds[0] || 'entrada';
   });
 
   useEffect(() => {
     const t = searchParams.get('tipo');
-    const resolved = t && validTipoIds.includes(t) ? t : 'entrada';
+    const resolved = (t && validTipoIds.includes(t)) ? t : (validTipoIds[0] || 'entrada');
     if (resolved !== tipoMovimiento) setTipoMovimiento(resolved);
-  }, [searchParams, validTipoIds]);
+  }, [searchParams, validTipoIds, tipoMovimiento]);
 
   const handleChangeTipoMovimiento = (nextTipo) => {
     setTipoMovimiento(nextTipo);
@@ -158,7 +172,6 @@ export default function Compras() {
   const [categorias, setCategorias] = useState([]);
   const [ubicaciones, setUbicaciones] = useState([]);
   const [unidadesMedidaDb, setUnidadesMedidaDb] = useState([]);
-  const { user, sucursalActiva } = useAuth();
   const { confirmWithReason } = useConfirm();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [showAnuladas, setShowAnuladas] = useState(false);
@@ -1158,12 +1171,8 @@ export default function Compras() {
     }
   };
 
-  const visibleMovementTypes = useMemo(
-    () => MOVEMENT_TYPES.filter((m) => !m.adminOnly || isAdminOrSuper),
-    [isAdminOrSuper]
-  );
   const currentMovementMeta = useMemo(
-    () => visibleMovementTypes.find((m) => m.id === tipoMovimiento) || MOVEMENT_TYPES[0],
+    () => visibleMovementTypes.find((m) => m.id === tipoMovimiento) || visibleMovementTypes[0] || MOVEMENT_TYPES[0],
     [visibleMovementTypes, tipoMovimiento]
   );
 

@@ -3,6 +3,7 @@ import { ShieldCheck, Lock, X, AlertCircle, UserCheck } from 'lucide-react';
 import { ref, onValue, get } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { verifyCredentialsInSecondaryAuth } from '../utils/authBridge';
+import { can } from '../utils/routePermissions';
 
 export default function SupervisorAuthModal({
   isOpen,
@@ -28,7 +29,7 @@ export default function SupervisorAuthModal({
       }
       const list = Object.entries(snap.val())
         .map(([id, v]) => ({ id, ...v }))
-        .filter((u) => u.estado === 'Activo' && (u.rol === 'SuperAdmin' || u.rol === 'Administrador'))
+        .filter((u) => u.estado === 'Activo' && can(u, 'autorizar.supervisor_pos'))
         .sort((a, b) => (a.rol === 'SuperAdmin' ? -1 : 1) - (b.rol === 'SuperAdmin' ? -1 : 1));
       setSupervisors(list);
       setSelectedUser((prev) => (prev && list.some((u) => u.usuario === prev) ? prev : (list[0]?.usuario || '')));
@@ -61,13 +62,13 @@ export default function SupervisorAuthModal({
         return (
           u &&
           u.estado === 'Activo' &&
-          (u.rol === 'SuperAdmin' || u.rol === 'Administrador') &&
+          can(u, 'autorizar.supervisor_pos') &&
           u.usuario === usernameClean
         );
       });
 
       if (!foundKey) {
-        setError('Usuario no encontrado o sin permisos de Administrador/SuperAdmin.');
+        setError('Usuario no encontrado o sin permiso para autorizar operaciones en POS.');
         return;
       }
 
@@ -84,7 +85,7 @@ export default function SupervisorAuthModal({
       }
 
       if (!authorized) {
-        setError('Contraseña incorrecta o el usuario no tiene permisos de Administrador/SuperAdmin.');
+        setError('Contraseña incorrecta o el usuario no tiene permiso para autorizar operaciones en POS.');
         return;
       }
 
@@ -113,7 +114,7 @@ export default function SupervisorAuthModal({
             </div>
             <div>
               <h3 className="font-black text-sm leading-tight">{actionTitle}</h3>
-              <p className="text-[11px] text-amber-100">Aprobación de Administrador / SuperAdmin</p>
+              <p className="text-[11px] text-amber-100">Aprobación de Supervisor Autorizado</p>
             </div>
           </div>
           <button
