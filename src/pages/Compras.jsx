@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { ref, onValue, push, set, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
@@ -85,7 +86,12 @@ export default function Compras() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState('nueva'); // 'nueva' | 'historial' | 'sugerencias'
   const [isMovMenuOpen, setIsMovMenuOpen] = useState(false);
+  const [topbarSlot, setTopbarSlot] = useState(null);
   const [allInventory, setAllInventory] = useState({});
+
+  useEffect(() => {
+    setTopbarSlot(document.getElementById('topbar-page-actions'));
+  }, []);
   const validTipoIds = useMemo(() => MOVEMENT_TYPES.map((m) => m.id), []);
   const [tipoMovimiento, setTipoMovimiento] = useState(() => {
     const t = searchParams.get('tipo');
@@ -1069,12 +1075,136 @@ export default function Compras() {
   const isLightRibbon = currentMovementMeta.id === 'unificacion';
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500 pb-12">
+    <div className="space-y-2.5 animate-in fade-in duration-300 pb-10">
+
+      {/* PORTAL AL TOPBAR FIJO PARA CONTROLES DE ENTRADA (NUNCA SE OCULTA NI SOLAPA) */}
+      {topbarSlot && tipoMovimiento === 'entrada' && createPortal(
+        <>
+          {/* Escritorio (xl+): selector de sucursal + pestañas compactas */}
+          <div className="hidden xl:flex items-center gap-1.5 min-w-0">
+            <select
+              value={sucursal}
+              onChange={(e) => setSucursal(e.target.value)}
+              className="border border-gray-200 bg-gray-50 hover:bg-white px-2 py-1 rounded-lg font-bold text-xs text-gray-800 outline-none focus:ring-2 focus:ring-emerald-400 max-w-[165px] 2xl:max-w-[205px] truncate cursor-pointer"
+              title="Sucursal que recibe la entrada"
+            >
+              {sucursalesList.length > 0 ? (
+                sucursalesList.map(s => (
+                  <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                ))
+              ) : (
+                <>
+                  <option value="SUC-01">Sucursal Principal (SUC-01)</option>
+                  <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+                </>
+              )}
+            </select>
+
+            <div className="flex items-center bg-gray-100 p-0.5 rounded-lg border border-gray-200 gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('nueva')}
+                className={`px-2 py-1 rounded-md text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'nueva' ? 'bg-emerald-600 text-white shadow-xs' : 'text-gray-600 hover:bg-white'}`}
+              >
+                + Ingresar
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('historial')}
+                className={`px-2 py-1 rounded-md text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'historial' ? 'bg-emerald-600 text-white shadow-xs' : 'text-gray-600 hover:bg-white'}`}
+              >
+                Historial
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('sugerencias')}
+                className={`px-2 py-1 rounded-md text-xs font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${activeTab === 'sugerencias' ? 'bg-rose-600 text-white shadow-xs' : 'text-gray-600 hover:bg-white'}`}
+              >
+                Sugerencias
+                {sugerencias.length > 0 && (
+                  <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold leading-tight ${activeTab === 'sugerencias' ? 'bg-white text-rose-600' : 'bg-rose-500 text-white'}`}>
+                    {sugerencias.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Móvil/Tablet/Laptop compacto (< xl): botón desplegable Opciones */}
+          <div className="xl:hidden relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsMovMenuOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-black cursor-pointer"
+              aria-expanded={isMovMenuOpen}
+            >
+              <span>Opciones</span>
+              <ChevronDown size={13} className={`transition-transform ${isMovMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {isMovMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setIsMovMenuOpen(false)} />
+                <div className="absolute left-0 sm:right-0 sm:left-auto top-full mt-2 w-64 bg-white border border-gray-200 rounded-2xl shadow-2xl p-3 z-50 space-y-2.5 text-gray-800">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-gray-400 mb-1">Sucursal destino</label>
+                    <select
+                      value={sucursal}
+                      onChange={(e) => setSucursal(e.target.value)}
+                      className="w-full border border-gray-200 bg-gray-50 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
+                    >
+                      {sucursalesList.length > 0 ? (
+                        sucursalesList.map(s => (
+                          <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="SUC-01">Sucursal Principal (SUC-01)</option>
+                          <option value="SUC-02">Sucursal Norte (SUC-02)</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => { setActiveTab('nueva'); setIsMovMenuOpen(false); }}
+                      className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left cursor-pointer ${activeTab === 'nueva' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                    >
+                      + Ingresar Factura
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setActiveTab('historial'); setIsMovMenuOpen(false); }}
+                      className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left cursor-pointer ${activeTab === 'historial' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                    >
+                      Historial de Entradas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setActiveTab('sugerencias'); setIsMovMenuOpen(false); }}
+                      className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center justify-between cursor-pointer ${activeTab === 'sugerencias' ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+                    >
+                      <span>Sugerencias de Compra</span>
+                      {sugerencias.length > 0 && (
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${activeTab === 'sugerencias' ? 'bg-white text-rose-600' : 'bg-rose-500 text-white'}`}>
+                          {sugerencias.length}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </>,
+        topbarSlot
+      )}
       
-      {/* BARRA HORIZONTAL COMPACTA DE MOVIMIENTOS (CINTA DE COLOR + DESPLEGABLE EN MÓVIL/TABLET) */}
-      <div className={`${currentMovementMeta.ribbonClass} px-2.5 sm:px-3 py-2 rounded-xl shadow-sm transition-all duration-300 flex items-center justify-between gap-2 relative z-30`}>
-        {/* Izquierda Escritorio (lg+): Menú horizontal de tipos en una sola fila */}
-        <div className="hidden lg:flex items-center gap-1 min-w-0">
+      {/* BARRA HORIZONTAL COMPACTA Y FIJA DE MOVIMIENTOS (CINTA DE COLOR SIN SOLAPAMIENTO) */}
+      <div className={`${currentMovementMeta.ribbonClass} px-2 sm:px-2.5 py-1.5 rounded-xl shadow-md transition-all duration-300 flex items-center justify-between gap-2 sticky top-0 z-20`}>
+        {/* Izquierda Escritorio (md+): Menú horizontal de tipos con amplio espacio */}
+        <div className="hidden md:flex items-center gap-1 flex-wrap min-w-0">
           {visibleMovementTypes.map((m) => {
             const isSelected = tipoMovimiento === m.id;
             return (
@@ -1083,7 +1213,7 @@ export default function Compras() {
                 type="button"
                 onClick={() => handleChangeTipoMovimiento(m.id)}
                 title={m.desc}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   isSelected
                     ? `bg-white ${activePillTextClass} shadow-xs`
                     : isLightRibbon
@@ -1098,8 +1228,8 @@ export default function Compras() {
           })}
         </div>
 
-        {/* Izquierda Móvil/Tablet (< lg): Select desplegable compacto */}
-        <div className="lg:hidden flex items-center gap-2 min-w-0 flex-1">
+        {/* Izquierda Móvil (< md): Select desplegable compacto */}
+        <div className="md:hidden flex items-center gap-2 min-w-0 flex-1">
           <span className={`p-1.5 rounded-lg ${currentMovementMeta.badgeClass} shrink-0`}>
             {renderMovementIcon(currentMovementMeta.id, 15)}
           </span>
@@ -1110,7 +1240,7 @@ export default function Compras() {
               setIsMovMenuOpen(false);
             }}
             aria-label="Tipo de movimiento"
-            className={`${currentMovementMeta.selectClass} border px-2.5 py-1.5 rounded-lg font-black text-xs outline-none focus:ring-2 cursor-pointer max-w-[220px] truncate flex-1`}
+            className={`${currentMovementMeta.selectClass} border px-2.5 py-1 rounded-lg font-black text-xs outline-none focus:ring-2 cursor-pointer max-w-[240px] truncate flex-1`}
           >
             {visibleMovementTypes.map((m) => (
               <option key={m.id} value={m.id}>
@@ -1120,127 +1250,26 @@ export default function Compras() {
           </select>
         </div>
 
-        {/* Derecha (solo cuando tipo === 'entrada') */}
-        {tipoMovimiento === 'entrada' && (
-          <>
-            {/* Escritorio lg+: sucursal + pestañas en línea */}
-            <div className="hidden lg:flex items-center gap-2 shrink-0">
-              <select
-                value={sucursal}
-                onChange={(e) => setSucursal(e.target.value)}
-                className="border border-white/30 bg-white/95 px-2.5 py-1.5 rounded-lg font-bold text-xs text-emerald-950 outline-none focus:ring-2 focus:ring-white/60 max-w-[210px] truncate cursor-pointer"
-                title="Sucursal que recibe la entrada"
-              >
-                {sucursalesList.length > 0 ? (
-                  sucursalesList.map(s => (
-                    <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
-                  ))
-                ) : (
-                  <>
-                    <option value="SUC-01">Sucursal Principal (SUC-01)</option>
-                    <option value="SUC-02">Sucursal Norte (SUC-02)</option>
-                  </>
-                )}
-              </select>
-
-              <div className="flex bg-black/15 p-0.5 rounded-lg gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('nueva')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'nueva' ? 'bg-white text-emerald-800 shadow-xs' : 'text-white/90 hover:bg-white/15'}`}
-                >
-                  + Ingresar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('historial')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'historial' ? 'bg-white text-emerald-800 shadow-xs' : 'text-white/90 hover:bg-white/15'}`}
-                >
-                  Historial
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('sugerencias')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${activeTab === 'sugerencias' ? 'bg-white text-rose-600 shadow-xs' : 'text-white/90 hover:bg-white/15'}`}
-                >
-                  Sugerencias
-                  {sugerencias.length > 0 && (
-                    <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold leading-tight">
-                      {sugerencias.length}
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Móvil/Tablet < lg: botón desplegable Opciones */}
-            <div className="lg:hidden relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsMovMenuOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/95 hover:bg-white text-emerald-900 text-xs font-black shadow-xs cursor-pointer"
-                aria-expanded={isMovMenuOpen}
-              >
-                <span>Opciones</span>
-                <ChevronDown size={13} className={`transition-transform ${isMovMenuOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              {isMovMenuOpen && (
+        {/* Fallback si aún no existe el slot del topbar */}
+        {!topbarSlot && tipoMovimiento === 'entrada' && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <select
+              value={sucursal}
+              onChange={(e) => setSucursal(e.target.value)}
+              className="border border-white/30 bg-white/95 px-2 py-1 rounded-lg font-bold text-xs text-emerald-950 outline-none max-w-[170px] truncate cursor-pointer"
+            >
+              {sucursalesList.length > 0 ? (
+                sucursalesList.map(s => (
+                  <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+                ))
+              ) : (
                 <>
-                  <div className="fixed inset-0 z-30" onClick={() => setIsMovMenuOpen(false)} />
-                  <div className="absolute right-0 top-full mt-2 w-64 bg-white border border-gray-200 rounded-2xl shadow-2xl p-3 z-40 space-y-2.5 text-gray-800">
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase text-gray-400 mb-1">Sucursal destino</label>
-                      <select
-                        value={sucursal}
-                        onChange={(e) => setSucursal(e.target.value)}
-                        className="w-full border border-gray-200 bg-gray-50 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
-                      >
-                        {sucursalesList.length > 0 ? (
-                          sucursalesList.map(s => (
-                            <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
-                          ))
-                        ) : (
-                          <>
-                            <option value="SUC-01">Sucursal Principal (SUC-01)</option>
-                            <option value="SUC-02">Sucursal Norte (SUC-02)</option>
-                          </>
-                        )}
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <button
-                        type="button"
-                        onClick={() => { setActiveTab('nueva'); setIsMovMenuOpen(false); }}
-                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left cursor-pointer ${activeTab === 'nueva' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
-                      >
-                        + Ingresar Factura
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setActiveTab('historial'); setIsMovMenuOpen(false); }}
-                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left cursor-pointer ${activeTab === 'historial' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
-                      >
-                        Historial de Entradas
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setActiveTab('sugerencias'); setIsMovMenuOpen(false); }}
-                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold text-left flex items-center justify-between cursor-pointer ${activeTab === 'sugerencias' ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
-                      >
-                        <span>Sugerencias de Compra</span>
-                        {sugerencias.length > 0 && (
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${activeTab === 'sugerencias' ? 'bg-white text-rose-600' : 'bg-rose-500 text-white'}`}>
-                            {sugerencias.length}
-                          </span>
-                        )}
-                      </button>
-                    </div>
-                  </div>
+                  <option value="SUC-01">Sucursal Principal (SUC-01)</option>
+                  <option value="SUC-02">Sucursal Norte (SUC-02)</option>
                 </>
               )}
-            </div>
-          </>
+            </select>
+          </div>
         )}
       </div>
 
@@ -1286,28 +1315,29 @@ export default function Compras() {
 
       {/* ================= TAB: NUEVA COMPRA (FORMULARIO EXACTO Y MULTI-CRITERIO) ================= */}
       {tipoMovimiento === 'entrada' && activeTab === 'nueva' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_265px] xl:grid-cols-[minmax(0,1fr)_280px] gap-3">
           
           {/* LADO IZQUIERDO (COLUMNA PRINCIPAL): CABECERA, BUSCADOR Y LISTA DE ÍTEMS */}
-          <div className="lg:col-span-2 space-y-4 min-w-0">
+          <div className="space-y-2.5 min-w-0">
             
             {/* CABECERA DE LA FACTURA FÍSICA DEL PROVEEDOR */}
-            <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4 min-w-0">
-              <div className="border-b pb-3 flex justify-between items-center gap-2">
-                <span className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <FileText size={16} className="text-blue-600 shrink-0" />
+            <div className="bg-white p-3 sm:p-3.5 rounded-xl shadow-sm border border-gray-100 space-y-2.5 min-w-0">
+              <div className="border-b pb-1.5 flex justify-between items-center gap-2">
+                <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <FileText size={14} className="text-blue-600 shrink-0" />
                   Datos de la Factura Física del Proveedor
                 </span>
-                <span className="text-xs font-mono font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded shrink-0">
+                <span className="text-[10px] font-mono font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded shrink-0">
                   {sucursal}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Fila 1: Proveedor + No. Factura + Fecha */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 {/* Proveedor */}
-                <div className="sm:col-span-2 min-w-0">
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Proveedor *</label>
-                  <div className="flex gap-2 items-center min-w-0">
+                <div className="sm:col-span-6 min-w-0">
+                  <label className="block text-[10px] font-bold text-gray-600 uppercase mb-0.5">Proveedor *</label>
+                  <div className="flex gap-1.5 items-center min-w-0">
                     <div className="flex-1 min-w-0">
                       <TokenizedSearchSelect
                         options={proveedores.map(p => ({
@@ -1326,41 +1356,42 @@ export default function Compras() {
                     <button 
                       type="button"
                       onClick={() => setIsNewProvModalOpen(true)}
-                      className="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-xl flex items-center justify-center shadow-sm h-[42px] w-[42px] transition-colors shrink-0 cursor-pointer"
+                      className="bg-blue-600 hover:bg-blue-700 text-white p-1.5 rounded-lg flex items-center justify-center shadow-sm h-[42px] w-[42px] transition-colors shrink-0 cursor-pointer"
                       title="Registrar Nuevo Proveedor Rápido"
                     >
-                      <Plus size={20} />
+                      <Plus size={18} />
                     </button>
                   </div>
                 </div>
 
                 {/* No. Factura Físico */}
-                <div className="min-w-0">
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">No. Factura Físico *</label>
+                <div className="sm:col-span-3 min-w-0">
+                  <label className="block text-[10px] font-bold text-gray-600 uppercase mb-0.5">No. Factura Físico *</label>
                   <input 
                     type="text" 
                     value={numeroFactura} 
                     onChange={e => setNumeroFactura(e.target.value)} 
                     placeholder="Ej: F-10294" 
-                    className="w-full border border-gray-200 p-2 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm h-[42px] uppercase font-mono font-bold" 
+                    className="w-full border border-gray-200 px-2.5 py-1.5 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-xs h-[42px] uppercase font-mono font-bold" 
                   />
                 </div>
-              </div>
 
-              {/* Fila 2: Fecha Factura y Régimen de IVA */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Fecha de Emisión Factura</label>
+                {/* Fecha Factura */}
+                <div className="sm:col-span-3 min-w-0">
+                  <label className="block text-[10px] font-bold text-gray-600 uppercase mb-0.5">Fecha Emisión</label>
                   <input 
                     type="date"
                     value={fechaFactura}
                     onChange={e => setFechaFactura(e.target.value)}
-                    className="w-full border border-gray-200 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                    className="w-full border border-gray-200 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none h-[42px]"
                   />
                 </div>
+              </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Tratamiento de IVA en Factura</label>
+              {/* Fila 2: Tratamiento IVA + Buscador de Producto */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end pt-1.5 border-t border-gray-100">
+                <div className="sm:col-span-4 min-w-0">
+                  <label className="block text-[10px] font-bold text-gray-600 uppercase mb-0.5">Tratamiento de IVA</label>
                   <select
                     value={regimenIva}
                     onChange={e => {
@@ -1372,88 +1403,87 @@ export default function Compras() {
                         aplicaIva: nuevoReg === 'mas_iva'
                       })));
                     }}
-                    className="w-full border border-gray-200 p-2 rounded-xl bg-gray-50 text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full border border-gray-200 px-2 py-1.5 rounded-lg bg-gray-50 text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-500 h-[38px]"
                   >
-                    <option value="exento">Factura Exenta de IVA (Sin Impuesto)</option>
-                    <option value="mas_iva">+ 15% IVA (Se suma sobre subtotal gravado)</option>
-                    <option value="incluido">IVA Ya Incluido en los precios de lista</option>
+                    <option value="exento">Exenta de IVA (Sin Impuesto)</option>
+                    <option value="mas_iva">+ 15% IVA (Sobre subtotal)</option>
+                    <option value="incluido">IVA Incluido en precios</option>
                   </select>
                 </div>
-              </div>
 
-              {/* BUSCADOR INTELIGENTE CON LECTOR DE BARRAS, CÁMARA Y NUEVO PRODUCTO */}
-              <div className="relative pt-3 border-t">
-                <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase">
-                  Buscar Producto para Agregar a la Factura
-                </label>
-                
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input 
-                      type="text" 
-                      autoComplete="off"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      value={searchProd}
-                      onChange={(e) => setSearchProd(stripControlChars(e.target.value))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          const cleaned = sanitizeBarcode(e.currentTarget.value);
-                          if (cleaned) handleBarcodeInput(cleaned);
-                        }
+                {/* BUSCADOR INTELIGENTE CON LECTOR DE BARRAS, CÁMARA Y NUEVO PRODUCTO */}
+                <div className="sm:col-span-8 relative min-w-0">
+                  <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">
+                    Buscar Producto para Agregar a la Factura
+                  </label>
+                  
+                  <div className="flex gap-1.5">
+                    <div className="relative flex-1 min-w-0">
+                      <input 
+                        type="text" 
+                        autoComplete="off"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        value={searchProd}
+                        onChange={(e) => setSearchProd(stripControlChars(e.target.value))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const cleaned = sanitizeBarcode(e.currentTarget.value);
+                            if (cleaned) handleBarcodeInput(cleaned);
+                          }
+                        }}
+                        placeholder="Escribe código, nombre o escanea..." 
+                        className="w-full border border-gray-200 py-1.5 pl-8 pr-8 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 outline-none shadow-inner h-[38px]"
+                      />
+                      <Search className="absolute left-2.5 top-2.5 text-gray-400" size={15} />
+                      {searchProd && (
+                        <button 
+                          onClick={() => setSearchProd('')} 
+                          className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-600 text-sm font-bold"
+                        >
+                          &times;
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Botón Escáner Cámara */}
+                    <button
+                      type="button"
+                      onClick={() => setIsScannerOpen(true)}
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 shadow-sm transition-all active:scale-95 whitespace-nowrap h-[38px] shrink-0 cursor-pointer"
+                      title="Escanear código de barras con la cámara"
+                    >
+                      <ScanBarcode size={15} />
+                      <span className="hidden sm:inline">Cámara</span>
+                    </button>
+
+                    {/* Botón Crear Nuevo Producto */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const num = productos.length + 1;
+                        setNewProductForm({
+                          name: searchProd.trim(),
+                          id: `PROD-${num.toString().padStart(4, '0')}`,
+                          price: '',
+                          cost: '',
+                          cat: categorias[0] || 'Repuestos',
+                          unidad_medida: 'Unidad',
+                          stock_minimo: 5,
+                          ubicacion: ubicaciones[0] || '',
+                          image: '',
+                          compatibilidad: []
+                        });
+                        setIsNewProductModalOpen(true);
                       }}
-                      placeholder="Escribe código, nombre o escanea con lector USB/Bluetooth..." 
-                      className="w-full border border-gray-200 p-3 pl-10 pr-10 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none shadow-inner"
-                    />
-                    <Search className="absolute left-3 top-3.5 text-gray-400" size={18} />
-                    {searchProd && (
-                      <button 
-                        onClick={() => setSearchProd('')} 
-                        className="absolute right-3 top-3 text-gray-400 hover:text-gray-600 text-sm font-bold"
-                      >
-                        &times;
-                      </button>
-                    )}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 shadow-sm transition-all active:scale-95 whitespace-nowrap h-[38px] shrink-0 cursor-pointer"
+                      title="Crear un nuevo producto que no existe en el catálogo"
+                    >
+                      <PackagePlus size={15} />
+                      <span className="hidden sm:inline">Nuevo</span>
+                    </button>
                   </div>
-
-                  {/* Botón Escáner Cámara */}
-                  <button
-                    type="button"
-                    onClick={() => setIsScannerOpen(true)}
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 sm:px-4 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md shadow-indigo-100 transition-all active:scale-95 whitespace-nowrap h-[44px]"
-                    title="Escanear código de barras con la cámara"
-                  >
-                    <ScanBarcode size={18} />
-                    <span className="hidden sm:inline">Cámara</span>
-                  </button>
-
-                  {/* Botón Crear Nuevo Producto */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const num = productos.length + 1;
-                      setNewProductForm({
-                        name: searchProd.trim(),
-                        id: `PROD-${num.toString().padStart(4, '0')}`,
-                        price: '',
-                        cost: '',
-                        cat: categorias[0] || 'Repuestos',
-                        unidad_medida: 'Unidad',
-                        stock_minimo: 5,
-                        ubicacion: ubicaciones[0] || '',
-                        image: '',
-                        compatibilidad: []
-                      });
-                      setIsNewProductModalOpen(true);
-                    }}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 sm:px-4 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-100 transition-all active:scale-95 whitespace-nowrap h-[44px]"
-                    title="Crear un nuevo producto que no existe en el catálogo"
-                  >
-                    <PackagePlus size={18} />
-                    <span className="hidden sm:inline">Nuevo Producto</span>
-                  </button>
-                </div>
 
                 {/* DESPLEGABLE FLOTANTE INTELIGENTE */}
                 {searchProd.trim().length > 0 && (
@@ -1564,26 +1594,22 @@ export default function Compras() {
                     )}
                   </div>
                 )}
+                </div>
               </div>
 
             </div>
 
             {/* TABLA DE PRODUCTOS DE LA FACTURA (CÁLCULO EXACTO DE COSTOS, REGALÍAS Y MÁRGENES) */}
-            <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-3">
-              <div className="flex justify-between items-center mb-1">
-                <div>
-                  <h2 className="font-bold text-base text-gray-800 flex items-center gap-2">
-                    <ShoppingBag className="text-blue-600" size={20} />
-                    Artículos en la Factura ({cart.length})
-                  </h2>
-                  <p className="text-xs text-gray-400">
-                    Cálculo automático de costo neto, regalías bonificadas y fijación de margen comercial.
-                  </p>
-                </div>
+            <div className="bg-white p-3 sm:p-3.5 rounded-xl shadow-sm border border-gray-100 space-y-2.5">
+              <div className="flex justify-between items-center">
+                <h2 className="font-bold text-sm text-gray-800 flex items-center gap-1.5">
+                  <ShoppingBag className="text-blue-600" size={17} />
+                  Artículos en la Factura ({cart.length})
+                </h2>
                 {cart.length > 0 && (
                   <button 
                     onClick={() => setCart([])} 
-                    className="text-xs text-red-500 hover:text-red-700 font-bold transition-colors"
+                    className="text-xs text-red-500 hover:text-red-700 font-bold transition-colors cursor-pointer"
                   >
                     Vaciar lista
                   </button>
@@ -1591,22 +1617,22 @@ export default function Compras() {
               </div>
 
               {cart.length === 0 ? (
-                <div className="py-14 px-4 text-center border-2 border-dashed border-gray-100 rounded-2xl bg-gray-50/50">
-                  <Calculator className="mx-auto text-gray-300 mb-2" size={44} />
+                <div className="py-7 px-4 text-center border-2 border-dashed border-gray-100 rounded-xl bg-gray-50/50">
+                  <Calculator className="mx-auto text-gray-300 mb-1.5" size={32} />
                   <p className="font-bold text-gray-700 text-sm">Factura vacía</p>
-                  <p className="text-xs text-gray-400 mt-1 max-w-sm mx-auto">
-                    Busca o escanea repuestos en el buscador superior para ingresar artículos, descuentos y bonificaciones.
+                  <p className="text-xs text-gray-400 mt-0.5 max-w-sm mx-auto">
+                    Busca o escanea repuestos arriba para ingresar artículos, descuentos y bonificaciones.
                   </p>
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {cart.map((item, index) => {
                     const metrics = calculateItemMetrics(item);
 
                     return (
                       <div 
                         key={item.id} 
-                        className="p-4 rounded-2xl border border-gray-200 bg-white hover:border-blue-300 transition-all space-y-3 shadow-xs"
+                        className="p-3 rounded-xl border border-gray-200 bg-white hover:border-blue-300 transition-all space-y-2 shadow-xs"
                       >
                         {/* Fila Principal: Producto, Cantidades, Costo de Lista y Total Línea */}
                         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -1880,68 +1906,65 @@ export default function Compras() {
           </div>
 
           {/* LADO DERECHO: PIE DE FACTURA, TOTALES Y CONDICIÓN DE PAGO */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 flex flex-col h-fit sticky top-6">
-            <div className="p-5 border-b border-gray-100 bg-gray-50/50">
-              <h2 className="font-bold text-base text-gray-800 flex items-center gap-2">
-                <FileText size={20} className="text-blue-600" /> 
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-blue-600 flex flex-col h-fit lg:sticky lg:top-[46px]">
+            <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/50">
+              <h2 className="font-black text-xs uppercase tracking-wider text-gray-600 flex items-center gap-1.5">
+                <FileText size={14} className="text-blue-600 shrink-0" /> 
                 Liquidación de Factura
               </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Cuadre exacto con el total físico emitido por el proveedor.
-              </p>
             </div>
             
-            <div className="p-5 space-y-4">
+            <div className="p-3 space-y-2.5">
               
               {/* Proveedor y Factura */}
-              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-xs space-y-1">
-                <div className="flex justify-between">
-                  <span className="text-gray-400 font-bold uppercase">Proveedor:</span>
-                  <span className="font-bold text-gray-800 break-words text-right max-w-[200px]">
+              <div className="p-2 bg-gray-50 rounded-lg border border-gray-100 text-[11px] space-y-0.5">
+                <div className="flex justify-between gap-2">
+                  <span className="text-gray-400 font-bold uppercase shrink-0">Proveedor:</span>
+                  <span className="font-bold text-gray-800 truncate max-w-[140px] text-right" title={selectedProveedor ? selectedProveedor.label : ''}>
                     {selectedProveedor ? selectedProveedor.label : 'Sin seleccionar'}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400 font-bold uppercase">No. Factura:</span>
-                  <span className="font-mono font-bold text-blue-600">
+                <div className="flex justify-between gap-2">
+                  <span className="text-gray-400 font-bold uppercase shrink-0">Factura:</span>
+                  <span className="font-mono font-bold text-blue-600 truncate max-w-[140px]">
                     {numeroFactura || 'Sin ingresar'}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400 font-bold uppercase">Unidades a Bodega:</span>
-                  <span className="font-bold text-purple-700">
+                <div className="flex justify-between gap-2">
+                  <span className="text-gray-400 font-bold uppercase shrink-0">Unidades:</span>
+                  <span className="font-bold text-purple-700 font-mono">
                     {totalUnidadesFisicasBodega} unid.
                   </span>
                 </div>
               </div>
 
               {/* Desglose de Operación */}
-              <div className="space-y-2 text-xs border-b pb-3 text-gray-600">
-                <div className="flex justify-between">
-                  <span>Subtotal Bruto de Productos:</span>
+              <div className="space-y-1.5 text-[11px] border-b pb-2 text-gray-600">
+                <div className="flex justify-between gap-2">
+                  <span>Subtotal Bruto:</span>
                   <span className="font-mono font-bold">C$ {globalSubtotalBruto.toFixed(2)}</span>
                 </div>
 
                 {globalDescuentosLineas > 0 && (
-                  <div className="flex justify-between text-emerald-600 font-medium">
-                    <span>(-) Descuentos por Línea:</span>
+                  <div className="flex justify-between text-emerald-600 font-medium gap-2">
+                    <span>(-) Desc. Líneas:</span>
                     <span className="font-mono font-bold">- C$ {globalDescuentosLineas.toFixed(2)}</span>
                   </div>
                 )}
 
                 {/* Descuento Global Adicional */}
-                <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center justify-between gap-2 pt-0.5">
                   <span className="flex items-center gap-1 font-medium">
-                    Descuento Global:
+                    Desc. Global:
                     <button
                       type="button"
                       onClick={() => setDescuentoGlobalTipo(descuentoGlobalTipo === 'C$' ? '%' : 'C$')}
-                      className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1 rounded"
+                      className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1 rounded cursor-pointer"
                     >
                       {descuentoGlobalTipo}
                     </button>
                   </span>
-                  <div className="w-24">
+                  <div className="w-20">
                     <input 
                       type="number"
                       min="0"
@@ -1949,13 +1972,13 @@ export default function Compras() {
                       placeholder="0.00"
                       value={descuentoGlobalValor === 0 ? '' : descuentoGlobalValor}
                       onChange={e => setDescuentoGlobalValor(Math.max(0, parseFloat(e.target.value) || 0))}
-                      className="w-full text-right font-bold border rounded py-0.5 px-1.5 outline-none text-xs"
+                      className="w-full text-right font-bold border rounded py-0.5 px-1.5 outline-none text-[11px] font-mono"
                     />
                   </div>
                 </div>
 
                 {/* IVA de la Factura */}
-                <div className="flex justify-between items-center pt-1">
+                <div className="flex justify-between items-center gap-2 pt-0.5">
                   <span className="font-medium">IVA (15%):</span>
                   <span className="font-mono font-bold text-gray-800">
                     C$ {globalIvaLineas.toFixed(2)}
@@ -1963,9 +1986,9 @@ export default function Compras() {
                 </div>
 
                 {/* Flete o Transporte */}
-                <div className="flex items-center justify-between pt-1">
-                  <span className="font-medium">Flete / Transporte:</span>
-                  <div className="w-24">
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="font-medium">Flete / Transp.:</span>
+                  <div className="w-20">
                     <input 
                       type="number"
                       min="0"
@@ -1973,47 +1996,47 @@ export default function Compras() {
                       placeholder="0.00"
                       value={fleteTransporte === 0 ? '' : fleteTransporte}
                       onChange={e => setFleteTransporte(Math.max(0, parseFloat(e.target.value) || 0))}
-                      className="w-full text-right font-bold border rounded py-0.5 px-1.5 outline-none text-xs"
+                      className="w-full text-right font-bold border rounded py-0.5 px-1.5 outline-none text-[11px] font-mono"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Total Factura */}
-              <div className="pt-1">
-                <span className="text-xs font-bold text-gray-500 uppercase block">Total a Pagar Proveedor</span>
-                <div className="text-3xl font-black text-gray-900">
+              <div className="pt-0.5">
+                <span className="text-[10px] font-bold text-gray-500 uppercase block">Total a Pagar Proveedor</span>
+                <div className="text-xl sm:text-2xl font-black text-gray-900 font-mono leading-tight">
                   C$ {totalFacturaAPagar.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
 
               {/* Condición de Pago */}
-              <div className="space-y-2 pt-2 border-t">
-                <label className="block text-xs font-bold text-gray-600 uppercase">Condición de Pago</label>
-                <div className="grid grid-cols-2 bg-gray-100 rounded-xl p-1 gap-1">
+              <div className="space-y-1.5 pt-1.5 border-t">
+                <label className="block text-[10px] font-bold text-gray-600 uppercase">Condición de Pago</label>
+                <div className="grid grid-cols-2 bg-gray-100 rounded-lg p-0.5 gap-0.5">
                   <button 
                     type="button"
                     onClick={() => setMetodoPago('Contado')} 
-                    className={`py-2 text-xs font-bold rounded-lg transition-all ${metodoPago === 'Contado' ? 'bg-white shadow-sm text-emerald-700' : 'text-gray-500 hover:text-gray-700'}`}
+                    className={`py-1.5 text-[11px] font-bold rounded-md transition-all cursor-pointer ${metodoPago === 'Contado' ? 'bg-white shadow-sm text-emerald-700' : 'text-gray-500 hover:text-gray-700'}`}
                   >
                     Contado (Caja)
                   </button>
                   <button 
                     type="button"
                     onClick={() => setMetodoPago('Crédito')} 
-                    className={`py-2 text-xs font-bold rounded-lg transition-all ${metodoPago === 'Crédito' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-500 hover:text-gray-700'}`}
+                    className={`py-1.5 text-[11px] font-bold rounded-md transition-all cursor-pointer ${metodoPago === 'Crédito' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-500 hover:text-gray-700'}`}
                   >
                     Crédito (CxP)
                   </button>
                 </div>
 
                 {metodoPago === 'Contado' && (
-                  <div className="space-y-2 pt-1.5 bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-2.5">
+                  <div className="space-y-1.5 pt-1 bg-emerald-50/60 border border-emerald-200/80 rounded-lg p-2">
                     <label className="block text-[10px] font-black text-emerald-900 uppercase">
                       Origen del Dinero *
                     </label>
                     {!origenPagoContado && turnosAbiertos.some(t => (t.sucursal || 'SUC-01') === sucursal) && (
-                      <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-snug">
+                      <p className="text-[10px] text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-1 leading-snug">
                         Hay un turno POS abierto en esta sede. Si pagaste con dinero de la gaveta, elige <strong>Turno Caja POS Abierta</strong>.
                       </p>
                     )}
@@ -2025,24 +2048,24 @@ export default function Compras() {
                         if (e.target.value !== 'caja_pos') setTurnoCajaId('');
                         if (e.target.value !== 'banco') setCuentaBancariaId('');
                       }}
-                      className={`w-full border bg-white p-2 rounded-lg text-xs font-bold text-gray-800 outline-none focus:ring-2 ${!origenPagoContado ? 'border-amber-400 ring-1 ring-amber-300 focus:ring-amber-400' : 'border-emerald-200 focus:ring-emerald-400'}`}
+                      className={`w-full border bg-white p-1.5 rounded-lg text-[11px] font-bold text-gray-800 outline-none focus:ring-2 ${!origenPagoContado ? 'border-amber-400 ring-1 ring-amber-300 focus:ring-amber-400' : 'border-emerald-200 focus:ring-emerald-400'}`}
                     >
                       <option value="">— Seleccione de dónde sale el dinero —</option>
-                      <option value="caja_gerencia">💵 Efectivo — Caja General / Gerencia (No descuenta de POS)</option>
-                      <option value="caja_pos">🧾 Efectivo — Turno Caja POS Abierta (Descuenta de gaveta)</option>
-                      <option value="banco">🏦 Transferencia / Cheque — Cuenta Bancaria</option>
+                      <option value="caja_gerencia">💵 Efectivo — Caja General / Gerencia</option>
+                      <option value="caja_pos">🧾 Efectivo — Turno Caja POS Abierta</option>
+                      <option value="banco">🏦 Transferencia / Cheque — Banco</option>
                     </select>
 
                     {origenPagoContado === 'caja_pos' && (
                       turnosAbiertos.length === 0 ? (
-                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 font-medium">
+                        <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1 font-medium">
                           No hay turnos de Caja POS abiertos en este momento.
                         </p>
                       ) : (
                         <select
                           value={turnoCajaId}
                           onChange={e => setTurnoCajaId(e.target.value)}
-                          className="w-full border border-emerald-200 bg-white p-2 rounded-lg text-xs font-bold text-gray-700 outline-none"
+                          className="w-full border border-emerald-200 bg-white p-1.5 rounded-lg text-[11px] font-bold text-gray-700 outline-none"
                         >
                           <option value="">Selecciona turno abierto...</option>
                           {turnosAbiertos.map(t => (
@@ -2056,14 +2079,14 @@ export default function Compras() {
 
                     {origenPagoContado === 'banco' && (
                       cuentasBancarias.length === 0 ? (
-                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 font-medium">
+                        <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1 font-medium">
                           No hay cuentas bancarias activas registradas.
                         </p>
                       ) : (
                         <select
                           value={cuentaBancariaId}
                           onChange={e => setCuentaBancariaId(e.target.value)}
-                          className="w-full border border-emerald-200 bg-white p-2 rounded-lg text-xs font-bold text-gray-700 outline-none"
+                          className="w-full border border-emerald-200 bg-white p-1.5 rounded-lg text-[11px] font-bold text-gray-700 outline-none"
                         >
                           <option value="">Selecciona cuenta bancaria...</option>
                           {cuentasBancarias.map(c => (
@@ -2078,12 +2101,12 @@ export default function Compras() {
                 )}
 
                 {metodoPago === 'Crédito' && (
-                  <div className="pt-1">
-                    <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Plazo de Crédito (Días)</label>
+                  <div className="pt-0.5">
+                    <label className="block text-[10px] font-bold text-gray-500 uppercase mb-0.5">Plazo de Crédito (Días)</label>
                     <select
                       value={diasCredito}
                       onChange={e => setDiasCredito(Number(e.target.value))}
-                      className="w-full border p-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
+                      className="w-full border p-1.5 rounded-lg text-[11px] font-bold text-gray-700 outline-none"
                     >
                       <option value="15">15 Días</option>
                       <option value="30">30 Días (Estándar)</option>
@@ -2098,9 +2121,9 @@ export default function Compras() {
               <button 
                 onClick={processPurchase}
                 disabled={cart.length === 0 || !selectedProveedor || !numeroFactura.trim()}
-                className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white py-3.5 rounded-xl font-bold text-sm shadow-lg shadow-blue-200 transition-all active:scale-95 flex items-center justify-center gap-2"
+                className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white py-2.5 px-3 rounded-xl font-black text-xs shadow-lg shadow-blue-200 transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <CheckCircle2 size={18} />
+                <CheckCircle2 size={16} />
                 Registrar Factura en Inventario
               </button>
 

@@ -2706,9 +2706,9 @@ export default function POS() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_245px] xl:grid-cols-[minmax(0,1fr)_265px] gap-3">
             {/* Lado Izquierdo (Operativo de Caja) */}
-            <div className="lg:col-span-2 space-y-3 min-w-0">
+            <div className="space-y-3 min-w-0">
 
               {/* DATOS DE LA VENTA (CLIENTE, PAGO, BUSCADOR) */}
               <div className="bg-white p-3.5 sm:p-4 rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-orange-500 space-y-3">
@@ -3385,51 +3385,52 @@ export default function POS() {
         </div>
 
         {/* Lado Derecho (Resumen y Cobro) */}
-        <div id="resumen-cobro-pos" className="space-y-3">
-          <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 border-t-4 border-t-blue-600 space-y-2.5">
-            <h2 className="font-black text-gray-400 uppercase tracking-wider text-xs">Resumen de Factura</h2>
-            
-            <div className="flex items-center justify-between gap-2 text-xs text-gray-600 border-b border-gray-100 pb-2.5 flex-wrap">
-              <span className={`font-black px-2.5 py-0.5 rounded-full border ${
-                metodoPago === 'Efectivo'
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : metodoPago === 'Transferencia'
-                    ? 'bg-blue-50 text-blue-800 border-blue-200'
-                    : metodoPago === 'Tarjeta'
-                      ? 'bg-purple-50 text-purple-800 border-purple-200'
-                      : metodoPago === 'Crédito Empleado'
-                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                        : 'bg-amber-50 text-amber-800 border-amber-200'
-              }`}>
-                {metodoPago}
-              </span>
-              <span>
-                Artículos: <strong className="text-gray-900">{cart.reduce((sum, i) => sum + i.qty, 0)}</strong>
-              </span>
+        <div id="resumen-cobro-pos" className="space-y-2 lg:sticky lg:top-[48px] h-fit">
+          <div className="bg-white p-3 rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-blue-600 space-y-2">
+            <div className="flex items-center justify-between gap-1.5 border-b border-gray-100 pb-1.5">
+              <h2 className="font-black text-gray-400 uppercase tracking-wider text-[10px] shrink-0">Resumen</h2>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`font-black text-[11px] px-2 py-0.5 rounded-full border truncate ${
+                  metodoPago === 'Efectivo'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : metodoPago === 'Transferencia'
+                      ? 'bg-blue-50 text-blue-800 border-blue-200'
+                      : metodoPago === 'Tarjeta'
+                        ? 'bg-purple-50 text-purple-800 border-purple-200'
+                        : metodoPago === 'Crédito Empleado'
+                          ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}>
+                  {metodoPago}
+                </span>
+                <span className="text-[11px] text-gray-500 shrink-0">
+                  Arts: <strong className="text-gray-900">{cart.reduce((sum, i) => sum + i.qty, 0)}</strong>
+                </span>
+              </div>
             </div>
 
-            <div className="space-y-1.5 text-sm">
-              <div className="flex justify-between text-gray-500">
+            <div className="space-y-1 text-xs">
+              <div className="flex justify-between text-gray-500 gap-2">
                 <span>Subtotal Bruto:</span>
-                <span className="font-semibold text-gray-700">C$ {subtotalBruto.toFixed(2)}</span>
+                <span className="font-semibold text-gray-700 font-mono">C$ {subtotalBruto.toFixed(2)}</span>
               </div>
               {totalDescuentos > 0 && (
-                <div className="flex justify-between text-red-600 font-bold">
-                  <span>Descuentos Totales:</span>
-                  <span>- C$ {totalDescuentos.toFixed(2)}</span>
+                <div className="flex justify-between text-red-600 font-bold gap-2">
+                  <span>Descuentos:</span>
+                  <span className="font-mono">- C$ {totalDescuentos.toFixed(2)}</span>
                 </div>
               )}
             </div>
 
             {/* Descuento General a la Factura */}
             {cart.length > 0 && canManualDiscount && (
-              <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[11px] font-black uppercase text-emerald-900 flex items-center gap-1">
-                    <Percent size={12} className="text-emerald-700" />
-                    Descuento General
+              <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <span className="text-[10px] font-black uppercase text-emerald-900 flex items-center gap-1">
+                    <Percent size={11} className="text-emerald-700" />
+                    Desc. General
                   </span>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
                     globalDiscRule.mode === 'libre'
                       ? 'bg-emerald-100 text-emerald-800'
                       : globalDiscRule.mode === 'bloqueado'
@@ -3441,12 +3442,12 @@ export default function POS() {
                 </div>
 
                 {totalMaxDiscountAllowedInCart <= 0 ? (
-                  <p className="text-[11px] text-rose-700 font-medium">
+                  <p className="text-[10px] text-rose-700 font-medium leading-tight">
                     Los artículos en carrito no permiten descuento.
                   </p>
                 ) : (
-                  <div className="flex items-center gap-1.5">
-                    <div className="flex-1 flex items-center bg-white border border-emerald-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-emerald-400">
+                  <div className="flex items-center gap-1">
+                    <div className="flex-1 min-w-0 flex items-center bg-white border border-emerald-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-emerald-400">
                       <input
                         type="number"
                         min="0"
@@ -3460,12 +3461,12 @@ export default function POS() {
                           }
                         }}
                         placeholder="0"
-                        className="w-full px-2 py-1.5 text-center text-xs font-bold text-red-600 outline-none"
+                        className="w-full min-w-0 px-1.5 py-1 text-center text-xs font-bold text-red-600 outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => setGeneralDiscMode(prev => prev === 'C$' ? '%' : 'C$')}
-                        className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border-l text-[11px] font-black cursor-pointer"
+                        className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 border-l text-[10px] font-black cursor-pointer shrink-0"
                         title="Alternar entre C$ y %"
                       >
                         {generalDiscMode}
@@ -3474,7 +3475,7 @@ export default function POS() {
                     <button
                       type="button"
                       onClick={handleApplyGeneralDiscount}
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-black cursor-pointer shrink-0"
+                      className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black cursor-pointer shrink-0"
                     >
                       Aplicar
                     </button>
@@ -3482,7 +3483,7 @@ export default function POS() {
                       <button
                         type="button"
                         onClick={handleClearGeneralDiscount}
-                        className="px-2 py-1.5 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-[11px] font-bold cursor-pointer shrink-0"
+                        className="px-1.5 py-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-[10px] font-bold cursor-pointer shrink-0"
                         title="Quitar todos los descuentos"
                       >
                         Quitar
@@ -3495,84 +3496,84 @@ export default function POS() {
 
             {/* Desglose Multisucursal cuando hay productos de distintas sucursales */}
             {isMultiSucursal && (
-              <div className="p-3 bg-purple-50 rounded-xl border border-purple-200 text-xs space-y-2 mt-2">
-                <div className="font-bold text-purple-900 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-purple-600 animate-pulse"></span>
-                    Desglose Multisucursal
+              <div className="p-2 bg-purple-50 rounded-lg border border-purple-200 text-[11px] space-y-1 mt-1">
+                <div className="font-bold text-purple-900 flex items-center justify-between gap-1">
+                  <span className="flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-600 animate-pulse"></span>
+                    Multisucursal
                   </span>
-                  <span className="text-[10px] bg-purple-200 text-purple-800 px-1.5 py-0.5 rounded font-black">
+                  <span className="text-[9px] bg-purple-200 text-purple-800 px-1.5 py-0.5 rounded font-black">
                     {uniqueSucursalesInCart.length} FACTURAS
                   </span>
                 </div>
-                <div className="space-y-1 divide-y divide-purple-100">
+                <div className="space-y-0.5 divide-y divide-purple-100">
                   {branchBreakdown.map((b) => (
-                    <div key={b.sucursalId} className="flex justify-between items-center pt-1 text-purple-800">
-                      <div>
+                    <div key={b.sucursalId} className="flex justify-between items-center pt-0.5 text-purple-800">
+                      <div className="truncate">
                         <span className="font-bold">{b.short}</span>
-                        <span className="text-gray-500 text-[11px] ml-1">({b.itemsCount} arts.)</span>
+                        <span className="text-gray-500 text-[10px] ml-1">({b.itemsCount})</span>
                       </div>
-                      <span className="font-black">C$ {b.total.toFixed(2)}</span>
+                      <span className="font-black font-mono shrink-0">C$ {b.total.toFixed(2)}</span>
                     </div>
                   ))}
                 </div>
-                <div className="text-[10px] text-purple-700 italic border-t border-purple-100 pt-1">
-                  * Se emitirá automáticamente 1 factura y Kardex separado por cada sucursal.
+                <div className="text-[9px] text-purple-700 italic border-t border-purple-100 pt-0.5 leading-tight">
+                  * 1 factura y Kardex separado por sucursal.
                 </div>
               </div>
             )}
 
             {/* Opción: Dejar mercancía en custodia / pendiente de retiro */}
-            <div className="bg-amber-50/70 border border-amber-200/90 rounded-xl p-2.5 my-2">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
+            <div className="bg-amber-50/70 border border-amber-200/90 rounded-lg p-2">
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={mercanciaQuedaPendiente}
                   onChange={(e) => setMercanciaQuedaPendiente(e.target.checked)}
-                  className="w-4 h-4 rounded text-blue-600 accent-blue-600 cursor-pointer"
+                  className="w-3.5 h-3.5 rounded text-blue-600 accent-blue-600 cursor-pointer shrink-0"
                 />
-                <Clock size={15} className="text-amber-700 shrink-0" />
-                <span className="text-xs font-bold text-amber-950">
-                  Dejar mercancía en custodia / Pendiente de retiro
+                <Clock size={13} className="text-amber-700 shrink-0" />
+                <span className="text-[11px] font-bold text-amber-950 leading-tight">
+                  Mercancía en custodia / pendiente
                 </span>
               </label>
               {mercanciaQuedaPendiente && (
-                <div className="mt-2 pl-6 space-y-2">
+                <div className="mt-1.5 pl-4 space-y-1.5">
                   <p className="text-[10px] text-amber-800 leading-tight">
                     Se generará un expediente en <strong>Pendientes de Entrega</strong> para emitir la Orden de Entrega cuando el cliente retire sus piezas.
                   </p>
 
                   {/* Selector de Modalidad: Todo vs Parcial */}
-                  <div className="flex items-center gap-1.5 p-1 bg-amber-100/70 rounded-lg text-xs font-bold">
+                  <div className="flex items-center gap-1 p-0.5 bg-amber-100/70 rounded-md text-[10px] font-bold">
                     <button
                       type="button"
                       onClick={() => setCustodiaModalidad('todo')}
-                      className={`flex-1 py-1 px-2 rounded-md transition-all text-[11px] ${
+                      className={`flex-1 py-1 px-1.5 rounded transition-all text-[10px] leading-tight ${
                         custodiaModalidad === 'todo'
                           ? 'bg-amber-700 text-white shadow-xs'
                           : 'text-amber-900 hover:bg-amber-200/60'
                       }`}
                     >
-                      Toda la factura ({cart.filter(i => i.type !== 'servicio').reduce((s, i) => s + (Number(i.qty) || 1), 0)} piezas)
+                      Toda ({cart.filter(i => i.type !== 'servicio').reduce((s, i) => s + (Number(i.qty) || 1), 0)} pzs)
                     </button>
                     <button
                       type="button"
                       onClick={() => setCustodiaModalidad('parcial')}
-                      className={`flex-1 py-1 px-2 rounded-md transition-all text-[11px] ${
+                      className={`flex-1 py-1 px-1.5 rounded transition-all text-[10px] leading-tight ${
                         custodiaModalidad === 'parcial'
                           ? 'bg-amber-700 text-white shadow-xs'
                           : 'text-amber-900 hover:bg-amber-200/60'
                       }`}
                     >
-                      Retiro parcial
+                      Parcial
                     </button>
                   </div>
 
                   {/* Detalle por producto si es Retiro Parcial */}
                   {custodiaModalidad === 'parcial' && (
-                    <div className="space-y-1.5 pt-1 border-t border-amber-200/60 max-h-48 overflow-y-auto pr-1">
-                      <p className="text-[10px] font-bold text-amber-950 uppercase">
-                        Indica cuántas unidades deja en custodia:
+                    <div className="space-y-1 pt-1 border-t border-amber-200/60 max-h-44 overflow-y-auto pr-0.5">
+                      <p className="text-[9px] font-bold text-amber-950 uppercase">
+                        Unidades en custodia:
                       </p>
                       {cart.filter(item => item.type !== 'servicio').map(item => {
                         const maxQty = Number(item.qty || 1);
@@ -3582,15 +3583,14 @@ export default function POS() {
                         const seLlevaAhora = Math.max(0, maxQty - currentPnd);
 
                         return (
-                          <div key={item.id} className="bg-white/90 p-2 rounded-lg border border-amber-200 flex items-center justify-between gap-2 text-xs">
+                          <div key={item.id} className="bg-white/90 p-1.5 rounded-md border border-amber-200 flex items-center justify-between gap-1.5 text-[11px]">
                             <div className="min-w-0 flex-1">
                               <p className="font-bold text-gray-900 truncate leading-tight">{item.name}</p>
-                              <p className="text-[10px] text-gray-500 font-mono">
-                                Total: {maxQty} | <span className="text-emerald-700 font-bold">Lleva hoy: {seLlevaAhora}</span>
+                              <p className="text-[9px] text-gray-500 font-mono">
+                                Tot: {maxQty} | <span className="text-emerald-700 font-bold">Hoy: {seLlevaAhora}</span>
                               </p>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              <span className="text-[10px] font-bold text-amber-900">Pendiente:</span>
                               <div className="flex items-center border border-gray-300 rounded bg-white">
                                 <button
                                   type="button"
@@ -3602,7 +3602,7 @@ export default function POS() {
                                 >
                                   -
                                 </button>
-                                <span className="w-6 text-center font-bold font-mono text-xs">
+                                <span className="w-5 text-center font-bold font-mono text-[11px]">
                                   {currentPnd}
                                 </span>
                                 <button
@@ -3626,25 +3626,25 @@ export default function POS() {
               )}
             </div>
 
-            <div className="flex justify-between items-center text-2xl sm:text-3xl font-black pt-3 border-t border-gray-100 text-blue-900 flex-wrap gap-2">
-              <div>
-                <span>TOTAL:</span>
-                <span className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                  Cuota Fija (0% IVA a consumidor)
+            <div className="pt-2 border-t border-gray-100 space-y-0.5">
+              <div className="flex items-baseline justify-between gap-1">
+                <span className="text-xs font-black text-blue-900 uppercase">TOTAL</span>
+                <span className="text-[9px] font-semibold text-gray-400">
+                  Cuota Fija · 0% IVA
                 </span>
               </div>
               <div className="text-right">
-                <span className="break-words">
-                  {monedaFactura === 'USD' 
-                    ? `$ ${(total / tipoCambio).toFixed(2)} USD` 
+                <span className="block text-xl sm:text-2xl font-black text-blue-900 leading-tight font-mono break-words">
+                  {monedaFactura === 'USD'
+                    ? `$ ${(total / tipoCambio).toFixed(2)} USD`
                     : `C$ ${total.toFixed(2)}`}
                 </span>
                 {monedaFactura === 'USD' ? (
-                  <span className="block text-xs font-semibold text-gray-500 font-mono">
+                  <span className="block text-[10px] font-semibold text-gray-500 font-mono">
                     (C$ {total.toFixed(2)} • T.C. {tipoCambio.toFixed(2)})
                   </span>
                 ) : (
-                  <span className="block text-xs font-semibold text-emerald-700 font-mono">
+                  <span className="block text-[10px] font-semibold text-emerald-700 font-mono">
                     ≈ ${(total / tipoCambio).toFixed(2)} USD (T.C. {tipoCambio.toFixed(2)})
                   </span>
                 )}
@@ -3655,9 +3655,9 @@ export default function POS() {
           <button 
             onClick={handleInitiateCheckout}
             disabled={loading || cart.length === 0}
-            className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-black text-lg py-4 px-6 rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-green-100 transition-all active:scale-95"
+            className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-black text-sm py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-green-100 transition-all active:scale-95 cursor-pointer"
           >
-            {loading ? <Loader className="animate-spin" size={24} /> : <Save size={24} />}
+            {loading ? <Loader className="animate-spin" size={18} /> : <Save size={18} />}
             {isMultiSucursal ? `PROCESAR (${uniqueSucursalesInCart.length} FACTURAS)` : 'PROCESAR FACTURA'}
           </button>
         </div>
