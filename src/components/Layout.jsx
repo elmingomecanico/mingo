@@ -335,7 +335,7 @@ export default function Layout({ children }) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
         {/* Topbar Unificado (Móvil, Tablet y Escritorio) */}
-        <header className="h-14 bg-white border-b border-gray-200 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-30 shadow-xs shrink-0 no-print">
+        <header className="h-14 bg-white border-b border-gray-200 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-40 shadow-xs shrink-0 no-print">
           {/* Izquierda: Menú + Breadcrumb/Título */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
@@ -363,6 +363,9 @@ export default function Layout({ children }) {
               </h1>
             </div>
           </div>
+
+          {/* Slot fijo para acciones contextuales del módulo (ej. Caja POS) */}
+          <div id="topbar-page-actions" className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0 pl-1 sm:pl-2" />
 
           {/* Derecha: Sede Activa, Atajos POS/Tienda, Usuario */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">

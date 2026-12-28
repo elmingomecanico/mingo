@@ -10,13 +10,34 @@ export default function TableScrollDock({ containerRef, pathname, sidebarCollaps
     maxScroll: 0
   });
 
+  const countHiddenColumns = useCallback((el) => {
+    if (!el || !el.isConnected) return 0;
+    const ths = Array.from(el.querySelectorAll(':scope > table > thead th')).filter((th) => {
+      const r = th.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    if (ths.length === 0) {
+      return el.scrollWidth - el.clientWidth >= 140 ? 2 : 0;
+    }
+    const cRect = el.getBoundingClientRect();
+    let hiddenCount = 0;
+    for (const th of ths) {
+      const r = th.getBoundingClientRect();
+      const visLeft = Math.max(cRect.left, r.left);
+      const visRight = Math.min(cRect.right, r.right);
+      const visW = Math.max(0, visRight - visLeft);
+      if (visW < r.width * 0.6) hiddenCount += 1;
+    }
+    return hiddenCount;
+  }, []);
+
   const syncScrollMetrics = useCallback((el) => {
     if (!el || !el.isConnected) {
       setScrollState({ visible: false, scrollLeft: 0, maxScroll: 0 });
       return;
     }
     const maxScroll = Math.max(0, Math.round(el.scrollWidth - el.clientWidth));
-    if (maxScroll <= 4) {
+    if (maxScroll < 60 || countHiddenColumns(el) <= 1) {
       setScrollState({ visible: false, scrollLeft: 0, maxScroll: 0 });
       return;
     }
@@ -27,7 +48,7 @@ export default function TableScrollDock({ containerRef, pathname, sidebarCollaps
       }
       return { visible: true, scrollLeft, maxScroll };
     });
-  }, []);
+  }, [countHiddenColumns]);
 
   const findBestOverflowContainer = useCallback(() => {
     const root = containerRef?.current;
@@ -38,7 +59,8 @@ export default function TableScrollDock({ containerRef, pathname, sidebarCollaps
       const rect = el.getBoundingClientRect();
       if (rect.height <= 40 || rect.width <= 80) return false;
       if (rect.bottom < 40 || rect.top > window.innerHeight - 20) return false;
-      return el.scrollWidth > el.clientWidth + 4;
+      if (el.scrollWidth - el.clientWidth < 60) return false;
+      return countHiddenColumns(el) > 1;
     });
 
     if (candidates.length === 0) return null;
@@ -59,7 +81,7 @@ export default function TableScrollDock({ containerRef, pathname, sidebarCollaps
       }
     }
     return best;
-  }, [containerRef]);
+  }, [containerRef, countHiddenColumns]);
 
   useEffect(() => {
     const root = containerRef?.current;
@@ -149,7 +171,7 @@ export default function TableScrollDock({ containerRef, pathname, sidebarCollaps
       className={`fixed ${hasStickyStatusBar ? 'bottom-14' : 'bottom-3'} left-2 right-2 ${sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'} lg:right-6 z-40 flex justify-center pointer-events-none no-print`}
       data-no-table-dock="true"
     >
-      <div className="pointer-events-auto bg-slate-900/92 backdrop-blur-md text-white border border-slate-700/80 shadow-2xl rounded-2xl px-3 py-1.5 flex items-center gap-2.5 max-w-md w-full">
+      <div className="pointer-events-auto bg-slate-900/90 backdrop-blur-md text-white border border-slate-700/80 shadow-xl rounded-2xl px-2.5 py-1 flex items-center gap-2 max-w-xs w-full">
         <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-slate-300 whitespace-nowrap">
           <MoveHorizontal size={13} className="text-sky-400" />
           Tabla
