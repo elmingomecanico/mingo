@@ -217,6 +217,7 @@ export default function POS() {
   const [cxcList, setCxcList] = useState([]);
   const [cotizaciones, setCotizaciones] = useState([]);
   const [isCotizacionesModalOpen, setIsCotizacionesModalOpen] = useState(false);
+  const [savingCotizacion, setSavingCotizacion] = useState(false);
 
   useEffect(() => {
     const unsubCot = onValue(ref(rtdb, 'cotizaciones'), (snap) => {
@@ -232,12 +233,16 @@ export default function POS() {
   }, []);
 
   const handleSaveCotizacion = async () => {
+    if (savingCotizacion) return;
     if (!cart || cart.length === 0) {
       return toast.error('Agrega al menos un artículo para guardar la cotización.');
     }
+    setSavingCotizacion(true);
     try {
+      const counterRes = await runTransaction(ref(rtdb, 'counters/cotizaciones'), (c) => (Number(c) || 0) + 1);
+      const nextNum = Number(counterRes.snapshot.val() || 1);
+      const folio = `COT-${String(nextNum).padStart(4, '0')}`;
       const cotRef = push(ref(rtdb, 'cotizaciones'));
-      const folio = `COT-${String(cotizaciones.length + 1).padStart(4, '0')}`;
       const fechaIso = new Date().toISOString();
       const venceIso = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
       await set(cotRef, {
@@ -256,13 +261,28 @@ export default function POS() {
       toast.success(`Cotización ${folio} guardada (no afecta inventario ni caja)`);
     } catch (err) {
       toast.error('Error al guardar cotización: ' + err.message);
+    } finally {
+      setSavingCotizacion(false);
     }
   };
 
   const handleLoadCotizacion = (cot) => {
     if (!cot || !Array.isArray(cot.items)) return;
+    if (cart.length > 0 && !window.confirm(`El carrito actual tiene ${cart.length} línea(s). ¿Deseas reemplazarlo con la cotización ${cot.folio || ''}?`)) {
+      return;
+    }
+    const validItems = cot.items
+      .filter((it) => {
+        if (it.type === 'servicio') return true;
+        const liveProd = rawProducts.find((p) => p.id === it.id);
+        return !liveProd || liveProd.estado !== 'Inactivo';
+      })
+      .map((it) => ({ ...it }));
+    if (validItems.length < cot.items.length) {
+      toast('Aviso: algunos productos inactivos fueron omitidos al cargar la cotización.', { icon: '⚠️' });
+    }
     updateActiveTab({
-      cart: cot.items.map((it) => ({ ...it })),
+      cart: validItems,
       selectedCliente: {
         value: cot.id_cliente || 'MOSTRADOR',
         label: cot.nombre_cliente || 'CLIENTE DE MOSTRADOR'
@@ -274,6 +294,7 @@ export default function POS() {
   };
 
   const handleDeleteCotizacion = async (cot) => {
+    if (!window.confirm(`¿Eliminar definitivamente la cotización ${cot.folio || ''}?`)) return;
     try {
       await remove(ref(rtdb, `cotizaciones/${cot.id}`));
       toast.success(`Cotización ${cot.folio || ''} eliminada`);
@@ -1807,6 +1828,7 @@ export default function POS() {
                 ? Number((grossItem / item.qty).toFixed(2))
                 : item.price,
               precio_base_catalogo: Number(item.price || 0),
+              cost: isPhysical ? Math.max(0, Number(item.cost ?? rawProducts.find(p => p.id === item.id)?.cost ?? 0)) : 0,
               unidad_medida: item.unidad_medida || (item.es_venta_granel ? (item.unidad_granel || 'Litro') : ''),
               es_venta_granel: Boolean(item.es_venta_granel),
               unidad_granel: item.es_venta_granel ? (item.unidad_granel || 'Litro') : '',
@@ -3658,14 +3680,16 @@ export default function POS() {
                         Unidades en custodia:
                       </p>
                       {cart.filter(item => item.type !== 'servicio').map(item => {
+                        const iKey = getItemKey(item);
                         const maxQty = Number(item.qty || 1);
-                        const currentPnd = custodiaCantidades[item.id] !== undefined
-                          ? Number(custodiaCantidades[item.id])
+                        const rawPnd = custodiaCantidades[iKey] !== undefined ? custodiaCantidades[iKey] : custodiaCantidades[item.id];
+                        const currentPnd = rawPnd !== undefined
+                          ? Number(rawPnd)
                           : maxQty;
                         const seLlevaAhora = Math.max(0, maxQty - currentPnd);
 
                         return (
-                          <div key={item.id} className="bg-white/90 p-1.5 rounded-md border border-amber-200 flex items-center justify-between gap-1.5 text-[11px]">
+                          <div key={iKey} className="bg-white/90 p-1.5 rounded-md border border-amber-200 flex items-center justify-between gap-1.5 text-[11px]">
                             <div className="min-w-0 flex-1">
                               <p className="font-bold text-gray-900 truncate leading-tight">{item.name}</p>
                               <p className="text-[9px] text-gray-500 font-mono">
@@ -3678,7 +3702,7 @@ export default function POS() {
                                   type="button"
                                   onClick={() => {
                                     const next = Math.max(0, currentPnd - 1);
-                                    setCustodiaCantidades({ ...custodiaCantidades, [item.id]: next });
+                                    setCustodiaCantidades({ ...custodiaCantidades, [iKey]: next });
                                   }}
                                   className="w-5 h-5 flex items-center justify-center font-bold text-gray-600 hover:bg-gray-100"
                                 >
@@ -3691,7 +3715,7 @@ export default function POS() {
                                   type="button"
                                   onClick={() => {
                                     const next = Math.min(maxQty, currentPnd + 1);
-                                    setCustodiaCantidades({ ...custodiaCantidades, [item.id]: next });
+                                    setCustodiaCantidades({ ...custodiaCantidades, [iKey]: next });
                                   }}
                                   className="w-5 h-5 flex items-center justify-center font-bold text-gray-600 hover:bg-gray-100"
                                 >

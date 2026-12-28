@@ -119,7 +119,12 @@ export default function NotificacionesEmailManager({ user }) {
       if (res?.ok) {
         toast.success(res.message || `Correo de prueba enviado a ${config.destinatario}`);
       } else if (res?.pendingConfig) {
-        toast.error('Falta configurar el enlace de Google Apps Script o la API Key (Resend/Brevo).', { duration: 6000 });
+        toast.error(
+          APP_FEATURE_FLAGS.SHOW_DEV_TOOLS
+            ? 'Falta configurar el enlace de Google Apps Script o la API Key (Resend/Brevo).'
+            : 'El servicio de envío de correos aún está pendiente de activación por soporte técnico.',
+          { duration: 6000 }
+        );
       } else {
         toast.error(res?.message || 'No se pudo enviar el correo de prueba.', { duration: 6000 });
       }
@@ -194,15 +199,21 @@ export default function NotificacionesEmailManager({ user }) {
             <label className="block text-xs font-bold text-gray-600 uppercase mb-1">
               Proveedor de Envío
             </label>
-            <select
-              value={config.proveedor}
-              onChange={(e) => setConfig({ ...config, proveedor: e.target.value })}
-              className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold outline-none focus:border-blue-500 bg-white cursor-pointer"
-            >
-              <option value="apps_script">Gmail Directo</option>
-              <option value="resend">Resend</option>
-              <option value="brevo">Brevo</option>
-            </select>
+            {APP_FEATURE_FLAGS.SHOW_DEV_TOOLS ? (
+              <select
+                value={config.proveedor}
+                onChange={(e) => setConfig({ ...config, proveedor: e.target.value })}
+                className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold outline-none focus:border-blue-500 bg-white cursor-pointer"
+              >
+                <option value="apps_script">Gmail Directo</option>
+                <option value="resend">Resend</option>
+                <option value="brevo">Brevo</option>
+              </select>
+            ) : (
+              <div className="w-full border border-gray-200 bg-gray-50 p-2.5 rounded-xl text-xs font-semibold text-gray-600">
+                Servicio administrado por soporte técnico
+              </div>
+            )}
           </div>
         </div>
 

@@ -510,6 +510,8 @@ export default function RRHH() {
               user_id: selectedExpediente.id,
               actualizado_en: new Date().toISOString()
             }).catch(() => {});
+          } else if (authRes.code === 'auth/email-already-in-use') {
+            toast('Expediente guardado. Para cambiar la contraseña de una cuenta existente, solicita el restablecimiento a soporte técnico.', { icon: 'ℹ️', duration: 6000 });
           }
         } catch (authErr) {
           console.warn('No se pudo actualizar cuenta de acceso:', authErr);

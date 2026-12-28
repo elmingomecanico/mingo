@@ -662,21 +662,35 @@ export default function Reportes() {
                   exportToCSV(
                     'cierres_caja',
                     ['Turno', 'Caja', 'Apertura', 'Cierre', 'Cajero', 'Sucursal', 'Fondo Inicial', 'Ventas Efectivo', 'Salidas', 'Esperado', 'Contado', 'Diferencia', 'Estado'],
-                    filteredTurnos.map((t) => [
-                      t.numero_turno || t.id,
-                      t.codigo_caja || '',
-                      t.fecha_apertura ? formatDateTimeNI(t.fecha_apertura) : '',
-                      t.fecha_cierre ? formatDateTimeNI(t.fecha_cierre) : '',
-                      t.cajero_nombre || 'Cajero',
-                      formatSucursalLabel(t.sucursal, sucursalesList),
-                      Number(t.total_inicial_cordobas || 0).toFixed(2),
-                      Number(t.total_ventas_efectivo || 0).toFixed(2),
-                      Number(t.total_salidas_efectivo || 0).toFixed(2),
-                      Number(t.efectivo_esperado_cordobas || 0).toFixed(2),
-                      t.total_contado_cordobas !== undefined ? Number(t.total_contado_cordobas).toFixed(2) : '',
-                      t.diferencia_cordobas !== undefined ? Number(t.diferencia_cordobas).toFixed(2) : '',
-                      t.estado || 'Abierta'
-                    ])
+                    filteredTurnos.map((t) => {
+                      const isClosed = t.estado === 'Cerrada';
+                      const liveEf = isClosed
+                        ? Number(t.total_ventas_efectivo || 0)
+                        : ventas
+                            .filter(v => v && v.estado !== 'Anulada' && v.id_turno === t.id && normalizePaymentMethod(v.metodo_pago) === 'Efectivo')
+                            .reduce((s, v) => s + Number(v.total || 0), 0);
+                      const merged = !isClosed ? mergeTurnoMovements(t.movimientos, movimientosCaja, t.id) : null;
+                      const ingEf = isClosed ? Number(t.total_ingresos_efectivo || 0) : merged.totalIngresosEfectivo;
+                      const salEf = isClosed ? Number(t.total_salidas_efectivo || 0) : merged.totalSalidasEfectivo;
+                      const esp = isClosed && t.efectivo_esperado_cordobas !== undefined
+                        ? Number(t.efectivo_esperado_cordobas)
+                        : (Number(t.total_inicial_cordobas || 0) + liveEf + ingEf - salEf);
+                      return [
+                        t.numero_turno || t.id,
+                        t.codigo_caja || '',
+                        t.fecha_apertura ? formatDateTimeNI(t.fecha_apertura) : '',
+                        t.fecha_cierre ? formatDateTimeNI(t.fecha_cierre) : '',
+                        t.cajero_nombre || 'Cajero',
+                        formatSucursalLabel(t.sucursal, sucursalesList),
+                        Number(t.total_inicial_cordobas || 0).toFixed(2),
+                        liveEf.toFixed(2),
+                        salEf.toFixed(2),
+                        esp.toFixed(2),
+                        isClosed && t.total_contado_cordobas !== undefined ? Number(t.total_contado_cordobas).toFixed(2) : '',
+                        isClosed && t.diferencia_cordobas !== undefined ? Number(t.diferencia_cordobas).toFixed(2) : '',
+                        t.estado || 'Abierta'
+                      ];
+                    })
                   );
                 }}
                 className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold cursor-pointer transition-colors"

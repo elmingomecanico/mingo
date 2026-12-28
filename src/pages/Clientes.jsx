@@ -193,17 +193,18 @@ export default function Clientes() {
         );
         return;
       }
-      const limiteNum = Number(formData.limite_credito);
-      const descNum = Number(formData.descuento_fijo);
-      if (isNaN(limiteNum) || limiteNum < 0) {
-        return toast.error('El límite de crédito no puede ser negativo');
-      }
-      if (isNaN(descNum) || descNum < 0 || descNum > 100) {
-        return toast.error('El descuento fijo debe estar entre 0% y 100%');
-      }
-      if (formData.credito_habilitado && limiteNum === 0) {
-        toast('Aviso: el crédito quedó habilitado con límite C$ 0.00.', { icon: '⚠️' });
-      }
+    }
+
+    const limiteNum = Number(formData.limite_credito);
+    const descNum = Number(formData.descuento_fijo);
+    if (isNaN(limiteNum) || limiteNum < 0) {
+      return toast.error('El límite de crédito no puede ser negativo');
+    }
+    if (isNaN(descNum) || descNum < 0 || descNum > 100) {
+      return toast.error('El descuento fijo debe estar entre 0% y 100%');
+    }
+    if (formData.credito_habilitado && limiteNum === 0) {
+      toast('Aviso: el crédito quedó habilitado con límite C$ 0.00.', { icon: '⚠️' });
     }
 
     setIsSubmitting(true);

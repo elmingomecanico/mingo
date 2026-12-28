@@ -6,7 +6,11 @@ import { getLocalDateKey } from './dateUtils';
  */
 function escapeCsvCell(value) {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  let str = String(value);
+  // Neutralizar CSV Formula Injection en Excel preservando números negativos puros
+  if (/^[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\n\r;]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -110,6 +114,13 @@ export async function downloadSanitizedBackup(rtdb) {
       }
     });
     sanitized.usuarios = cleanUsers;
+  }
+  if (sanitized.configuracion?.notificaciones && typeof sanitized.configuracion.notificaciones === 'object') {
+    const { api_key: _ak, webhook_url: _wu, ...safeNotif } = sanitized.configuracion.notificaciones;
+    sanitized.configuracion = {
+      ...sanitized.configuracion,
+      notificaciones: safeNotif
+    };
   }
 
   const payload = {

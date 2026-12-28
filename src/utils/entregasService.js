@@ -112,10 +112,14 @@ export async function procesarDespachoEntrega({
       return currentRecord;
     }
 
-    const currentItems = Array.isArray(currentRecord.items)
-      ? currentRecord.items.map((it) => ({ ...it }))
-      : [];
-    const idDespacho = `DSP-${currentRecord.codigo_visible}-${(currentRecord.historial_despachos?.length || 0) + 1}`;
+    const rawItems = Array.isArray(currentRecord.items)
+      ? currentRecord.items
+      : (currentRecord.items && typeof currentRecord.items === 'object' ? Object.values(currentRecord.items) : []);
+    const currentItems = rawItems.map((it) => ({ ...it }));
+    const prevHist = Array.isArray(currentRecord.historial_despachos)
+      ? currentRecord.historial_despachos
+      : (currentRecord.historial_despachos && typeof currentRecord.historial_despachos === 'object' ? Object.values(currentRecord.historial_despachos) : []);
+    const idDespacho = `DSP-${currentRecord.codigo_visible}-${prevHist.length + 1}`;
     const itemsDespachadosFinal = [];
     let itemsRestantesTotal = 0;
 
@@ -158,7 +162,7 @@ export async function procesarDespachoEntrega({
     };
 
     const historialActualizado = [
-      ...(Array.isArray(currentRecord.historial_despachos) ? currentRecord.historial_despachos : []),
+      ...prevHist,
       detalleDespacho
     ];
 

@@ -876,7 +876,7 @@ export default function Compras() {
       // 3. Si es Crédito, registrar en CxP; si es Contado, asentar en Libro Diario
       if (metodoPago === 'Crédito') {
         const cxpKey = push(ref(rtdb, 'cxp')).key;
-        const fechaVence = new Date(fechaFactura);
+        const fechaVence = new Date(fechaFacturaIso);
         fechaVence.setDate(fechaVence.getDate() + Number(diasCredito));
         atomicBatch[`cxp/${cxpKey}`] = {
           id_proveedor: selectedProveedor.value,
@@ -2441,11 +2441,10 @@ export default function Compras() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Código / Código de Barras *</label>
+                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Código / Código de Barras (opcional)</label>
                     <input 
-                      required
                       type="text"
-                      placeholder="PROD-0005 o código de barras"
+                      placeholder="Dejar vacío para consecutivo automático"
                       value={newProductForm.id}
                       onChange={e => setNewProductForm({ ...newProductForm, id: e.target.value })}
                       className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-mono outline-none focus:ring-2 focus:ring-emerald-500"

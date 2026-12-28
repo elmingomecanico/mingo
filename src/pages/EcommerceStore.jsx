@@ -956,7 +956,9 @@ export default function EcommerceStore() {
             </div>
             <h3 className="text-lg font-black text-slate-800">No encontramos repuestos compatibles</h3>
             <p className="text-sm text-slate-500 mt-1">
-              Consúltanos por WhatsApp al {TALLER_CONTACT.whatsappDisplay} con el nombre o muestra del repuesto y te confirmamos disponibilidad en bodega.
+              {showWhatsapp
+                ? `Consúltanos por WhatsApp al ${TALLER_CONTACT.whatsappDisplay} con el nombre o muestra del repuesto y te confirmamos disponibilidad en bodega.`
+                : 'Visítanos en cualquiera de nuestras sucursales con el nombre o muestra del repuesto y te confirmamos disponibilidad en bodega.'}
             </p>
             <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
               <button
@@ -1386,7 +1388,7 @@ export default function EcommerceStore() {
             <div>
               <p className="font-black text-white text-sm">TALLER EL MINGO</p>
               <p className="text-[11px] text-slate-500">
-                WhatsApp: {TALLER_CONTACT.whatsappDisplay} • {TALLER_CONTACT.email}
+                {showWhatsapp ? `WhatsApp: ${TALLER_CONTACT.whatsappDisplay} • ` : ''}{TALLER_CONTACT.email}
               </p>
             </div>
           </div>
@@ -1672,18 +1674,20 @@ export default function EcommerceStore() {
                     </span>
                   ) : (
                     <span className="text-xs font-black text-blue-800 bg-blue-100 px-2.5 py-1 rounded-lg">
-                      Confirmar precios por WhatsApp
+                      {showWhatsapp ? 'Confirmar precios por WhatsApp' : 'Confirmar precios en sucursal'}
                     </span>
                   )}
                 </div>
 
-                <button
-                  onClick={() => handleSendWhatsAppOrder()}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 text-sm cursor-pointer transition-all"
-                >
-                  <MessageCircle size={19} />
-                  Enviar Pedido de Repuestos por WhatsApp
-                </button>
+                {showWhatsapp && (
+                  <button
+                    onClick={() => handleSendWhatsAppOrder()}
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 text-sm cursor-pointer transition-all"
+                  >
+                    <MessageCircle size={19} />
+                    Enviar Pedido de Repuestos por WhatsApp
+                  </button>
+                )}
 
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <button

@@ -162,6 +162,20 @@ export async function onRequestPost({ request, env = {} }) {
       });
     }
 
+    // Restringir extensiones permitidas y tamaño máximo (5 MB) en bucket público
+    if (!/\.(webp|jpg|jpeg|png|json)$/i.test(key)) {
+      return new Response(JSON.stringify({ error: 'Tipo de archivo no permitido. Solo se aceptan imágenes (.webp, .jpg, .png) y manifiestos (.json).' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+    if (bodyBuffer && bodyBuffer.byteLength > 5 * 1024 * 1024) {
+      return new Response(JSON.stringify({ error: 'El archivo excede el tamaño máximo permitido (5 MB).' }), {
+        status: 413,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+
     const success = await uploadToR2(cfg, key, bodyBuffer, contentType);
     if (!success) {
       return new Response(JSON.stringify({ error: 'Fallo al almacenar en Cloudflare R2' }), {
@@ -244,12 +258,7 @@ export async function onRequestGet({ request, env = {} }) {
   }
 
   return new Response(JSON.stringify({
-    status: 'online',
-    provider: 'Cloudflare R2',
-    bucket: cfg.bucket,
-    publicDomain: cfg.publicDomain,
-    r2Configured: Boolean(cfg.accessKey && cfg.secretKey),
-    authEnforced: String(env.ENFORCE_API_AUTH ?? 'true').toLowerCase() !== 'false'
+    status: 'online'
   }), {
     status: 200,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' }

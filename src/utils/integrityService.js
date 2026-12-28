@@ -213,6 +213,8 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', 
   }
 
   // 7b. Eliminar egresos en movimientos_caja / turnos_caja asociados a devoluciones previas de esta factura
+  const turnosToRecalc = new Set();
+  if (turnoIdToRecalcAfterSaleDelete) turnosToRecalc.add(turnoIdToRecalcAfterSaleDelete);
   if (devIds.size > 0 || devComp) {
     const mcCajaSnap = await get(ref(rtdb, 'movimientos_caja'));
     if (mcCajaSnap.exists()) {
@@ -227,6 +229,7 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', 
           multiUpdates[`movimientos_caja/${mId}`] = null;
           if (m.id_turno) {
             multiUpdates[`turnos_caja/${m.id_turno}/movimientos/${mId}`] = null;
+            turnosToRecalc.add(m.id_turno);
           }
         }
       }
@@ -280,8 +283,8 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', 
 
   // Ejecutar reversión y anulación en un único paquete atómico
   await update(ref(rtdb), multiUpdates);
-  if (turnoIdToRecalcAfterSaleDelete) {
-    await recalculateTurnoTotals(turnoIdToRecalcAfterSaleDelete);
+  for (const tId of turnosToRecalc) {
+    await recalculateTurnoTotals(tId);
   }
 };
 

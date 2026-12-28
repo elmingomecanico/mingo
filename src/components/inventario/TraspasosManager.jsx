@@ -18,6 +18,7 @@ import { formatDateNI, formatTimeNI, formatDateTimeNI } from '../../utils/dateUt
 import ModuleStatusBar from '../ui/ModuleStatusBar';
 
 export default function TraspasosManager({ user, sucursalesProp = null, productsProp = null, inventoryProp = null, compactHeader = false }) {
+  const { confirm } = useConfirm();
   // Datos principales
   const [sucursales, setSucursales] = useState([]);
   const [productos, setProductos] = useState([]);

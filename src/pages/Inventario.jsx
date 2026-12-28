@@ -84,7 +84,9 @@ export default function Inventario() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
     const t = searchParams.get('tab');
-    return t && VALID_INVENTARIO_TABS.includes(t) ? t : 'catalogo';
+    const candidate = t && VALID_INVENTARIO_TABS.includes(t) ? t : 'catalogo';
+    if (candidate === 'politicas' && !isExecutiveUser(user)) return 'catalogo';
+    return candidate;
   }); // 'catalogo' | 'traspasos' | 'ajustes' | 'politicas' | 'tablas_catalogos'
 
   useEffect(() => {
@@ -1637,7 +1639,7 @@ export default function Inventario() {
         </div>
       )}
 
-      {activeTab === 'politicas' && (
+      {activeTab === 'politicas' && isExecutiveUser(user) && (
         <div className="space-y-2.5 animate-in fade-in duration-300">
           {/* PANEL COMPACTO DE POLÍTICAS GLOBALES (3 FILAS HORIZONTALES) */}
           <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">

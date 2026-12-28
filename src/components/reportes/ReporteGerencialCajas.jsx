@@ -777,7 +777,7 @@ export default function ReporteGerencialCajas({
                           )}
                           <button
                             type="button"
-                            onClick={() => setAuditTurnoTarget(caja)}
+                            onClick={() => setAuditTurnoTarget(turno)}
                             className="p-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-md cursor-pointer transition-colors"
                             title="Auditar movimientos y facturas de este turno"
                           >

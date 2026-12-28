@@ -307,7 +307,7 @@ export default function OrdenesTrabajo() {
         </div>
 
         {/* Solo administradores o super admins pueden ver trabajos de otros mecánicos */}
-        {(user.rol === 'SuperAdmin' || user.permisos?.includes('VER_REPORTES')) && (
+        {(user?.rol === 'SuperAdmin' || user?.permisos?.includes('VER_REPORTES')) && (
           <div className="flex-1 min-w-[140px] max-w-[200px]">
             <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Mecánico</label>
             <select 

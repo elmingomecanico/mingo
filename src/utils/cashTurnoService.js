@@ -264,10 +264,19 @@ export async function payEmployeeDebt({
 
   // 1. Transacción atómica en deudas_empleados/{id}
   const deudaRef = ref(rtdb, `deudas_empleados/${deuda.id}`);
+  let appliedAmount = 0;
+  let txAbortMsg = null;
   const txRes = await runTransaction(deudaRef, (cur) => {
+    appliedAmount = 0;
+    txAbortMsg = null;
     if (!cur) return cur;
     const currentBal = round2(cur.saldo_pendiente);
+    if (currentBal <= 0.009 || cur.estado === 'Pagado') {
+      txAbortMsg = 'Esta deuda ya fue liquidada por otro usuario.';
+      return;
+    }
     const applied = Math.min(montoNum, currentBal);
+    appliedAmount = applied;
     const nuevoSaldo = Math.max(0, round2(currentBal - applied));
     cur.saldo_pendiente = nuevoSaldo;
     if (nuevoSaldo <= 0.009) {
@@ -278,7 +287,7 @@ export async function payEmployeeDebt({
     const hist = normalizeAbonosArray(cur.historial_abonos);
     hist.push({
       fecha: nowIso,
-      monto: montoNum,
+      monto: applied,
       metodo_pago: normMetodo,
       destino_efectivo: esEfectivo ? destinoEfectivo : null,
       id_turno: turnoObj ? turnoObj.id : null,
@@ -293,20 +302,23 @@ export async function payEmployeeDebt({
     return cur;
   });
 
-  if (!txRes.committed) {
-    throw new Error('No se pudo actualizar el saldo de la deuda. Intenta nuevamente.');
+  if (txAbortMsg) {
+    throw new Error(txAbortMsg);
+  }
+  if (!txRes.committed || appliedAmount <= 0) {
+    throw new Error('No se pudo actualizar el saldo de la deuda por un cambio concurrente. Intenta nuevamente.');
   }
 
-  const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? Math.max(0, saldoActual - montoNum));
+  const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? 0);
 
   // 2. Movimiento bancario si es Transferencia / Tarjeta / Cheque
   if (esBancario && cuentaBancariaObj) {
     const bankTx = await runTransaction(
       ref(rtdb, `cuentas_bancarias/${cuentaBancariaObj.id}/saldo_actual`),
-      (cur) => round2((Number(cur) || 0) + montoNum)
+      (cur) => round2((Number(cur) || 0) + appliedAmount)
     );
     const saldoPost = round2(bankTx.snapshot.val());
-    const saldoAnt = round2(saldoPost - montoNum);
+    const saldoAnt = round2(saldoPost - appliedAmount);
 
     await set(push(ref(rtdb, 'movimientos_bancarios')), {
       id_deuda_empleado: deuda.id,
@@ -318,7 +330,7 @@ export async function payEmployeeDebt({
       tipo: 'Ingreso',
       razon_movimiento: 'Devolución / Abono de Empleado',
       concepto: `Abono ${deuda.tipo || 'Préstamo'} - ${empName}${cleanObs ? ` | ${cleanObs}` : ''}`,
-      monto: montoNum,
+      monto: appliedAmount,
       referencia_bancaria: cleanRef || deuda.id,
       comprobante_relacionado: cleanRef || deuda.numero_factura || deuda.id,
       saldo_anterior: saldoAnt,
@@ -330,7 +342,7 @@ export async function payEmployeeDebt({
     });
   }
 
-  // 3. Movimiento de caja POS + Contabilidad
+  // 3. Movimiento de caja POS + Contabilidad + Auditoría (atómico)
   const updates = {};
   let movCajaKey = null;
 
@@ -346,9 +358,9 @@ export async function payEmployeeDebt({
       sentido: 'ingreso',
       tipo: 'Devolución Préstamo / Adelanto Empleado',
       moneda: 'NIO',
-      monto: montoNum,
+      monto: appliedAmount,
       tipo_cambio: 1,
-      monto_cordobas: montoNum,
+      monto_cordobas: appliedAmount,
       autorizado_por: usuario,
       recibido_por: usuario,
       cajero: usuario,
@@ -374,7 +386,7 @@ export async function payEmployeeDebt({
     categoria: 'Cobro / Devolución de Empleado',
     concepto: `Abono ${deuda.tipo || 'Préstamo'} - ${empName} (${destinoLabel})${cleanObs ? ` | ${cleanObs}` : ''}`,
     descripcion: `Devolución ${deuda.tipo || 'Préstamo'} - ${empName}`,
-    monto: montoNum,
+    monto: appliedAmount,
     metodo_pago: normMetodo,
     id_cuenta_bancaria: cuentaBancariaObj ? cuentaBancariaObj.id : null,
     nombre_cuenta_bancaria: cuentaBancariaObj ? (cuentaBancariaObj.alias || cuentaBancariaObj.banco || null) : null,
@@ -389,30 +401,28 @@ export async function payEmployeeDebt({
     usuario
   };
 
+  const auditEmpKey = push(ref(rtdb, 'auditoria_sistema')).key;
+  updates[`auditoria_sistema/${auditEmpKey}`] = {
+    id: auditEmpKey,
+    fecha: nowIso,
+    modulo: 'RRHH / Deudas',
+    accion: 'ABONO_DEUDA_EMPLEADO',
+    entidad_id: deuda.id,
+    referencia: empName,
+    sucursal: docBranch,
+    usuario,
+    motivo: cleanObs || `Abono ${deuda.tipo || 'Préstamo'} (${destinoLabel})`,
+    monto: appliedAmount,
+    resumen: `Abono C$ ${appliedAmount.toFixed(2)} a deuda de ${empName}. Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
+  };
+
   await update(ref(rtdb), updates);
 
   if (!skipRecalc && esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
     await recalculateTurnoTotals(turnoObj.id);
   }
 
-  const auditEmpKey = push(ref(rtdb, 'auditoria_sistema')).key;
-  update(ref(rtdb), {
-    [`auditoria_sistema/${auditEmpKey}`]: {
-      id: auditEmpKey,
-      fecha: nowIso,
-      modulo: 'RRHH / Deudas',
-      accion: 'ABONO_DEUDA_EMPLEADO',
-      entidad_id: deuda.id,
-      referencia: empName,
-      sucursal: docBranch,
-      usuario,
-      motivo: cleanObs || `Abono ${deuda.tipo || 'Préstamo'} (${destinoLabel})`,
-      monto: montoNum,
-      resumen: `Abono C$ ${montoNum.toFixed(2)} a deuda de ${empName}. Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
-    }
-  }).catch(() => {});
-
-  return { nuevoSaldo: saldoRestante, movCajaKey, contKey };
+  return { nuevoSaldo: saldoRestante, movCajaKey, contKey, appliedAmount };
 }
 
 /**
@@ -546,10 +556,19 @@ export async function payCustomerCxC({
 
   // 1. Transacción atómica en cxc/{id}
   const cxcRef = ref(rtdb, `cxc/${cxc.id}`);
+  let appliedAmount = 0;
+  let txAbortMsg = null;
   const txRes = await runTransaction(cxcRef, (cur) => {
+    appliedAmount = 0;
+    txAbortMsg = null;
     if (!cur) return cur;
     const currentBal = round2(cur.saldo_pendiente);
+    if (currentBal <= 0.009 || cur.estado === 'Pagado') {
+      txAbortMsg = 'Esta cuenta por cobrar ya fue pagada por otro usuario.';
+      return;
+    }
     const applied = Math.min(montoNum, currentBal);
+    appliedAmount = applied;
     const nuevoSaldo = Math.max(0, round2(currentBal - applied));
     cur.saldo_pendiente = nuevoSaldo;
     if (nuevoSaldo <= 0.009) {
@@ -559,7 +578,7 @@ export async function payCustomerCxC({
     const hist = normalizeAbonosArray(cur.historial_abonos);
     hist.push({
       fecha: nowIso,
-      monto: montoNum,
+      monto: applied,
       metodo_pago: normMetodo,
       destino_efectivo: esEfectivo ? destinoEfectivo : null,
       id_turno: turnoObj ? turnoObj.id : null,
@@ -573,20 +592,23 @@ export async function payCustomerCxC({
     return cur;
   });
 
-  if (!txRes.committed) {
-    throw new Error('No se pudo actualizar el saldo de CxC. Intenta nuevamente.');
+  if (txAbortMsg) {
+    throw new Error(txAbortMsg);
+  }
+  if (!txRes.committed || appliedAmount <= 0) {
+    throw new Error('No se pudo actualizar el saldo de CxC por un cambio concurrente. Intenta nuevamente.');
   }
 
-  const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? Math.max(0, saldoActual - montoNum));
+  const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? 0);
 
   // 2. Movimiento bancario si aplica
   if (esBancario && cuentaBancariaObj) {
     const bankTx = await runTransaction(
       ref(rtdb, `cuentas_bancarias/${cuentaBancariaObj.id}/saldo_actual`),
-      (cur) => round2((Number(cur) || 0) + montoNum)
+      (cur) => round2((Number(cur) || 0) + appliedAmount)
     );
     const saldoPost = round2(bankTx.snapshot.val());
-    const saldoAnt = round2(saldoPost - montoNum);
+    const saldoAnt = round2(saldoPost - appliedAmount);
 
     await set(push(ref(rtdb, 'movimientos_bancarios')), {
       id_cxc: cxc.id,
@@ -598,7 +620,7 @@ export async function payCustomerCxC({
       tipo: 'Ingreso',
       razon_movimiento: 'Abono Cliente (CxC)',
       concepto: `Abono CxC ${numFac} - ${cliName}`,
-      monto: montoNum,
+      monto: appliedAmount,
       referencia_bancaria: cleanRef || numFac,
       comprobante_relacionado: numFac,
       saldo_anterior: saldoAnt,
@@ -610,7 +632,7 @@ export async function payCustomerCxC({
     });
   }
 
-  // 3. Movimiento de caja POS + Contabilidad
+  // 3. Movimiento de caja POS + Contabilidad + Auditoría (atómico)
   const updates = {};
   let movCajaKey = null;
 
@@ -625,9 +647,9 @@ export async function payCustomerCxC({
       sentido: 'ingreso',
       tipo: 'Abono de Cliente (CxC)',
       moneda: 'NIO',
-      monto: montoNum,
+      monto: appliedAmount,
       tipo_cambio: 1,
-      monto_cordobas: montoNum,
+      monto_cordobas: appliedAmount,
       autorizado_por: usuario,
       recibido_por: usuario,
       cajero: usuario,
@@ -653,7 +675,7 @@ export async function payCustomerCxC({
     categoria: 'Cobro de Crédito (CxC)',
     concepto: `Abono a Factura ${numFac} - ${cliName} (${destinoLabel})${cleanObs ? ` | ${cleanObs}` : ''}`,
     descripcion: `Abono CxC ${numFac} - ${cliName}`,
-    monto: montoNum,
+    monto: appliedAmount,
     metodo_pago: normMetodo,
     id_cuenta_bancaria: cuentaBancariaObj ? cuentaBancariaObj.id : null,
     nombre_cuenta_bancaria: cuentaBancariaObj ? (cuentaBancariaObj.alias || cuentaBancariaObj.banco || null) : null,
@@ -668,30 +690,28 @@ export async function payCustomerCxC({
     usuario
   };
 
+  const auditCxcKey = push(ref(rtdb, 'auditoria_sistema')).key;
+  updates[`auditoria_sistema/${auditCxcKey}`] = {
+    id: auditCxcKey,
+    fecha: nowIso,
+    modulo: 'CxC',
+    accion: 'ABONO_CXC',
+    entidad_id: cxc.id,
+    referencia: numFac,
+    sucursal: docBranch,
+    usuario,
+    motivo: cleanObs || `Abono CxC (${destinoLabel})`,
+    monto: appliedAmount,
+    resumen: `Abono C$ ${appliedAmount.toFixed(2)} a factura ${numFac} (${cliName}). Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
+  };
+
   await update(ref(rtdb), updates);
 
   if (!skipRecalc && esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
     await recalculateTurnoTotals(turnoObj.id);
   }
 
-  const auditCxcKey = push(ref(rtdb, 'auditoria_sistema')).key;
-  update(ref(rtdb), {
-    [`auditoria_sistema/${auditCxcKey}`]: {
-      id: auditCxcKey,
-      fecha: nowIso,
-      modulo: 'CxC',
-      accion: 'ABONO_CXC',
-      entidad_id: cxc.id,
-      referencia: numFac,
-      sucursal: docBranch,
-      usuario,
-      motivo: cleanObs || `Abono CxC (${destinoLabel})`,
-      monto: montoNum,
-      resumen: `Abono C$ ${montoNum.toFixed(2)} a factura ${numFac} (${cliName}). Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
-    }
-  }).catch(() => {});
-
-  return { nuevoSaldo: saldoRestante, movCajaKey, contKey };
+  return { nuevoSaldo: saldoRestante, movCajaKey, contKey, appliedAmount };
 }
 
 /**
@@ -832,10 +852,19 @@ export async function paySupplierCxP({
 
   // 1. Transacción atómica en cxp/{id}
   const cxpRef = ref(rtdb, `cxp/${cxp.id}`);
+  let appliedAmount = 0;
+  let txAbortMsg = null;
   const txRes = await runTransaction(cxpRef, (cur) => {
+    appliedAmount = 0;
+    txAbortMsg = null;
     if (!cur) return cur;
     const currentBal = round2(cur.saldo_pendiente);
+    if (currentBal <= 0.009 || cur.estado === 'Pagado') {
+      txAbortMsg = 'Esta factura de proveedor ya fue pagada por otro usuario.';
+      return;
+    }
     const applied = Math.min(montoNum, currentBal);
+    appliedAmount = applied;
     const nuevoSaldo = Math.max(0, round2(currentBal - applied));
     cur.saldo_pendiente = nuevoSaldo;
     if (nuevoSaldo <= 0.009) {
@@ -845,7 +874,7 @@ export async function paySupplierCxP({
     const hist = normalizeAbonosArray(cur.historial_abonos);
     hist.push({
       fecha: nowIso,
-      monto: montoNum,
+      monto: applied,
       metodo_pago: normMetodo,
       origen_efectivo: esEfectivo ? origenEfectivo : null,
       id_turno: turnoObj ? turnoObj.id : null,
@@ -859,20 +888,23 @@ export async function paySupplierCxP({
     return cur;
   });
 
-  if (!txRes.committed) {
-    throw new Error('No se pudo actualizar el saldo de CxP. Intenta nuevamente.');
+  if (txAbortMsg) {
+    throw new Error(txAbortMsg);
+  }
+  if (!txRes.committed || appliedAmount <= 0) {
+    throw new Error('No se pudo actualizar el saldo de CxP por un cambio concurrente. Intenta nuevamente.');
   }
 
-  const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? Math.max(0, saldoActual - montoNum));
+  const saldoRestante = round2(txRes.snapshot.val()?.saldo_pendiente ?? 0);
 
   // 2. Movimiento bancario (egreso) si aplica
   if (esBancario && cuentaBancariaObj) {
     const bankTx = await runTransaction(
       ref(rtdb, `cuentas_bancarias/${cuentaBancariaObj.id}/saldo_actual`),
-      (cur) => round2((Number(cur) || 0) - montoNum)
+      (cur) => round2((Number(cur) || 0) - appliedAmount)
     );
     const saldoPost = round2(bankTx.snapshot.val());
-    const saldoAnt = round2(saldoPost + montoNum);
+    const saldoAnt = round2(saldoPost + appliedAmount);
 
     await set(push(ref(rtdb, 'movimientos_bancarios')), {
       id_cxp: cxp.id,
@@ -884,7 +916,7 @@ export async function paySupplierCxP({
       tipo: 'Egreso',
       razon_movimiento: 'Pago a Proveedor (CxP)',
       concepto: `Pago CxP ${numFac} - ${provName}`,
-      monto: montoNum,
+      monto: appliedAmount,
       referencia_bancaria: cleanComp || numFac,
       comprobante_relacionado: numFac,
       saldo_anterior: saldoAnt,
@@ -896,7 +928,7 @@ export async function paySupplierCxP({
     });
   }
 
-  // 3. Movimiento de caja POS (egreso) + Contabilidad
+  // 3. Movimiento de caja POS (egreso) + Contabilidad + Auditoría (atómico)
   const updates = {};
   let movCajaKey = null;
 
@@ -911,9 +943,9 @@ export async function paySupplierCxP({
       sentido: 'egreso',
       tipo: 'Pago a Proveedor (CxP)',
       moneda: 'NIO',
-      monto: montoNum,
+      monto: appliedAmount,
       tipo_cambio: 1,
-      monto_cordobas: montoNum,
+      monto_cordobas: appliedAmount,
       autorizado_por: usuario,
       recibido_por: provName,
       cajero: usuario,
@@ -939,7 +971,7 @@ export async function paySupplierCxP({
     categoria: 'Pago a Proveedor (CxP)',
     concepto: `Abono a Factura ${numFac} (${provName}) — ${origenLabel}${cleanObs ? ` | ${cleanObs}` : ''}`,
     descripcion: `Pago CxP ${numFac} (${provName})`,
-    monto: montoNum,
+    monto: appliedAmount,
     metodo_pago: normMetodo,
     id_cuenta_bancaria: cuentaBancariaObj ? cuentaBancariaObj.id : null,
     nombre_cuenta_bancaria: cuentaBancariaObj ? (cuentaBancariaObj.alias || cuentaBancariaObj.banco || null) : null,
@@ -954,28 +986,26 @@ export async function paySupplierCxP({
     usuario
   };
 
+  const auditCxpKey = push(ref(rtdb, 'auditoria_sistema')).key;
+  updates[`auditoria_sistema/${auditCxpKey}`] = {
+    id: auditCxpKey,
+    fecha: nowIso,
+    modulo: 'CxP',
+    accion: 'PAGO_CXP',
+    entidad_id: cxp.id,
+    referencia: cleanComp || numFac,
+    sucursal: docBranch,
+    usuario,
+    motivo: cleanObs || `Pago CxP (${origenLabel})`,
+    monto: appliedAmount,
+    resumen: `Pago C$ ${appliedAmount.toFixed(2)} a factura ${numFac} (${provName}). Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
+  };
+
   await update(ref(rtdb), updates);
 
   if (esEfectivo && origenEfectivo === 'caja_pos' && turnoObj?.id) {
     await recalculateTurnoTotals(turnoObj.id);
   }
 
-  const auditCxpKey = push(ref(rtdb, 'auditoria_sistema')).key;
-  update(ref(rtdb), {
-    [`auditoria_sistema/${auditCxpKey}`]: {
-      id: auditCxpKey,
-      fecha: nowIso,
-      modulo: 'CxP',
-      accion: 'PAGO_CXP',
-      entidad_id: cxp.id,
-      referencia: cleanComp || numFac,
-      sucursal: docBranch,
-      usuario,
-      motivo: cleanObs || `Pago CxP (${origenLabel})`,
-      monto: montoNum,
-      resumen: `Pago C$ ${montoNum.toFixed(2)} a factura ${numFac} (${provName}). Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
-    }
-  }).catch(() => {});
-
-  return { nuevoSaldo: saldoRestante, movCajaKey, contKey };
+  return { nuevoSaldo: saldoRestante, movCajaKey, contKey, appliedAmount };
 }

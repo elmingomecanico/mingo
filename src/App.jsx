@@ -96,7 +96,9 @@ class ErrorBoundary extends React.Component {
             </div>
 
             <div className="bg-slate-950/70 border border-slate-700/60 rounded-xl p-4 text-xs font-mono text-red-300 break-words">
-              {this.state.error?.toString() || 'Error desconocido'}
+              {APP_FEATURE_FLAGS.SHOW_DEV_TOOLS
+                ? (this.state.error?.toString() || 'Error desconocido')
+                : 'Ocurrió un inconveniente temporal al cargar esta vista. Recarga la página para continuar.'}
             </div>
 
             <div className="flex flex-wrap gap-3">

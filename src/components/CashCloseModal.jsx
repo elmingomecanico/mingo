@@ -197,12 +197,10 @@ export default function CashCloseModal({
         usuario_cierre: cajeroFinal
       };
 
-      const closeBatch = {
-        [`turnos_caja/${activeTurno.id}`]: {
-          ...activeTurno,
-          ...updateData
-        }
-      };
+      const closeBatch = {};
+      Object.entries(updateData).forEach(([k, val]) => {
+        closeBatch[`turnos_caja/${activeTurno.id}/${k}`] = val;
+      });
       if (activeTurno.id_caja) {
         closeBatch[`configuracion/cajas/${activeTurno.id_caja}/estado_turno`] = 'Cerrado';
         closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_id`] = null;

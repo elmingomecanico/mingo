@@ -548,7 +548,7 @@ export default function ReporteEmpleadosDeudas({
                   'deudas_empleados',
                   ['Fecha', 'Empleado', 'Tipo', 'Sucursal', 'Motivo', 'Monto Total', 'Saldo Pendiente', 'Cuota', 'Estado'],
                   filteredDeudas.map((d) => [
-                    d.fecha ? formatDateNI(d.fecha) : '',
+                    (d.fecha_creacion || d.fecha) ? formatDateNI(d.fecha_creacion || d.fecha) : '',
                     d.nombre_empleado || usuariosMap[d.id_empleado]?.nombre_completo || 'Empleado',
                     d.tipo || 'Adelanto',
                     formatSucursalLabel(d.sucursal || usuariosMap[d.id_empleado]?.id_sucursal || 'SUC-01', sucursales),

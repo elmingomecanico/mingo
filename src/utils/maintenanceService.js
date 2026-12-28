@@ -269,7 +269,9 @@ export async function executePurgeAndResetToZero() {
     'pendientes_entrega',
     'devoluciones',
     'notificaciones_correo',
-    'bitacora_accesos_sucursal'
+    'bitacora_accesos_sucursal',
+    'nominas',
+    'cotizaciones'
   ];
 
   transactionalNodes.forEach(node => {
@@ -334,6 +336,11 @@ export async function executePurgeAndResetToZero() {
     updates[`configuracion/cajas/${cajaId}/estado`] = 'Cerrada';
     updates[`configuracion/cajas/${cajaId}/id_turno_actual`] = null;
     updates[`configuracion/cajas/${cajaId}/cajero_actual`] = null;
+    updates[`configuracion/cajas/${cajaId}/estado_turno`] = 'Cerrado';
+    updates[`configuracion/cajas/${cajaId}/turno_actual_id`] = null;
+    updates[`configuracion/cajas/${cajaId}/turno_actual_numero`] = null;
+    updates[`configuracion/cajas/${cajaId}/usuario_apertura_nombre`] = null;
+    updates[`configuracion/cajas/${cajaId}/monto_inicial_cordobas`] = 0;
   });
 
   // 6. Resetear saldos de cuentas bancarias a 0 (conservando las cuentas creadas)

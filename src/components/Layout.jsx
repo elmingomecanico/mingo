@@ -144,7 +144,7 @@ export default function Layout({ children }) {
           path: '/rrhh?tab=generar',
           icon: <CalendarDays size={16} />,
           perm: 'VER_USUARIOS',
-          matchTabs: ['generar', 'historial', 'deudas']
+          matchTabs: ['generar', 'historial']
         },
         { name: 'Deudas de Empleados', path: '/reportes?tab=empleados', icon: <HandCoins size={16} />, perm: 'VER_REPORTES' },
         { name: 'Mi Portal', path: '/mi-portal', icon: <UserCheck size={16} />, perm: 'PUBLICO' },

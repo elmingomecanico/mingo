@@ -356,18 +356,36 @@ export default function AsientoApertura({
                 </h4>
                 
                 <div className="bg-gray-50 p-4 rounded-xl space-y-2.5 text-xs">
-                  <div className="flex justify-between items-center py-1 border-b border-gray-200">
-                    <span className="font-bold text-gray-600">Fondo Efectivo en Caja Principal:</span>
-                    <span className="font-mono font-black text-gray-800">
-                      C$ {Number(asientoApertura.fondo_caja_principal || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center py-1 border-b border-gray-200">
-                    <span className="font-bold text-gray-600">Fondo Efectivo en Caja Norte:</span>
-                    <span className="font-mono font-black text-gray-800">
-                      C$ {Number(asientoApertura.fondo_caja_norte || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
+                  {asientoApertura.fondos_caja_sucursales && Object.keys(asientoApertura.fondos_caja_sucursales).length > 0 ? (
+                    effectiveBranches.map((suc) => {
+                      const val = asientoApertura.fondos_caja_sucursales[suc.id] !== undefined
+                        ? asientoApertura.fondos_caja_sucursales[suc.id]
+                        : (suc.id === 'SUC-01' ? asientoApertura.fondo_caja_principal : suc.id === 'SUC-02' ? asientoApertura.fondo_caja_norte : 0);
+                      return (
+                        <div key={suc.id} className="flex justify-between items-center py-1 border-b border-gray-200">
+                          <span className="font-bold text-gray-600">Fondo Efectivo en {suc.nombre || suc.id}:</span>
+                          <span className="font-mono font-black text-gray-800">
+                            C$ {Number(val || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <>
+                      <div className="flex justify-between items-center py-1 border-b border-gray-200">
+                        <span className="font-bold text-gray-600">Fondo Efectivo en Caja Principal:</span>
+                        <span className="font-mono font-black text-gray-800">
+                          C$ {Number(asientoApertura.fondo_caja_principal || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center py-1 border-b border-gray-200">
+                        <span className="font-bold text-gray-600">Fondo Efectivo en Caja Norte:</span>
+                        <span className="font-mono font-black text-gray-800">
+                          C$ {Number(asientoApertura.fondo_caja_norte || 0).toLocaleString('es-NI', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   <div className="flex justify-between items-center py-1 border-b border-gray-200">
                     <span className="font-bold text-gray-600">Disponibilidad en Cuentas Bancarias:</span>
                     <span className="font-mono font-black text-gray-800">

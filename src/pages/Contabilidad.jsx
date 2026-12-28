@@ -1199,12 +1199,12 @@ export default function Contabilidad() {
       // Si afecta banco, actualizar saldo bancario y registrar movimiento bancario
       let movBancarioId = null;
       if (cuentaAfectada && esMetodoBancario) {
-        const saldoAnt = Number(cuentaAfectada.saldo_actual) || 0;
-        const saldoPost = movTipo === 'Ingreso' ? (saldoAnt + montoNum) : (saldoAnt - montoNum);
-
-        await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaAfectada.id}/saldo_actual`), (cur) => {
-          return movTipo === 'Ingreso' ? ((Number(cur) || 0) + montoNum) : ((Number(cur) || 0) - montoNum);
+        const bankTx = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaAfectada.id}/saldo_actual`), (cur) => {
+          const base = Number(cur) || 0;
+          return Number((movTipo === 'Ingreso' ? (base + montoNum) : (base - montoNum)).toFixed(2));
         });
+        const saldoPost = Number(bankTx.snapshot.val() || 0);
+        const saldoAnt = Number((movTipo === 'Ingreso' ? (saldoPost - montoNum) : (saldoPost + montoNum)).toFixed(2));
 
         const movBancarioRef = push(ref(rtdb, 'movimientos_bancarios'));
         movBancarioId = movBancarioRef.key;
@@ -1423,12 +1423,11 @@ export default function Contabilidad() {
       // Si sale de banco, descontar saldo bancario y registrar movimiento bancario
       let cxpMovBancarioId = null;
       if (cuentaAfectada && esMetodoBancario) {
-        const saldoAnt = Number(cuentaAfectada.saldo_actual) || 0;
-        const saldoPost = saldoAnt - monto;
-
-        await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaAfectada.id}/saldo_actual`), (cur) => {
-          return (Number(cur) || 0) - monto;
+        const bankTx = await runTransaction(ref(rtdb, `cuentas_bancarias/${cuentaAfectada.id}/saldo_actual`), (cur) => {
+          return Number(((Number(cur) || 0) - monto).toFixed(2));
         });
+        const saldoPost = Number(bankTx.snapshot.val() || 0);
+        const saldoAnt = Number((saldoPost + monto).toFixed(2));
 
         const movBancarioRef = push(ref(rtdb, 'movimientos_bancarios'));
         cxpMovBancarioId = movBancarioRef.key;
@@ -1457,20 +1456,24 @@ export default function Contabilidad() {
       const cxpRef = ref(rtdb, `cxp/${abonoModal.id}`);
       await runTransaction(cxpRef, (currentData) => {
         if (!currentData) return currentData;
-        const nuevoSaldo = currentData.saldo_pendiente - monto;
-        currentData.saldo_pendiente = nuevoSaldo;
-        if (nuevoSaldo <= 0) {
+        const nuevoSaldo = Math.max(0, Math.round((Number(currentData.saldo_pendiente || 0) - monto) * 100) / 100);
+        currentData.saldo_pendiente = nuevoSaldo <= 0.009 ? 0 : nuevoSaldo;
+        if (currentData.saldo_pendiente === 0) {
           currentData.estado = 'Pagado';
         }
-        if (!currentData.historial_abonos) currentData.historial_abonos = [];
-        currentData.historial_abonos.push({
+        const hist = Array.isArray(currentData.historial_abonos)
+          ? currentData.historial_abonos
+          : (currentData.historial_abonos && typeof currentData.historial_abonos === 'object' ? Object.values(currentData.historial_abonos) : []);
+        hist.push({
           fecha: nowIso,
           monto: monto,
           metodo_pago: abonoForm.metodo_pago,
           id_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.id : null,
           nombre_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.alias : null,
-          comprobante: abonoForm.comprobante.trim() || 'N/A'
+          comprobante: abonoForm.comprobante.trim() || 'N/A',
+          observacion: (abonoForm.observacion || '').trim()
         });
+        currentData.historial_abonos = hist;
         return currentData;
       });
 
@@ -2351,8 +2354,12 @@ export default function Contabilidad() {
 
       {/* ================= TAB 3: ESTADO DE RESULTADOS ================= */}
       {activeTab === 'resultados' && (() => {
-        // Usar transactionsInScope (sucursal + período) para que filtros de Libro Diario no alteren el P&L
-        const resTx = transactionsInScope;
+        // Usar transactionsInScope excluyendo Asiento Inicial de Apertura para no inflar el P&L
+        const isOpeningEntry = (t) =>
+          t.id === 'asiento_apertura_001' ||
+          t.comprobante === 'ASIENTO-APERTURA-001' ||
+          (t.categoria || '').toLowerCase().includes('apertura');
+        const resTx = transactionsInScope.filter(t => !isOpeningEntry(t));
         const posSales = resTx.filter(t => t.esVentaPOS);
         const posRepuestos = posSales.reduce((s, t) => s + (t.breakdown?.productos || 0), 0);
         const posServTaller = posSales.reduce((s, t) => s + (t.breakdown?.serviciosTaller || 0), 0);
@@ -2909,7 +2916,7 @@ export default function Contabilidad() {
               valueClass: 'font-black text-amber-300'
             }
           ]}
-          rightText={`Período: ${filtroPeriodo}`}
+          rightText={`Período: ${getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta })}`}
         />
       )}
 

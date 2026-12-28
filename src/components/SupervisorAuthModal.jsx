@@ -77,7 +77,7 @@ export default function SupervisorAuthModal({
       // Validación principal vía Firebase Auth (app secundaria aislada, no cierra sesión del cajero)
       if (authData.auth_uid) {
         const fbCheck = await verifyCredentialsInSecondaryAuth(usernameClean, passClean);
-        authorized = Boolean(fbCheck.ok && fbCheck.uid);
+        authorized = Boolean(fbCheck.ok && fbCheck.uid && fbCheck.uid === authData.auth_uid);
       } else {
         // Fallback temporal únicamente para cuentas heredadas aún no vinculadas a Firebase Auth
         authorized = authData.password === passClean;
