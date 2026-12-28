@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins, ChevronDown, SlidersHorizontal, Banknote } from 'lucide-react';
+import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins, ChevronDown, SlidersHorizontal, Banknote, Eye } from 'lucide-react';
 import { ref, onValue, push, set, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
@@ -15,6 +15,7 @@ import CashCloseModal from './CashCloseModal';
 import CashMovementModal from './CashMovementModal';
 import MoneyCounterModal from './MoneyCounterModal';
 import POSOperationsModal from './POSOperationsModal';
+import POSClientDetailsModal from './POSClientDetailsModal';
 import TokenizedSearchSelect from './TokenizedSearchSelect';
 import ProductConfigModal from './ProductConfigModal';
 import { canSellNegative, canApplyDiscount, getMaxAllowedDiscount } from '../pages/Inventario';
@@ -129,6 +130,10 @@ export default function POS() {
   const [tabsDropdownSearch, setTabsDropdownSearch] = useState('');
   const [isPosMenuOpen, setIsPosMenuOpen] = useState(false);
   const [showTurnoInfo, setShowTurnoInfo] = useState(false);
+  const [isClientDetailsOpen, setIsClientDetailsOpen] = useState(false);
+  const [autoOpenClientDetails, setAutoOpenClientDetails] = useState(() => {
+    try { return localStorage.getItem('pos_auto_open_client_details') === '1'; } catch { return false; }
+  });
 
   const setTabs = (newTabs) => {
     setTabsState(newTabs);
@@ -859,6 +864,9 @@ export default function POS() {
     }
 
     updateActiveTab({ selectedCliente: clientSelection, metodoPago: nextMetodoPago, name: newName, cart: updatedCart });
+    if (!isNewMostrador && autoOpenClientDetails && (clientData || matchedEmp)) {
+      setIsClientDetailsOpen(true);
+    }
   };
 
   // Abrir modal con detalles del producto para ingresar cantidad y sucursal
@@ -2026,7 +2034,7 @@ export default function POS() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-100 p-4 md:p-6 animate-in fade-in duration-500">
+    <div className="w-full animate-in fade-in duration-300">
       
       {/* VISTA 1: CAJA SIN TURNO ACTIVO (BLOQUEADA O CERRADA) */}
       {!activeTurno ? (
@@ -2176,11 +2184,11 @@ export default function POS() {
         </div>
       ) : (
         /* VISTA 2: CAJA ABIERTA CON TURNO ACTIVO (FACTURACIÓN HABILITADA) */
-        <div className="w-full space-y-3">
+        <div className="w-full space-y-2">
           {/* BARRA HORIZONTAL COMPACTA DE CAJA (MENÚ EN LÍNEA EN ESCRITORIO / DESPLEGABLE EN PANTALLAS PEQUEÑAS) */}
-          <div className="bg-white border border-gray-200 rounded-xl shadow-xs px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2 relative z-30">
+          <div className="bg-white border border-gray-200 rounded-xl shadow-xs px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 relative z-30">
             {/* Izquierda: Pill de turno + T.C. + Moneda + Sucursal */}
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               {/* Pill Turno Activo (clic para ver detalle completo) */}
               <div className="relative shrink-0">
                 <button
@@ -2306,69 +2314,69 @@ export default function POS() {
               </div>
             </div>
 
-            {/* Derecha Escritorio (lg+): Menú horizontal de acciones en una sola fila */}
-            <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+            {/* Derecha Escritorio (lg+): Menú horizontal de acciones en una sola fila sin solapamiento */}
+            <div className="hidden lg:flex items-center gap-1 flex-wrap justify-end">
               <button
                 type="button"
                 onClick={() => setPosOpsModal({ open: true, tab: 'abonos' })}
-                className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                 title="Cobrar abonos de clientes (CxC) o devoluciones de préstamos/adelantos de empleados"
               >
-                <Banknote size={14} className="text-emerald-600" />
-                Abonos / Cobros
+                <Banknote size={13} className="text-emerald-600" />
+                Abonos
               </button>
               <button
                 type="button"
                 onClick={() => setPosOpsModal({ open: true, tab: 'cxp' })}
-                className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                 title="Pagar facturas pendientes a proveedores (CxP) con autorización"
               >
-                <CreditCard size={14} className="text-sky-600" />
+                <CreditCard size={13} className="text-sky-600" />
                 Pagar Prov.
               </button>
               <button
                 type="button"
                 onClick={() => setPosOpsModal({ open: true, tab: 'facturas' })}
-                className="px-2.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                 title="Ver facturas, devolver productos dañados o sin uso, o anular facturas duplicadas"
               >
-                <RotateCcw size={14} className="text-amber-700" />
+                <RotateCcw size={13} className="text-amber-700" />
                 Facturas / Dev.
               </button>
               <button
                 type="button"
                 onClick={() => setPosOpsModal({ open: true, tab: 'deudas' })}
-                className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                className="px-2 py-1 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                 title="Registrar deuda o adelanto manual a empleado o cliente (con autorización)"
               >
-                <HandCoins size={14} className="text-purple-600" />
-                Deuda / Adelanto
+                <HandCoins size={13} className="text-purple-600" />
+                Deuda / Adel.
               </button>
               <button
                 type="button"
                 onClick={() => setIsMoneyCounterOpen(true)}
-                className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                 title="Contador de billetes y monedas en Córdobas y Dólares"
               >
-                <Calculator size={14} className="text-gray-600" />
+                <Calculator size={13} className="text-gray-600" />
                 Contador
               </button>
               <button
                 type="button"
                 onClick={() => setIsCashMovementModalOpen(true)}
-                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                 title="Registrar entregas de efectivo a gerencia o gastos de caja chica"
               >
-                <ArrowUpRight size={14} className="text-rose-600" />
+                <ArrowUpRight size={13} className="text-rose-600" />
                 Salida
               </button>
               <button
                 type="button"
                 onClick={() => setIsCashCloseModalOpen(true)}
-                className="px-2.5 py-1.5 bg-gray-900 hover:bg-black text-amber-300 rounded-lg text-xs font-black flex items-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 bg-gray-900 hover:bg-black text-amber-300 rounded-lg text-[11px] font-black flex items-center gap-1 shadow-xs transition-all cursor-pointer whitespace-nowrap"
                 title="Cierre y Cuadre de Caja del Turno"
               >
-                <Lock size={13} className="text-amber-400" />
+                <Lock size={12} className="text-amber-400" />
                 Cerrar Caja
               </button>
             </div>
@@ -2494,7 +2502,7 @@ export default function POS() {
           </div>
 
           {/* BARRA MULTI-FACTURA DE ANCHO COMPLETO (CON AJUSTE DE LÍNEA Y SELECTOR RÁPIDO) */}
-          <div className="bg-white/95 border border-gray-200 rounded-xl p-1.5 shadow-xs flex items-start justify-between gap-2 mb-3 relative">
+          <div className="bg-white/95 border border-gray-200 rounded-xl p-1.5 shadow-xs flex items-start justify-between gap-2 mb-2 relative">
             <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
               {tabs.map((t) => {
                 const isActive = activeTabId === t.id;
@@ -2778,55 +2786,46 @@ export default function POS() {
             <div className="lg:col-span-2 space-y-3 min-w-0">
 
               {/* DATOS DE LA VENTA (CLIENTE, PAGO, BUSCADOR) */}
-              <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-orange-500 space-y-4">
-                <div className="flex items-center justify-between gap-2 -mt-1 pb-2 border-b border-orange-100 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-200 text-[11px] font-black">
-                    <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-                    Factura activa: {activeTab.name}
-                  </span>
-                  <span className="text-[11px] font-semibold text-gray-500">
-                    {activeTab.selectedCliente?.label || 'CLIENTE DE MOSTRADOR'} · {activeTab.metodoPago || 'Efectivo'}
-                  </span>
-                </div>
+              <div className="bg-white p-3.5 sm:p-4 rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-orange-500 space-y-3">
             
             {/* Cliente y Método de Pago */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div className="min-w-0">
                 <div className="flex justify-between items-center mb-1 flex-wrap gap-1">
                   <label className="block text-xs font-bold text-gray-500 uppercase">Cliente</label>
                   {(clienteActualObj || isClienteEmpleado) && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 flex-wrap">
                       {isClienteEmpleado && (
-                        <span className="text-[11px] font-black text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200 flex items-center gap-1">
-                          👤 Empleado RRHH
+                        <span className="text-[10px] font-black text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded-full border border-purple-200">
+                          RRHH
                         </span>
                       )}
                       {clienteActualObj && ((clienteActualObj.descuento_fijo || 0) > 0 ? (
                         <>
                           {descuentoEval.aplica ? (
-                            <span className="text-[11px] font-black text-amber-700 flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                              <Sparkles size={12} /> {clienteActualObj.descuento_fijo}% VIP Automático ({metodoPago})
+                            <span className="text-[10px] font-black text-amber-700 flex items-center gap-0.5 bg-amber-50 px-1.5 py-0.5 rounded-full border border-amber-200">
+                              <Sparkles size={10} /> {clienteActualObj.descuento_fijo}% VIP
                             </span>
                           ) : (
-                            <span className="text-[11px] font-semibold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full" title={`Válido solo en: ${descuentoEval.metodosPermitidos.join(', ')}`}>
-                              ⚠️ Sin descuento con {metodoPago}
+                            <span className="text-[10px] font-semibold text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded-full" title={`Válido solo en: ${descuentoEval.metodosPermitidos.join(', ')}`}>
+                              Sin desc. ({metodoPago})
                             </span>
                           )}
                           {!descuentoEval.aplica && descuentoEval.regalia && (
-                            <span className="text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200 flex items-center gap-1" title="Beneficio especial para este método de pago">
-                              <Gift size={12} /> Regalía: {descuentoEval.regalia}
+                            <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded-full border border-purple-200 flex items-center gap-0.5" title={`Regalía: ${descuentoEval.regalia}`}>
+                              <Gift size={10} /> Regalía
                             </span>
                           )}
                         </>
                       ) : (!isClienteEmpleado && !allowRegularClientDiscount) ? (
-                        <span className="text-[11px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full flex items-center gap-1" title="Cliente registrado sin privilegios de descuento otorgados por gerencia">
-                          <Lock size={10} /> Sin descuento asignado
+                        <span className="text-[10px] font-semibold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-full flex items-center gap-0.5" title="Cliente registrado sin privilegios de descuento otorgados por gerencia">
+                          <Lock size={9} /> Sin desc.
                         </span>
                       ) : null)}
                     </div>
                   )}
                 </div>
-                <div className="flex gap-2 items-center min-w-0">
+                <div className="flex gap-1.5 items-center min-w-0">
                   <div className="flex-1 min-w-0">
                     <TokenizedSearchSelect
                       options={clientOptions}
@@ -2836,74 +2835,26 @@ export default function POS() {
                       icon={User}
                     />
                   </div>
+                  {(clienteActualObj || empleadoVinculadoAlCliente) && (
+                    <button
+                      type="button"
+                      onClick={() => setIsClientDetailsOpen(true)}
+                      className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 rounded-xl flex items-center justify-center gap-1 h-[42px] text-xs font-bold transition-colors shrink-0 cursor-pointer"
+                      title="Ver saldo, contacto y editar detalles del cliente"
+                    >
+                      <Eye size={16} />
+                      <span className="hidden sm:inline">Ficha</span>
+                    </button>
+                  )}
                   <button 
                     type="button"
                     onClick={() => setIsNewClientModalOpen(true)}
-                    className="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-xl flex items-center justify-center shadow-sm h-[42px] w-[42px] transition-colors shrink-0"
+                    className="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-xl flex items-center justify-center shadow-sm h-[42px] w-[42px] transition-colors shrink-0 cursor-pointer"
                     title="Crear Nuevo Cliente Rápido"
                   >
                     <Plus size={20} />
                   </button>
                 </div>
-
-                {/* DATOS SECUNDARIOS DEL CLIENTE / EMPLEADO SELECCIONADO (DEBAJO DEL BUSCADOR) */}
-                {clienteActualObj ? (
-                  <div className="mt-2 p-2.5 bg-blue-50/60 rounded-xl border border-blue-100 text-xs text-gray-600 space-y-1 animate-in fade-in">
-                    <div className="flex items-center gap-3 flex-wrap font-medium">
-                      {(clienteActualObj.telefono1 || empleadoVinculadoAlCliente?.telefono) && (
-                        <span className="flex items-center gap-1 text-gray-700">
-                          <Phone size={12} className="text-blue-500 shrink-0" /> {clienteActualObj.telefono1 || empleadoVinculadoAlCliente?.telefono}
-                        </span>
-                      )}
-                      {(clienteActualObj.cedula || empleadoVinculadoAlCliente?.cedula) && (
-                        <span className="flex items-center gap-1 text-gray-700">
-                          <CreditCard size={12} className="text-blue-500 shrink-0" /> Céd: {clienteActualObj.cedula || empleadoVinculadoAlCliente?.cedula}
-                        </span>
-                      )}
-                      {clienteActualObj.credito_habilitado && (
-                        <span className="font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full text-[10px] uppercase">
-                          💳 Crédito: C$ {Number(clienteActualObj.limite_credito || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                        </span>
-                      )}
-                      {isClienteEmpleado && (
-                        <span className="font-bold text-purple-700 bg-purple-100/80 px-2 py-0.5 rounded-full text-[10px] uppercase">
-                          🪪 {empleadoVinculadoAlCliente.funcion || 'Personal'} • Elegible Crédito Empleado
-                        </span>
-                      )}
-                    </div>
-                    {clienteActualObj.direccion && (
-                      <div className="flex items-center gap-1 text-gray-500 text-[11px] truncate" title={clienteActualObj.direccion}>
-                        <MapPin size={11} className="text-gray-400 shrink-0" />
-                        <span className="truncate">{clienteActualObj.direccion}</span>
-                      </div>
-                    )}
-                  </div>
-                ) : empleadoVinculadoAlCliente ? (
-                  <div className="mt-2 p-2.5 bg-purple-50/70 rounded-xl border border-purple-200 text-xs text-purple-800 space-y-1 animate-in fade-in">
-                    <div className="flex items-center gap-3 flex-wrap font-medium">
-                      <span className="font-bold text-purple-800 bg-purple-100 px-2 py-0.5 rounded-full text-[10px] uppercase">
-                        🪪 {empleadoVinculadoAlCliente.funcion || 'Personal'}
-                      </span>
-                      {empleadoVinculadoAlCliente.telefono && (
-                        <span className="flex items-center gap-1">
-                          <Phone size={12} className="text-purple-500 shrink-0" /> {empleadoVinculadoAlCliente.telefono}
-                        </span>
-                      )}
-                      {empleadoVinculadoAlCliente.cedula && (
-                        <span className="flex items-center gap-1">
-                          <CreditCard size={12} className="text-purple-500 shrink-0" /> Céd: {empleadoVinculadoAlCliente.cedula}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-purple-700 font-semibold">
-                      Sincronizado automáticamente desde RRHH • Elegible para Crédito a Empleado
-                    </div>
-                  </div>
-                ) : isMostrador ? (
-                  <div className="mt-1.5 text-[11px] text-gray-400 font-medium px-1 flex items-center gap-1">
-                    <span>🧾 Venta rápida a cliente mostrador (Contado)</span>
-                  </div>
-                ) : null}
               </div>
 
               <div className="min-w-0">
@@ -3508,37 +3459,27 @@ export default function POS() {
         </div>
 
         {/* Lado Derecho (Resumen y Cobro) */}
-        <div id="resumen-cobro-pos" className="space-y-4">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 border-t-4 border-t-blue-600 space-y-3">
+        <div id="resumen-cobro-pos" className="space-y-3">
+          <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 border-t-4 border-t-blue-600 space-y-2.5">
             <h2 className="font-black text-gray-400 uppercase tracking-wider text-xs">Resumen de Factura</h2>
             
-            <div className="space-y-2 text-sm text-gray-600 border-b border-gray-100 pb-3">
-              <div className="flex justify-between items-center gap-2">
-                <span>Cliente:</span>
-                <span className="font-bold text-gray-800 break-words text-right max-w-[200px]">
-                  {clienteActualObj?.nombre || selectedCliente?.label || 'CLIENTE DE MOSTRADOR'}
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span>Método:</span>
-                <span className={`font-black text-xs px-2.5 py-0.5 rounded-full border ${
-                  metodoPago === 'Efectivo'
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : metodoPago === 'Transferencia'
-                      ? 'bg-blue-50 text-blue-800 border-blue-200'
-                      : metodoPago === 'Tarjeta'
-                        ? 'bg-purple-50 text-purple-800 border-purple-200'
-                        : metodoPago === 'Crédito Empleado'
-                          ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}>
-                  {metodoPago}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>Total Artículos:</span>
-                <span className="font-bold text-gray-800">{cart.reduce((sum, i) => sum + i.qty, 0)}</span>
-              </div>
+            <div className="flex items-center justify-between gap-2 text-xs text-gray-600 border-b border-gray-100 pb-2.5 flex-wrap">
+              <span className={`font-black px-2.5 py-0.5 rounded-full border ${
+                metodoPago === 'Efectivo'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : metodoPago === 'Transferencia'
+                    ? 'bg-blue-50 text-blue-800 border-blue-200'
+                    : metodoPago === 'Tarjeta'
+                      ? 'bg-purple-50 text-purple-800 border-purple-200'
+                      : metodoPago === 'Crédito Empleado'
+                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}>
+                {metodoPago}
+              </span>
+              <span>
+                Artículos: <strong className="text-gray-900">{cart.reduce((sum, i) => sum + i.qty, 0)}</strong>
+              </span>
             </div>
 
             <div className="space-y-1.5 text-sm">
@@ -4118,6 +4059,28 @@ export default function POS() {
         onConfirm={(cashDetails) => {
           setIsPaymentCashModalOpen(false);
           processSale(cashDetails);
+        }}
+      />
+
+      {/* MODAL FICHA Y EDICIÓN RÁPIDA DE CLIENTE DESDE POS */}
+      <POSClientDetailsModal
+        isOpen={isClientDetailsOpen}
+        onClose={() => setIsClientDetailsOpen(false)}
+        clienteObj={clienteActualObj}
+        empleadoObj={empleadoVinculadoAlCliente}
+        isAdminOrSuper={user?.rol === 'SuperAdmin' || user?.rol === 'Administrador'}
+        autoOpen={autoOpenClientDetails}
+        onToggleAutoOpen={(val) => {
+          setAutoOpenClientDetails(val);
+          try { localStorage.setItem('pos_auto_open_client_details', val ? '1' : '0'); } catch {}
+        }}
+        onClientUpdated={(updatedCli, prevName) => {
+          if (updatedCli?.nombre && updatedCli.nombre !== prevName) {
+            const nextName = updatedCli.nombre;
+            const patch = { selectedCliente: { value: updatedCli.id, label: nextName } };
+            if (activeTab.name === prevName) patch.name = nextName;
+            updateActiveTab(patch);
+          }
         }}
       />
 
