@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ref, onValue, update } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { Wrench, Clock, CheckCircle2, User, FileText, DollarSign, Award, Trash2, Package, Building2, Lock, RotateCcw, ShieldAlert } from 'lucide-react';
+import { Wrench, Clock, CheckCircle2, User, FileText, DollarSign, Award, Trash2, Package, Building2, Lock, RotateCcw, ShieldAlert, Eye, X, Search, Play } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
@@ -27,6 +27,8 @@ export default function OrdenesTrabajo() {
   const [fechaEspecifica, setFechaEspecifica] = useState(() => getLocalDateKey());
   const [fechaDesde, setFechaDesde] = useState(() => getOffsetDateKey(-6));
   const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedOtId, setSelectedOtId] = useState(null);
 
   // Catálogo de usuarios mecánicos para filtrar (solo útil para Admins)
   const [mecanicosDb, setMecanicosDb] = useState([]);
@@ -205,8 +207,22 @@ export default function OrdenesTrabajo() {
     const matchMecanico = mecanicoFilter === 'Todos' || ot.id_mecanico === mecanicoFilter;
     const matchSucursal = filtroSucursal === 'Todas' || getDocBranch(ot) === filtroSucursal;
     const matchFecha = matchesDateFilter(ot.fecha_creacion, dateFilterParams);
-    return matchEstado && matchMecanico && matchSucursal && matchFecha;
+    let matchSearch = true;
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      const servText = Array.isArray(ot.servicios)
+        ? ot.servicios.map(s => `${s.nombre || ''} ${s.detalle_servicio || ''}`).join(' ')
+        : '';
+      const repText = Array.isArray(ot.repuestos)
+        ? ot.repuestos.map(r => `${r.nombre || ''} ${r.codigo_visible || ''}`).join(' ')
+        : '';
+      const hay = `${ot.numero_factura || ''} ${ot.nombre_cliente || ''} ${ot.nombre_mecanico || ''} ${servText} ${repText}`.toLowerCase();
+      matchSearch = hay.includes(q);
+    }
+    return matchEstado && matchMecanico && matchSucursal && matchFecha && matchSearch;
   });
+
+  const selectedOt = selectedOtId ? ordenes.find(o => o.id === selectedOtId) || null : null;
 
   const getBranchBadge = (branchId) => {
     const found = sucursalesList.find(s => s.id === branchId);
@@ -239,15 +255,29 @@ export default function OrdenesTrabajo() {
   };
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500">
-      {/* Filtros */}
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-wrap gap-3 items-end">
-        <div className="flex-1 min-w-[150px]">
-          <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Sucursal</label>
+    <div className="space-y-2.5 animate-in fade-in duration-300">
+      {/* Filtros compactos */}
+      <div className="bg-white p-2.5 rounded-xl shadow-xs border border-gray-200 flex flex-wrap gap-2 items-end">
+        <div className="flex-1 min-w-[160px]">
+          <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Buscar</label>
+          <div className="relative">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Folio, cliente, mecánico o servicio..."
+              className="w-full border border-gray-200 py-1.5 pl-8 pr-2.5 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-xs bg-white"
+            />
+            <Search size={14} className="absolute left-2.5 top-2 text-gray-400" />
+          </div>
+        </div>
+
+        <div className="flex-1 min-w-[130px] max-w-[190px]">
+          <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Sucursal</label>
           <select
             value={filtroSucursal}
             onChange={e => setFiltroSucursal(e.target.value)}
-            className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+            className="w-full border border-gray-200 py-1.5 px-2 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-medium text-xs bg-white"
           >
             <option value="Todas">Todas las Sucursales</option>
             {sucursalesList.map(s => (
@@ -256,28 +286,29 @@ export default function OrdenesTrabajo() {
           </select>
         </div>
 
-        <div className="flex-1 min-w-[150px]">
-          <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Estado</label>
+        <div className="flex-1 min-w-[125px] max-w-[175px]">
+          <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Estado</label>
           <select 
             value={estadoFilter} 
             onChange={e => setEstadoFilter(e.target.value)}
-            className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+            className="w-full border border-gray-200 py-1.5 px-2 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-medium text-xs bg-white"
           >
             <option value="Todas">Todas las Órdenes</option>
             <option value="Pendiente">Pendientes</option>
             <option value="En Proceso">En Proceso</option>
             <option value="Listo">Listas (Completadas)</option>
+            <option value="Cancelada">Canceladas</option>
           </select>
         </div>
 
         {/* Solo administradores o super admins pueden ver trabajos de otros mecánicos */}
         {(user.rol === 'SuperAdmin' || user.permisos?.includes('VER_REPORTES')) && (
-          <div className="flex-1 min-w-[160px]">
-            <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Mecánico</label>
+          <div className="flex-1 min-w-[140px] max-w-[200px]">
+            <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Mecánico</label>
             <select 
               value={mecanicoFilter} 
               onChange={e => setMecanicoFilter(e.target.value)}
-              className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+              className="w-full border border-gray-200 py-1.5 px-2 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-medium text-xs bg-white"
             >
               <option value="Todos">Todos los Mecánicos</option>
               {mecanicosDb.map(m => (
@@ -287,12 +318,12 @@ export default function OrdenesTrabajo() {
           </div>
         )}
 
-        <div className="flex-1 min-w-[160px]">
-          <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Período</label>
+        <div className="flex-1 min-w-[130px] max-w-[180px]">
+          <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Período</label>
           <select
             value={filtroPeriodo}
             onChange={e => setFiltroPeriodo(e.target.value)}
-            className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+            className="w-full border border-gray-200 py-1.5 px-2 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-medium text-xs bg-white"
           >
             <option value="todo">Todas las Fechas</option>
             <option value="hoy">Hoy ({getLocalDateKey()})</option>
@@ -307,276 +338,460 @@ export default function OrdenesTrabajo() {
 
         {filtroPeriodo === 'fecha' && (
           <div>
-            <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Fecha</label>
+            <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Fecha</label>
             <input
               type="date"
               value={fechaEspecifica}
               onChange={e => setFechaEspecifica(e.target.value)}
-              className="border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+              className="border border-gray-200 py-1.5 px-2 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-medium text-xs bg-white"
             />
           </div>
         )}
 
         {filtroPeriodo === 'rango' && (
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-1.5">
             <div>
-              <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Desde</label>
+              <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Desde</label>
               <input
                 type="date"
                 value={fechaDesde}
                 onChange={e => setFechaDesde(e.target.value)}
-                className="border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+                className="border border-gray-200 py-1.5 px-2 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-medium text-xs bg-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Hasta</label>
+              <label className="block text-[10px] font-bold text-gray-500 mb-0.5 uppercase">Hasta</label>
               <input
                 type="date"
                 value={fechaHasta}
                 onChange={e => setFechaHasta(e.target.value)}
-                className="border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-medium text-sm bg-white"
+                className="border border-gray-200 py-1.5 px-2 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-medium text-xs bg-white"
               />
             </div>
           </div>
         )}
       </div>
 
-      {/* Tarjetas Kanban / Lista */}
+      {/* Tabla Compacta de Órdenes de Taller */}
       {loading ? (
-        <div className="text-center py-10 text-gray-500">Cargando órdenes de trabajo...</div>
+        <div className="text-center py-10 text-gray-500 text-xs">Cargando órdenes de trabajo...</div>
       ) : ordenesFiltradas.length === 0 ? (
-        <div className="text-center py-10 bg-white rounded-2xl shadow-sm border border-gray-100">
-          <CheckCircle2 size={40} className="mx-auto text-gray-300 mb-3" />
-          <h3 className="text-lg font-bold text-gray-500">No hay órdenes de trabajo</h3>
-          <p className="text-gray-400 text-sm">No se encontraron servicios que coincidan con los filtros.</p>
+        <div className="text-center py-10 bg-white rounded-xl shadow-xs border border-gray-200">
+          <CheckCircle2 size={36} className="mx-auto text-gray-300 mb-2" />
+          <h3 className="text-sm font-bold text-gray-600">No hay órdenes de trabajo</h3>
+          <p className="text-gray-400 text-xs">No se encontraron servicios que coincidan con los filtros.</p>
         </div>
       ) : (
-        <div className="columns-1 md:columns-2 xl:columns-3 gap-4">
-          {ordenesFiltradas.map(ot => {
-            const isFinalizada = ot.estado === 'Listo' || ot.estado === 'Completado';
-            const totalServicios = Number(ot.total_servicios || 0);
-            const comisionPorc = Number(ot.comision_mecanico_porcentaje) || 50;
-            const comisionMonto = Number(ot.comision_mecanico_monto) || (totalServicios * (comisionPorc / 100));
+        <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-slate-800 text-white text-[10px] font-bold uppercase tracking-wider">
+                <tr>
+                  <th className="px-3 py-2 whitespace-nowrap">Orden / Fecha</th>
+                  <th className="px-2 py-2 whitespace-nowrap hidden md:table-cell">Sucursal</th>
+                  <th className="px-2 py-2 whitespace-nowrap">Cliente</th>
+                  <th className="px-2 py-2 whitespace-nowrap">Mecánico</th>
+                  <th className="px-2 py-2 whitespace-nowrap">Servicios</th>
+                  <th className="px-2 py-2 text-center whitespace-nowrap hidden lg:table-cell">Repuestos</th>
+                  <th className="px-2 py-2 text-right whitespace-nowrap">Mano Obra</th>
+                  <th className="px-2 py-2 text-right whitespace-nowrap">Comisión</th>
+                  <th className="px-2 py-2 text-center whitespace-nowrap">Estado</th>
+                  <th className="px-3 py-2 text-right whitespace-nowrap">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 text-xs">
+                {ordenesFiltradas.map(ot => {
+                  const isFinalizada = ot.estado === 'Listo' || ot.estado === 'Completado';
+                  const isCancelada = ot.estado === 'Cancelada';
+                  const totalServicios = Number(ot.total_servicios || 0);
+                  const comisionPorc = Number(ot.comision_mecanico_porcentaje) || 50;
+                  const comisionMonto = Number(ot.comision_mecanico_monto) || (totalServicios * (comisionPorc / 100));
+                  const firstServ = ot.servicios && ot.servicios.length > 0 ? ot.servicios[0] : null;
+                  const extraServs = ot.servicios && ot.servicios.length > 1 ? ot.servicios.length - 1 : 0;
+                  const repTotalQty = Array.isArray(ot.repuestos)
+                    ? ot.repuestos.reduce((sum, r) => sum + Number(r.cantidad || 1), 0)
+                    : 0;
 
-            return (
-              <div key={ot.id} className="break-inside-avoid mb-4 bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 transition-shadow hover:shadow-md">
-                <div className="flex justify-between items-start mb-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <FileText className="text-gray-400 shrink-0" size={18} />
-                      <span className="font-bold text-gray-800">{ot.numero_factura}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-100 px-2 py-0.5 rounded-full">
-                        <Building2 size={10} /> {getBranchBadge(getDocBranch(ot))}
-                      </span>
-                      {ot.fecha_creacion && (
-                        <span className="text-[10px] text-gray-400 font-medium">
-                          {formatDateNI(ot.fecha_creacion)}
+                  return (
+                    <tr
+                      key={ot.id}
+                      onClick={() => setSelectedOtId(ot.id)}
+                      className="hover:bg-blue-50/40 transition-colors cursor-pointer"
+                    >
+                      <td className="px-3 py-1.5 whitespace-nowrap">
+                        <span className="font-mono font-bold text-gray-900 block leading-tight">{ot.numero_factura}</span>
+                        {ot.fecha_creacion && (
+                          <span className="text-[10px] text-gray-400 font-medium leading-none">{formatDateNI(ot.fecha_creacion)}</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5 whitespace-nowrap hidden md:table-cell">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-100 px-1.5 py-0.5 rounded-md">
+                          <Building2 size={10} /> {getBranchBadge(getDocBranch(ot))}
                         </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${getStatusColor(ot.estado)}`}>
-                      {ot.estado}
-                    </span>
-                    {isAdminOrSuper && ot.estado !== 'Cancelada' && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteOT(ot)}
-                        className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                        title="Cancelar Orden de Trabajo (requiere motivo)"
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <span className="font-semibold text-gray-700 block truncate max-w-[140px]" title={ot.nombre_cliente || 'Mostrador'}>
+                          {ot.nombre_cliente || 'Mostrador'}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <span className="text-gray-800 block truncate max-w-[150px]" title={ot.nombre_mecanico || 'Sin Asignar'}>
+                          {ot.nombre_mecanico || 'Sin Asignar'}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {firstServ ? (
+                          <div className="flex items-center gap-1 max-w-[230px]">
+                            <div className="min-w-0 flex-1">
+                              <span className="font-medium text-gray-800 block truncate leading-tight" title={`${firstServ.cantidad}x ${firstServ.nombre}`}>
+                                {firstServ.cantidad}x {firstServ.nombre}
+                              </span>
+                              {firstServ.detalle_servicio && (
+                                <span className="text-[10px] text-purple-700 italic block truncate leading-tight" title={firstServ.detalle_servicio}>
+                                  {firstServ.detalle_servicio}
+                                </span>
+                              )}
+                            </div>
+                            {extraServs > 0 && (
+                              <span className="text-[10px] font-bold bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded shrink-0">
+                                +{extraServs}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5 text-center whitespace-nowrap hidden lg:table-cell">
+                        {repTotalQty > 0 ? (
+                          <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-full">
+                            {repTotalQty} pzs
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-full">
+                            Revisión
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono font-bold text-gray-800 whitespace-nowrap">
+                        C$ {totalServicios.toFixed(2)}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-mono font-black whitespace-nowrap ${
+                          isCancelada ? 'text-gray-400 line-through' : isFinalizada ? 'text-emerald-700' : 'text-blue-700'
+                        }`}
+                        title={`Comisión ${comisionPorc}%`}
                       >
-                        <Trash2 size={15} />
-                      </button>
-                    )}
+                        C$ {comisionMonto.toFixed(2)}
+                      </td>
+                      <td className="px-2 py-1.5 text-center whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusColor(ot.estado)}`}>
+                          {ot.estado}
+                        </span>
+                      </td>
+                      <td className="px-3 py-1.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOtId(ot.id)}
+                            className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold px-2 py-1 rounded-lg text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            title="Ver detalle completo de la orden"
+                          >
+                            <Eye size={13} /> Detalle
+                          </button>
+                          {!isFinalizada && !isCancelada && ot.estado === 'Pendiente' && (
+                            <button
+                              type="button"
+                              onClick={() => changeEstado(ot.id, 'En Proceso')}
+                              className="p-1.5 bg-gray-100 hover:bg-blue-100 text-gray-600 hover:text-blue-700 rounded-lg transition-colors cursor-pointer"
+                              title="Iniciar orden (pasar a En Proceso)"
+                            >
+                              <Play size={13} />
+                            </button>
+                          )}
+                          {!isFinalizada && !isCancelada && (
+                            <button
+                              type="button"
+                              onClick={() => changeEstado(ot.id, 'Listo')}
+                              className="p-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg transition-colors cursor-pointer"
+                              title="Marcar como Listo"
+                            >
+                              <CheckCircle2 size={13} />
+                            </button>
+                          )}
+                          {isAdminOrSuper && !isCancelada && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOT(ot)}
+                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                              title="Cancelar Orden de Trabajo (requiere motivo)"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Detalle de Orden de Taller */}
+      {selectedOt && (() => {
+        const isFinalizada = selectedOt.estado === 'Listo' || selectedOt.estado === 'Completado';
+        const isCancelada = selectedOt.estado === 'Cancelada';
+        const totalServicios = Number(selectedOt.total_servicios || 0);
+        const comisionPorc = Number(selectedOt.comision_mecanico_porcentaje) || 50;
+        const comisionMonto = Number(selectedOt.comision_mecanico_monto) || (totalServicios * (comisionPorc / 100));
+
+        return (
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[1px] z-50 flex items-center justify-center p-3 animate-in fade-in duration-150"
+            onClick={() => setSelectedOtId(null)}
+          >
+            <div
+              className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <FileText size={16} className="text-sky-400 shrink-0" />
+                    <span className="font-mono font-black text-base">{selectedOt.numero_factura}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusColor(selectedOt.estado)}`}>
+                      {selectedOt.estado}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-300 flex-wrap">
+                    <span className="inline-flex items-center gap-1">
+                      <Building2 size={11} /> {getBranchBadge(getDocBranch(selectedOt))}
+                    </span>
+                    {selectedOt.fecha_creacion && <span>• {formatDateNI(selectedOt.fecha_creacion)}</span>}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOtId(null)}
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                  aria-label="Cerrar detalle"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Cuerpo */}
+              <div className="p-4 space-y-3 overflow-y-auto flex-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5">
+                    <p className="text-[10px] font-bold text-gray-400 uppercase mb-0.5">Cliente</p>
+                    <p className="font-bold text-gray-800 text-sm break-words">{selectedOt.nombre_cliente || 'CLIENTE DE MOSTRADOR'}</p>
+                  </div>
+                  <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5">
+                    <p className="text-[10px] font-bold text-gray-400 uppercase mb-0.5">Mecánico Asignado</p>
+                    <p className="font-bold text-gray-800 text-sm flex items-center gap-1.5">
+                      <User size={14} className="text-blue-600 shrink-0" />
+                      {selectedOt.nombre_mecanico || 'Sin Asignar'}
+                    </p>
                   </div>
                 </div>
 
-                {ot.nombre_cliente && (
-                  <p className="text-xs text-gray-500 mb-3 break-words">
-                    Cliente: <strong className="text-gray-700">{ot.nombre_cliente}</strong>
-                  </p>
-                )}
-                
-                <div className="space-y-3 mb-3.5">
-                  <div>
-                    <p className="text-xs font-bold text-gray-400 uppercase mb-1">Mecánico Asignado</p>
-                    <p className="font-semibold text-gray-800 flex items-center gap-1.5 text-sm">
-                      <User size={15} className="text-blue-500" />
-                      {ot.nombre_mecanico || 'Sin Asignar'}
+                {/* Servicios */}
+                <div>
+                  <p className="text-[11px] font-bold text-gray-500 uppercase mb-1.5">Servicios a Realizar</p>
+                  <ul className="space-y-1.5">
+                    {selectedOt.servicios && selectedOt.servicios.map((s, idx) => (
+                      <li key={idx} className="text-xs text-gray-700 flex justify-between items-start gap-2 bg-gray-50 p-2.5 rounded-xl border border-gray-100">
+                        <div className="min-w-0">
+                          <span className="font-semibold leading-tight block">{s.cantidad}x {s.nombre}</span>
+                          {s.detalle_servicio && (
+                            <span className="block text-[11px] text-purple-700 italic mt-0.5 leading-snug">{s.detalle_servicio}</span>
+                          )}
+                        </div>
+                        <span className="font-mono font-bold text-gray-900 shrink-0">C$ {Number(s.subtotal || 0).toFixed(2)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Repuestos */}
+                <div className="pt-2 border-t border-gray-100">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <p className="text-[11px] font-bold text-gray-500 uppercase flex items-center gap-1">
+                      <Package size={13} className="text-blue-600" />
+                      {selectedOt.repuestos && selectedOt.repuestos.length > 0
+                        ? `Repuestos a Instalar (${selectedOt.repuestos.length})`
+                        : 'Piezas / Repuestos'}
                     </p>
+                    {selectedOt.repuestos && selectedOt.repuestos.length > 0 ? (
+                      <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                        Cambio de Piezas
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+                        Solo Revisión (Sin cambio)
+                      </span>
+                    )}
                   </div>
-                  
-                  <div>
-                    <p className="text-xs font-bold text-gray-400 uppercase mb-1">Servicios a Realizar</p>
-                    <ul className="space-y-1.5">
-                      {ot.servicios && ot.servicios.map((s, idx) => (
-                        <li key={idx} className="text-xs text-gray-700 flex justify-between items-start gap-2 bg-gray-50 p-2 rounded-xl border border-gray-100">
-                          <div className="min-w-0">
-                            <span className="font-medium leading-tight block">{s.cantidad}x {s.nombre}</span>
-                            {s.detalle_servicio && (
-                              <span className="block text-[11px] text-purple-700 italic mt-0.5 leading-snug">{s.detalle_servicio}</span>
+
+                  {selectedOt.repuestos && selectedOt.repuestos.length > 0 ? (
+                    <ul className="space-y-1">
+                      {selectedOt.repuestos.map((rep, rIdx) => (
+                        <li key={rIdx} className="text-xs text-gray-700 bg-blue-50/50 border border-blue-100 rounded-xl p-2 flex justify-between items-center gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {rep.codigo_visible && (
+                              <span className="font-mono font-bold text-[10px] text-blue-800 bg-blue-100 px-1.5 py-0.5 rounded shrink-0">
+                                {rep.codigo_visible}
+                              </span>
                             )}
+                            <span className="font-medium text-gray-800 truncate">{rep.nombre}</span>
                           </div>
-                          <span className="font-bold text-gray-800 shrink-0">C$ {Number(s.subtotal || 0).toFixed(2)}</span>
+                          <span className="font-black text-gray-900 bg-white px-2 py-0.5 rounded border border-gray-200 text-xs shrink-0">
+                            x{rep.cantidad}
+                          </span>
                         </li>
                       ))}
                     </ul>
+                  ) : (
+                    <p className="text-[11px] text-gray-400 italic bg-gray-50/80 p-2.5 rounded-xl border border-gray-100">
+                      Esta orden no incluye repuestos nuevos facturados. Corresponde a revisión, diagnóstico o mano de obra de piezas ya instaladas.
+                    </p>
+                  )}
+                </div>
+
+                {/* Comisión */}
+                <div className={`p-3 rounded-xl border ${isFinalizada ? 'bg-emerald-50 border-emerald-200' : 'bg-blue-50/70 border-blue-200'}`}>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-bold text-gray-600">Total Mano de Obra:</span>
+                    <span className="font-mono font-black text-gray-800">C$ {totalServicios.toFixed(2)}</span>
                   </div>
-
-                  {/* REPUESTOS / PIEZAS A INSTALAR (CAMBIO DE PIEZAS VS REVISIÓN) */}
-                  <div className="pt-2 border-t border-gray-100">
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1">
-                        <Package size={13} className="text-blue-600" />
-                        {ot.repuestos && ot.repuestos.length > 0 
-                          ? `Repuestos a Instalar (${ot.repuestos.length})` 
-                          : 'Piezas / Repuestos'}
-                      </p>
-                      {ot.repuestos && ot.repuestos.length > 0 ? (
-                        <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                          Cambio de Piezas
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
-                          Solo Revisión (Sin cambio)
-                        </span>
-                      )}
-                    </div>
-
-                    {ot.repuestos && ot.repuestos.length > 0 ? (
-                      <ul className="space-y-1">
-                        {ot.repuestos.map((rep, rIdx) => (
-                          <li key={rIdx} className="text-xs text-gray-700 bg-blue-50/50 border border-blue-100 rounded-xl p-2 flex justify-between items-center">
-                            <div className="flex items-center gap-1.5 truncate">
-                              {rep.codigo_visible && (
-                                <span className="font-mono font-bold text-[10px] text-blue-800 bg-blue-100 px-1.5 py-0.5 rounded shrink-0">
-                                  {rep.codigo_visible}
-                                </span>
-                              )}
-                              <span className="font-medium text-gray-800 truncate">{rep.nombre}</span>
-                            </div>
-                            <span className="font-black text-gray-900 bg-white px-2 py-0.5 rounded border border-gray-200 text-xs shrink-0">
-                              x{rep.cantidad}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                  <div className="flex justify-between items-center text-sm font-black mt-1 pt-1 border-t border-gray-200/50">
+                    <span className={`flex items-center gap-1 ${isFinalizada ? 'text-emerald-800' : 'text-blue-800'}`}>
+                      <Award size={15} /> Comisión ({comisionPorc}%):
+                    </span>
+                    <span className={`font-mono text-base ${isFinalizada ? 'text-emerald-700' : 'text-blue-700'}`}>
+                      C$ {comisionMonto.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex justify-end">
+                    {isFinalizada ? (
+                      <span className="text-[10px] font-bold text-emerald-800 bg-emerald-200/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                        <CheckCircle2 size={11} /> Comisión Generada y Contabilizada
+                      </span>
                     ) : (
-                      <p className="text-[11px] text-gray-400 italic bg-gray-50/80 p-2 rounded-xl border border-gray-100">
-                        Esta orden no incluye repuestos nuevos facturados. Corresponde a revisión, diagnóstico o mano de obra de piezas ya instaladas.
-                      </p>
+                      <span className="text-[10px] font-medium text-blue-700 bg-blue-100/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                        <Clock size={11} /> Comisión Estimada
+                      </span>
                     )}
-                  </div>
-
-                  {/* CAJA DE COMISIÓN GENERADA */}
-                  <div className={`p-3 rounded-xl border transition-all ${
-                    isFinalizada 
-                      ? 'bg-emerald-50 border-emerald-200' 
-                      : 'bg-blue-50/70 border-blue-200'
-                  }`}>
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-bold text-gray-600">Total Mano de Obra:</span>
-                      <span className="font-black text-gray-800">C$ {totalServicios.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm font-black mt-1 pt-1 border-t border-gray-200/50">
-                      <span className={`flex items-center gap-1 ${isFinalizada ? 'text-emerald-800' : 'text-blue-800'}`}>
-                        <Award size={15} /> Comisión ({comisionPorc}%):
-                      </span>
-                      <span className={`text-base ${isFinalizada ? 'text-emerald-700' : 'text-blue-700'}`}>
-                        C$ {comisionMonto.toFixed(2)}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex justify-end">
-                      {isFinalizada ? (
-                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-200/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                          <CheckCircle2 size={11} /> Comisión Generada y Contabilizada
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-medium text-blue-700 bg-blue-100/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                          <Clock size={11} /> Comisión Estimada
-                        </span>
-                      )}
-                    </div>
                   </div>
                 </div>
 
-                {ot.motivo_reactivacion && !isFinalizada && ot.estado !== 'Cancelada' && (
-                  <div className="mb-3 px-2.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-1.5 leading-snug">
-                    <ShieldAlert size={13} className="shrink-0 mt-0.5 text-amber-600" />
+                {selectedOt.motivo_reactivacion && !isFinalizada && !isCancelada && (
+                  <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-1.5 leading-snug">
+                    <ShieldAlert size={14} className="shrink-0 mt-0.5 text-amber-600" />
                     <span>
-                      <strong>Reactivada</strong> por {ot.reactivada_por || 'Admin'}: {ot.motivo_reactivacion}
+                      <strong>Reactivada</strong> por {selectedOt.reactivada_por || 'Admin'}: {selectedOt.motivo_reactivacion}
                     </span>
                   </div>
                 )}
 
-                {ot.estado === 'Cancelada' ? (
-                  <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-rose-600 font-bold gap-2">
-                    <span className="inline-flex items-center gap-1 shrink-0">
-                      <Lock size={13} /> Orden cancelada
+                {isCancelada && (
+                  <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-1.5 leading-snug">
+                    <Lock size={14} className="shrink-0 mt-0.5 text-rose-600" />
+                    <span>
+                      <strong>Orden cancelada</strong>{selectedOt.cancelada_por ? ` por ${selectedOt.cancelada_por}` : ''}: {selectedOt.motivo_cancelacion || 'Sin motivo registrado'}
                     </span>
-                    <span className="text-gray-400 font-normal truncate max-w-[60%]" title={ot.motivo_cancelacion || ''}>
-                      {ot.motivo_cancelacion || ''}
-                    </span>
-                  </div>
-                ) : isFinalizada ? (
-                  !isAdminOrSuper ? (
-                    <div className="pt-3 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50/70 py-2 px-3 rounded-xl border border-emerald-200/70">
-                      <Lock size={13} /> Finalizada y bloqueada · Solo Admin
-                    </div>
-                  ) : (
-                    <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                        <Lock size={13} /> Finalizada
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => changeEstado(ot.id, 'En Proceso')}
-                        className="py-1.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                        title="Requiere motivo obligatorio y queda en auditoría"
-                      >
-                        <RotateCcw size={13} /> Reactivar (Admin)
-                      </button>
-                    </div>
-                  )
-                ) : (
-                  <div className="pt-3 border-t border-gray-100 flex items-center gap-2">
-                    {ot.estado === 'En Proceso' && (
-                      <button
-                        type="button"
-                        onClick={() => changeEstado(ot.id, 'Pendiente')}
-                        className="flex-1 py-2 px-3 bg-gray-100 hover:bg-yellow-100 hover:text-yellow-800 text-gray-600 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                      >
-                        Pendiente
-                      </button>
-                    )}
-
-                    {ot.estado === 'Pendiente' && (
-                      <button
-                        type="button"
-                        onClick={() => changeEstado(ot.id, 'En Proceso')}
-                        className="flex-1 py-2 px-3 bg-gray-100 hover:bg-blue-100 hover:text-blue-800 text-gray-600 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                      >
-                        Iniciar
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => changeEstado(ot.id, 'Listo')}
-                      className="flex-[2] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <CheckCircle2 size={15} /> Marcar como Listo
-                    </button>
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
+
+              {/* Footer con acciones */}
+              <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2 flex-wrap shrink-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {isCancelada ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
+                      <Lock size={13} /> Orden cancelada
+                    </span>
+                  ) : isFinalizada ? (
+                    !isAdminOrSuper ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                        <Lock size={13} /> Finalizada y bloqueada · Solo Admin
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => changeEstado(selectedOt.id, 'En Proceso')}
+                          className="py-1.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                          title="Requiere motivo obligatorio y queda en auditoría"
+                        >
+                          <RotateCcw size={13} /> Reactivar (Admin)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOT(selectedOt)}
+                          className="py-1.5 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 size={13} /> Cancelar Orden
+                        </button>
+                      </>
+                    )
+                  ) : (
+                    <>
+                      {selectedOt.estado === 'En Proceso' && (
+                        <button
+                          type="button"
+                          onClick={() => changeEstado(selectedOt.id, 'Pendiente')}
+                          className="py-1.5 px-3 bg-gray-200 hover:bg-yellow-100 hover:text-yellow-800 text-gray-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                        >
+                          Pendiente
+                        </button>
+                      )}
+                      {selectedOt.estado === 'Pendiente' && (
+                        <button
+                          type="button"
+                          onClick={() => changeEstado(selectedOt.id, 'En Proceso')}
+                          className="py-1.5 px-3 bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                        >
+                          Iniciar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => changeEstado(selectedOt.id, 'Listo')}
+                        className="py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 size={14} /> Marcar como Listo
+                      </button>
+                      {isAdminOrSuper && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOT(selectedOt)}
+                          className="py-1.5 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 size={13} /> Cancelar
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedOtId(null)}
+                  className="py-1.5 px-4 bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <ModuleStatusBar
         variant="sticky"

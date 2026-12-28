@@ -1829,172 +1829,187 @@ export default function RRHH() {
   const isPayrollSection = ['generar', 'historial', 'deudas'].includes(activeTab);
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500 w-full pb-12">
+    <div className="space-y-2.5 animate-in fade-in duration-300 w-full pb-10">
       
-      {/* Barra superior compacta (el título vive en el Topbar) */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
-        <p className="text-gray-500 text-xs sm:text-sm">
-          {isPayrollSection
-            ? 'Cálculo de planilla, historial de planillas emitidas y control de deducciones/deudas.'
-            : 'Expedientes, asistencia diaria, accesos por sede y solicitudes.'}
-        </p>
-
-        <div className="flex gap-2">
-          {!isPayrollSection && solicitudesPendientes.length > 0 && (
+      {/* PESTAÑAS COMPACTAS DEL BLOQUE ACTIVO (Personal vs Planilla están separados en el menú lateral) */}
+      <div className="flex items-center justify-between gap-2 border-b border-gray-200 overflow-x-auto scrollbar-hide">
+        <div className="flex gap-1.5 min-w-0">
+          {(isPayrollSection
+            ? [
+                { id: 'generar', label: 'Generar Planilla', icon: <CalendarDays size={14} /> },
+                { id: 'historial', label: 'Historial de Planillas', icon: <History size={14} /> },
+                { id: 'deudas', label: 'Deducciones y Deudas', icon: <HandCoins size={14} /> }
+              ]
+            : [
+                { id: 'expedientes', label: 'Expedientes', icon: <Briefcase size={14} /> },
+                { id: 'asistencia', label: 'Asistencia', icon: <Clock size={14} /> },
+                { id: 'accesos_sucursales', label: 'Accesos por Sede', icon: <Store size={14} /> },
+                { id: 'solicitudes', label: `Solicitudes (${solicitudesPendientes.length})`, icon: <Palmtree size={14} /> }
+              ]
+          ).map(tab => (
             <button
-              onClick={() => handleTabChange('solicitudes')}
-              className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-colors animate-pulse cursor-pointer"
+              key={tab.id}
+              onClick={() => handleTabChange(tab.id)}
+              className={`px-3 py-1.5 font-bold text-xs border-b-2 transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === tab.id 
+                  ? 'border-blue-600 text-blue-600 bg-blue-50/50 rounded-t-lg' 
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+              }`}
             >
-              <Clock size={16} className="text-amber-700" />
-              {solicitudesPendientes.length} Solicitud(es) Pendiente(s)
+              {tab.icon} {tab.label}
             </button>
-          )}
+          ))}
         </div>
-      </div>
 
-      {/* PESTAÑAS DEL BLOQUE ACTIVO (Personal vs Planilla están separados en el menú lateral) */}
-      <div className="flex gap-2 overflow-x-auto border-b border-gray-200 scrollbar-hide">
-        {(isPayrollSection
-          ? [
-              { id: 'generar', label: 'Generar Planilla', icon: <CalendarDays size={16} /> },
-              { id: 'historial', label: 'Historial de Planillas', icon: <History size={16} /> },
-              { id: 'deudas', label: 'Deducciones y Deudas', icon: <HandCoins size={16} /> }
-            ]
-          : [
-              { id: 'expedientes', label: 'Expedientes', icon: <Briefcase size={16} /> },
-              { id: 'asistencia', label: 'Asistencia', icon: <Clock size={16} /> },
-              { id: 'accesos_sucursales', label: 'Accesos por Sede', icon: <Store size={16} /> },
-              { id: 'solicitudes', label: `Solicitudes (${solicitudesPendientes.length})`, icon: <Palmtree size={16} /> }
-            ]
-        ).map(tab => (
+        {!isPayrollSection && solicitudesPendientes.length > 0 && (
           <button
-            key={tab.id}
-            onClick={() => handleTabChange(tab.id)}
-            className={`px-4 py-2.5 font-bold text-sm border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === tab.id 
-                ? 'border-blue-600 text-blue-600 bg-blue-50/40 rounded-t-lg' 
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-50'
-            }`}
+            onClick={() => handleTabChange('solicitudes')}
+            className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-1 transition-colors animate-pulse cursor-pointer whitespace-nowrap shrink-0 mb-1"
           >
-            {tab.icon} {tab.label}
+            <Clock size={13} className="text-amber-700" />
+            {solicitudesPendientes.length} Pendiente(s)
           </button>
-        ))}
+        )}
       </div>
 
       {/* ========================================================================= */}
-      {/* 1. PESTAÑA: EXPEDIENTES DE PERSONAL                                       */}
+      {/* 1. PESTAÑA: EXPEDIENTES DE PERSONAL (TABLA COMPACTA)                      */}
       {/* ========================================================================= */}
       {activeTab === 'expedientes' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-center gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-            <div className="relative w-full sm:w-80">
+        <div className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2 bg-white p-2.5 rounded-xl border border-gray-200 shadow-xs">
+            <div className="relative w-full sm:w-72">
               <input
                 type="text"
                 placeholder="Buscar por nombre, cargo o cédula..."
                 value={searchEmpleado}
                 onChange={e => setSearchEmpleado(e.target.value)}
-                className="w-full border p-2.5 pl-9 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full border border-gray-200 py-1.5 pl-8 pr-3 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500"
               />
-              <Search className="absolute left-3 top-3 text-gray-400" size={16} />
+              <Search className="absolute left-2.5 top-2 text-gray-400" size={14} />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-gray-500 w-full sm:w-auto justify-end">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-gray-500 justify-end">
               <button
                 onClick={handleOpenNuevoColaborador}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-blue-200 transition-all active:scale-95"
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
               >
-                <UserPlus size={16} /> + Nuevo Colaborador / Usuario
+                <UserPlus size={14} /> Nuevo Colaborador
               </button>
-              <span className="bg-gray-100 px-3 py-1.5 rounded-lg">
-                Total Personal: <strong>{usuarios.length}</strong>
+              <span className="bg-gray-100 px-2.5 py-1 rounded-lg">
+                Total: <strong>{usuarios.length}</strong>
               </span>
-              <span className="bg-green-50 text-green-700 px-3 py-1.5 rounded-lg border border-green-200">
+              <span className="bg-green-50 text-green-700 px-2.5 py-1 rounded-lg border border-green-200">
                 Activos: <strong>{usuarios.filter(u => u.estado === 'Activo').length}</strong>
               </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredEmpleados.map(emp => {
-              const { texto: antiguedadTexto } = calcAntiguedad(emp.fecha_ingreso);
-              const { diasDisponibles, diasAcumulados } = calcVacaciones(emp);
-              const { aguinaldoAcumulado } = calcPrestacionesNicaragua(emp);
-              const cajaAsignadaObj = cajas.find(c => c.id === emp.id_caja_asignada);
+          <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-slate-800 text-white text-[10px] font-bold uppercase tracking-wider">
+                  <tr>
+                    <th className="px-3 py-2 whitespace-nowrap">Colaborador</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Cargo</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap hidden md:table-cell">Cédula</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Sucursal</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Esquema</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap hidden lg:table-cell">Caja</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap hidden sm:table-cell">Rol</th>
+                    <th className="px-2.5 py-2 text-center whitespace-nowrap">Estado</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-xs">
+                  {filteredEmpleados.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="px-4 py-8 text-center text-gray-400">
+                        No se encontraron colaboradores que coincidan con la búsqueda.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredEmpleados.map(emp => {
+                      const cajaAsignadaObj = cajas.find(c => c.id === emp.id_caja_asignada);
+                      const cajaLabel = cajaAsignadaObj ? cajaAsignadaObj.codigo : (emp.nombre_caja_asignada || 'Asignada');
+                      const cajaTitle = cajaAsignadaObj ? `${cajaAsignadaObj.codigo} (${cajaAsignadaObj.nombre})` : (emp.nombre_caja_asignada || 'Asignada');
+                      const esquemaTexto = emp.tipo_salario === 'Mixto'
+                        ? `Mixto (C$ ${emp.salario_base || 0} + ${emp.porcentaje_comision || 50}%)`
+                        : emp.tipo_salario === 'Fijo'
+                          ? `Fijo (C$ ${emp.salario_base || 0})`
+                          : `Comisión (${emp.porcentaje_comision || 50}%)`;
 
-              return (
-                <div 
-                  key={emp.id} 
-                  className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between space-y-4"
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 font-black text-lg flex items-center justify-center">
-                        {emp.nombre_completo?.charAt(0) || 'E'}
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-gray-800 text-base">{emp.nombre_completo}</h3>
-                        <p className="text-xs font-medium text-blue-600">{emp.funcion || 'Colaborador'}</p>
-                        <span className="text-[11px] text-gray-400 font-mono">Céd: {emp.cedula || 'Pendiente'}</span>
-                      </div>
-                    </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      emp.estado === 'Activo' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                    }`}>
-                      {emp.estado || 'Activo'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs bg-gray-50 p-3 rounded-xl border border-gray-100">
-                    <div>
-                      <span className="text-gray-400 text-[10px] block uppercase font-bold">Esquema</span>
-                      <strong className="text-gray-700 break-words">
-                        {emp.tipo_salario === 'Mixto'
-                          ? `Mixto (C$ ${emp.salario_base || 0} + ${emp.porcentaje_comision || 50}%)`
-                          : emp.tipo_salario === 'Fijo'
-                            ? `Fijo (C$ ${emp.salario_base || 0})`
-                            : `Comisión (${emp.porcentaje_comision || 50}%)`}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="text-gray-400 text-[10px] block uppercase font-bold">Caja Asignada</span>
-                      <strong className={emp.id_caja_asignada ? 'text-blue-700 flex items-center gap-1 break-words' : 'text-gray-400'}>
-                        {emp.id_caja_asignada ? (
-                          <>
-                            <Store size={12} className="shrink-0" /> {cajaAsignadaObj ? `${cajaAsignadaObj.codigo} (${cajaAsignadaObj.nombre})` : emp.nombre_caja_asignada || 'Asignada'}
-                          </>
-                        ) : 'Sin Asignar'}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="text-gray-400 text-[10px] block uppercase font-bold">Antigüedad</span>
-                      <strong className="text-gray-700">{antiguedadTexto}</strong>
-                    </div>
-                    <div>
-                      <span className="text-gray-400 text-[10px] block uppercase font-bold">Vacaciones Disp.</span>
-                      <strong className="text-amber-700">{diasDisponibles} días</strong>
-                    </div>
-                    <div className="mt-1">
-                      <span className="text-gray-400 text-[10px] block uppercase font-bold">Aguinaldo Est.</span>
-                      <strong className="text-green-700">C$ {aguinaldoAcumulado}</strong>
-                    </div>
-                    <div className="mt-1">
-                      <span className="text-gray-400 text-[10px] block uppercase font-bold">Rol Sistema</span>
-                      <strong className="text-purple-700 font-bold">{emp.rol || 'Usuario'}</strong>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between items-center pt-2 border-t border-gray-100">
-                    <span className="text-[11px] text-gray-400">Sucursal: <strong>{emp.id_sucursal || 'SUC-01'}</strong></span>
-                    <button
-                      onClick={() => handleOpenExpediente(emp)}
-                      className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1 transition-colors"
-                    >
-                      <Eye size={14} /> Ficha y Expediente
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                      return (
+                        <tr
+                          key={emp.id}
+                          onClick={() => handleOpenExpediente(emp)}
+                          className="hover:bg-blue-50/50 transition-colors cursor-pointer"
+                        >
+                          <td className="px-3 py-1.5 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 font-black text-xs flex items-center justify-center shrink-0">
+                                {emp.nombre_completo?.charAt(0) || 'E'}
+                              </div>
+                              <span className="font-bold text-gray-900 truncate max-w-[190px]" title={emp.nombre_completo}>
+                                {emp.nombre_completo}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-2.5 py-1.5 whitespace-nowrap font-semibold text-blue-700">
+                            {emp.funcion || 'Colaborador'}
+                          </td>
+                          <td className="px-2.5 py-1.5 whitespace-nowrap font-mono text-[11px] text-gray-500 hidden md:table-cell">
+                            {emp.cedula || 'Pendiente'}
+                          </td>
+                          <td className="px-2.5 py-1.5 whitespace-nowrap">
+                            <span className="font-mono text-[10px] font-bold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded">
+                              {emp.id_sucursal || 'SUC-01'}
+                            </span>
+                          </td>
+                          <td className="px-2.5 py-1.5 whitespace-nowrap text-gray-700 font-medium">
+                            {esquemaTexto}
+                          </td>
+                          <td className="px-2.5 py-1.5 whitespace-nowrap hidden lg:table-cell">
+                            {emp.id_caja_asignada ? (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded-md"
+                                title={cajaTitle}
+                              >
+                                <Store size={11} className="shrink-0" /> {cajaLabel}
+                              </span>
+                            ) : (
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-1.5 whitespace-nowrap hidden sm:table-cell">
+                            <span className="text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded-full">
+                              {emp.rol || 'Usuario'}
+                            </span>
+                          </td>
+                          <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              emp.estado === 'Activo' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                            }`}>
+                              {emp.estado || 'Activo'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-1.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenExpediente(emp)}
+                              className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold px-2.5 py-1 rounded-lg text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Abrir Ficha y Expediente completo"
+                            >
+                              <Eye size={13} /> Ficha
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
