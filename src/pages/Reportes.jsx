@@ -245,66 +245,57 @@ export default function Reportes() {
   const ingresosHoy = ventasHoy.reduce((sum, v) => sum + (v.total || 0), 0);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
+    <div className="space-y-2.5 animate-in fade-in duration-300">
       
-      {/* Barra superior compacta y Selector de Sucursal */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5">
-        <p className="text-gray-500 text-xs sm:text-sm">
-          {activeTab === 'gerencial'
-            ? 'Supervisión en tiempo real de cajas abiertas, ingresos y cuadre por sucursal.'
-            : activeTab === 'empleados'
-            ? 'Estado de cuenta consolidado por colaborador: créditos, adelantos y préstamos.'
-            : 'Detalle de facturas emitidas y auditoría de cierres de caja.'}
-        </p>
-        
-        <select 
-          value={filtroSucursal}
-          onChange={(e) => {
-            setFiltroSucursal(e.target.value);
-            setFiltroCajero('Todos');
-          }}
-          className="border-gray-200 bg-white border px-3 py-2 rounded-xl font-bold text-xs sm:text-sm text-gray-700 shadow-xs outline-none focus:ring-2 focus:ring-amber-500 shrink-0"
-        >
-          <option value="Todas">Todas las Sucursales</option>
-          {sucursalesList.length > 0 ? (
-            sucursalesList.map(s => (
-              <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
-            ))
-          ) : (
-            <>
-              <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
-              <option value="SUC-02">Repuestos El Mingo (SUR)</option>
-            </>
-          )}
-        </select>
-      </div>
-
-      {/* Pestañas únicamente para Ventas y Cierres (Monitor y Deudas tienen acceso propio en el menú lateral) */}
+      {/* Pestañas compactas únicamente para Ventas y Cierres + Selector de Sucursal */}
       {(activeTab === 'ventas' || activeTab === 'cierres') && (
-        <div className="flex border-b border-gray-200 gap-2 overflow-x-auto scrollbar-hide">
-          <button
-            onClick={() => handleTabChange('ventas')}
-            className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-              activeTab === 'ventas'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            <ShoppingBag size={18} />
-            Facturación y Ventas ({filteredVentas.length})
-          </button>
+        <div className="flex items-center justify-between gap-2 border-b border-gray-200 pb-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <button
+              onClick={() => handleTabChange('ventas')}
+              className={`py-1.5 px-3 font-bold text-xs flex items-center gap-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                activeTab === 'ventas'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              <ShoppingBag size={14} />
+              Ventas ({filteredVentas.length})
+            </button>
 
-          <button
-            onClick={() => handleTabChange('cierres')}
-            className={`pb-3 px-4 font-black text-sm flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-              activeTab === 'cierres'
-                ? 'border-amber-600 text-amber-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
+            <button
+              onClick={() => handleTabChange('cierres')}
+              className={`py-1.5 px-3 font-bold text-xs flex items-center gap-1.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                activeTab === 'cierres'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              <Lock size={14} />
+              Cierres de Caja ({filteredTurnos.length})
+            </button>
+          </div>
+
+          <select 
+            value={filtroSucursal}
+            onChange={(e) => {
+              setFiltroSucursal(e.target.value);
+              setFiltroCajero('Todos');
+            }}
+            className="border-gray-200 bg-white border px-2.5 py-1.5 rounded-lg font-bold text-xs text-gray-700 shadow-xs outline-none focus:ring-2 focus:ring-amber-500 shrink-0 cursor-pointer"
           >
-            <Lock size={18} />
-            Auditoría de Cierres de Caja ({filteredTurnos.length})
-          </button>
+            <option value="Todas">Todas las Sucursales</option>
+            {sucursalesList.length > 0 ? (
+              sucursalesList.map(s => (
+                <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
+              ))
+            ) : (
+              <>
+                <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
+                <option value="SUC-02">Repuestos El Mingo (SUR)</option>
+              </>
+            )}
+          </select>
         </div>
       )}
 
@@ -333,24 +324,24 @@ export default function Reportes() {
 
       {activeTab === 'ventas' && (
         /* Historial de Ventas */
-        <div className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
-              <div className="relative flex-1 min-w-[200px]">
+        <div className="space-y-2.5">
+          <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[220px]">
+              <div className="relative flex-1 min-w-[180px]">
                 <input
                   type="text"
                   placeholder="Buscar factura, cliente, trabajador o artículo..."
                   value={searchVentas}
                   onChange={e => setSearchVentas(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
                 />
-                <Search size={15} className="absolute left-3 top-2.5 text-gray-400" />
+                <Search size={14} className="absolute left-2.5 top-2 text-gray-400" />
               </div>
 
               <select
                 value={filtroCajero}
                 onChange={e => setFiltroCajero(e.target.value)}
-                className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-gray-50 py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
               >
                 <option value="Todos">Todos los Trabajadores</option>
                 {cajerosDisponibles.map(c => (
@@ -361,7 +352,7 @@ export default function Reportes() {
               <select
                 value={filtroFechaModo}
                 onChange={e => setFiltroFechaModo(e.target.value)}
-                className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-gray-50 py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
               >
                 <option value="todas">Todas las Fechas</option>
                 <option value="hoy">Hoy ({formatDateNI(hoy)})</option>
@@ -575,17 +566,17 @@ export default function Reportes() {
 
       {activeTab === 'cierres' && (
         /* PESTAÑA: HISTORIAL Y AUDITORÍA DE CIERRES DE CAJA */
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-gray-100 bg-gray-50/50 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Lock size={18} className="text-amber-600" />
-              <h2 className="font-bold text-gray-700">Actas de Arqueo y Turnos de Caja ({formatSucursalLabel(filtroSucursal, sucursalesList)})</h2>
+        <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+          <div className="p-2.5 sm:p-3 border-b border-gray-100 bg-gray-50/50 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Lock size={15} className="text-amber-600" />
+              <h2 className="font-bold text-xs sm:text-sm text-gray-700">Actas de Arqueo ({formatSucursalLabel(filtroSucursal, sucursalesList)})</h2>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <select
                 value={filtroCajero}
                 onChange={e => setFiltroCajero(e.target.value)}
-                className="border border-gray-200 bg-white p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-white py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
               >
                 <option value="Todos">Todos los Trabajadores</option>
                 {cajerosDisponibles.map(c => (
@@ -596,7 +587,7 @@ export default function Reportes() {
               <select
                 value={filtroFechaModo}
                 onChange={e => setFiltroFechaModo(e.target.value)}
-                className="border border-gray-200 bg-white p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-white py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
               >
                 <option value="todas">Todas las Fechas</option>
                 <option value="hoy">Hoy ({formatDateNI(hoy)})</option>

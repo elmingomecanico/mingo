@@ -310,109 +310,99 @@ export default function PortalEmpleado() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 max-w-6xl mx-auto pb-12">
-      {/* HEADER DE BIENVENIDA */}
-      <div className="bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 rounded-3xl p-6 md:p-8 text-white shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 bg-blue-500/30 backdrop-blur-md px-3 py-1 rounded-full text-xs font-semibold tracking-wide border border-blue-400/30">
-            <UserCheck size={14} className="text-blue-300" />
-            Portal del Empleado • El Mingo ERP
+    <div className="space-y-3.5 animate-in fade-in duration-300 max-w-6xl mx-auto pb-10">
+      {/* HEADER COMPACTO DE BIENVENIDA */}
+      <div className="bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 rounded-2xl px-4 py-3 text-white shadow-md flex flex-wrap justify-between items-center gap-3">
+        <div className="min-w-0">
+          <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-blue-200">
+            <UserCheck size={12} className="text-blue-300" />
+            Portal del Empleado
           </div>
-          <h1 className="text-2xl md:text-3xl font-black tracking-tight">
+          <h1 className="text-lg sm:text-xl font-black tracking-tight truncate">
             Hola, {user?.nombre_completo || 'Colaborador'}
           </h1>
-          <p className="text-blue-200 text-sm max-w-xl">
-            Tu espacio personal para consultar tus vacaciones por ley, estado de deudas, asistencia y realizar solicitudes de adelantos, préstamos o créditos.
-          </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="bg-emerald-500 hover:bg-emerald-600 text-white font-black px-6 py-3.5 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/30 transition-all active:scale-95 text-sm"
-          >
-            <Plus size={18} />
-            Nueva Solicitud
-          </button>
-        </div>
+        <button
+          onClick={() => setIsModalOpen(true)}
+          className="bg-emerald-500 hover:bg-emerald-600 text-white font-black px-4 py-2 rounded-xl flex items-center gap-1.5 shadow-sm transition-all active:scale-95 text-xs cursor-pointer shrink-0"
+        >
+          <Plus size={15} />
+          Nueva Solicitud
+        </button>
       </div>
 
-      {/* TARJETAS RESUMEN DE INDICADORES */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* TARJETAS RESUMEN COMPACTAS */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         
         {/* 1. VACACIONES */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <div>
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Vacaciones por Ley (Art. 76)</p>
-              <h3 className="text-3xl font-black text-amber-600 mt-1">
-                {diasVacacionesDisponibles} <span className="text-xs font-bold text-gray-500">días disp.</span>
+        <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs flex flex-col justify-between">
+          <div className="flex justify-between items-start gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider truncate">Vacaciones (Art. 76)</p>
+              <h3 className="text-xl sm:text-2xl font-black text-amber-600 mt-0.5 leading-tight">
+                {diasVacacionesDisponibles} <span className="text-[11px] font-bold text-gray-500">días</span>
               </h3>
             </div>
-            <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
-              <Palmtree size={22} />
+            <div className="p-2 bg-amber-50 text-amber-600 rounded-lg shrink-0">
+              <Palmtree size={18} />
             </div>
           </div>
-          <div className="mt-4 pt-3 border-t border-gray-100 text-[11px] text-gray-500 space-y-1">
-            <div className="flex justify-between">
-              <span>Acumulados: <strong>{diasVacacionesAcumulados} d</strong></span>
-              <span>Gozados: <strong>{diasTomados} d</strong></span>
-            </div>
-            <div className="text-[10px] text-gray-400">
-              {tieneFechaIngreso ? `Antigüedad: ${antiguedadTexto}` : '⚠️ Sin fecha de ingreso registrada'}
-            </div>
+          <div className="mt-2 pt-1.5 border-t border-gray-100 text-[10px] text-gray-500 flex justify-between gap-1">
+            <span>Acum: <strong>{diasVacacionesAcumulados}d</strong> · Goz: <strong>{diasTomados}d</strong></span>
+            <span className="truncate">{tieneFechaIngreso ? antiguedadTexto : 'Sin fecha'}</span>
           </div>
         </div>
 
         {/* 2. DEDUCCIONES Y DEUDAS ACTIVAS */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <div>
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Saldo Pendiente</p>
-              <h3 className="text-3xl font-black text-purple-700 mt-1">
+        <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs flex flex-col justify-between">
+          <div className="flex justify-between items-start gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider truncate">Saldo Pendiente</p>
+              <h3 className="text-xl sm:text-2xl font-black text-purple-700 mt-0.5 leading-tight font-mono">
                 C$ {totalSaldoDeuda.toFixed(2)}
               </h3>
             </div>
-            <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
-              <HandCoins size={22} />
+            <div className="p-2 bg-purple-50 text-purple-600 rounded-lg shrink-0">
+              <HandCoins size={18} />
             </div>
           </div>
-          <div className="mt-4 pt-3 border-t border-gray-100 text-[11px] text-gray-500 flex justify-between">
-            <span>Próxima Deducción:</span>
-            <strong className="text-red-600">C$ {proximaDeduccionTotal.toFixed(2)}</strong>
+          <div className="mt-2 pt-1.5 border-t border-gray-100 text-[10px] text-gray-500 flex justify-between">
+            <span>Próx. Deducción:</span>
+            <strong className="text-red-600 font-mono">C$ {proximaDeduccionTotal.toFixed(2)}</strong>
           </div>
         </div>
 
         {/* 3. COMISIONES DEL MES (SI ES MECÁNICO) O SALARIO */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <div>
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                {empleadoData?.tipo_salario === 'Comisión' ? 'Comisiones este Mes' : 'Salario Base'}
+        <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs flex flex-col justify-between">
+          <div className="flex justify-between items-start gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider truncate">
+                {empleadoData?.tipo_salario === 'Comisión' ? 'Comisiones Mes' : 'Salario Base'}
               </p>
-              <h3 className="text-3xl font-black text-green-600 mt-1">
+              <h3 className="text-xl sm:text-2xl font-black text-green-600 mt-0.5 leading-tight font-mono">
                 C$ {empleadoData?.tipo_salario === 'Comisión' ? comisionesMes.toFixed(2) : Number(empleadoData?.salario_base || 0).toFixed(2)}
               </h3>
             </div>
-            <div className="p-3 bg-green-50 text-green-600 rounded-xl">
-              <DollarSign size={22} />
+            <div className="p-2 bg-green-50 text-green-600 rounded-lg shrink-0">
+              <DollarSign size={18} />
             </div>
           </div>
-          <div className="mt-4 pt-3 border-t border-gray-100 text-[11px] text-gray-500 flex justify-between">
+          <div className="mt-2 pt-1.5 border-t border-gray-100 text-[10px] text-gray-500 flex justify-between">
             <span>Esquema:</span>
             <strong className="uppercase">{empleadoData?.tipo_salario || 'Comisión'}</strong>
           </div>
         </div>
 
         {/* 4. ASISTENCIA DE HOY */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <div>
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Asistencia de Hoy</p>
-              <h3 className={`text-xl font-black mt-2 flex items-center gap-2 ${asistenciaHoy ? 'text-blue-600' : 'text-gray-400'}`}>
+        <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs flex flex-col justify-between">
+          <div className="flex justify-between items-start gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider truncate">Asistencia Hoy</p>
+              <h3 className={`text-base sm:text-lg font-black mt-1 flex items-center gap-1.5 ${asistenciaHoy ? 'text-blue-600' : 'text-gray-400'}`}>
                 {asistenciaHoy ? (
                   <>
-                    <CheckCircle2 size={18} className="text-green-500" />
+                    <CheckCircle2 size={15} className="text-green-500 shrink-0" />
                     <span>{asistenciaHoy.hora_entrada}</span>
                   </>
                 ) : (
@@ -420,20 +410,20 @@ export default function PortalEmpleado() {
                 )}
               </h3>
             </div>
-            <div className={`p-3 rounded-xl ${asistenciaHoy ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 text-gray-400'}`}>
-              <Clock size={22} />
+            <div className={`p-2 rounded-lg shrink-0 ${asistenciaHoy ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 text-gray-400'}`}>
+              <Clock size={18} />
             </div>
           </div>
-          <div className="mt-4 pt-3 border-t border-gray-100">
+          <div className="mt-2 pt-1.5 border-t border-gray-100">
             {!asistenciaHoy ? (
               <button
                 onClick={handleMarcarAsistenciaHoy}
-                className="w-full bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold py-1.5 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                className="w-full bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold py-1 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
               >
-                <Clock size={12} /> Marcar mi entrada
+                <Clock size={11} /> Marcar entrada
               </button>
             ) : (
-              <span className="text-[11px] font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded-full inline-block">
+              <span className="text-[10px] font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded-full inline-block">
                 ✅ Presente
               </span>
             )}
@@ -442,76 +432,72 @@ export default function PortalEmpleado() {
 
       </div>
 
-      {/* BOTONES DIRECTOS PARA SOLICITUDES RÁPIDAS */}
-      <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-        <h2 className="text-sm font-black text-gray-500 uppercase tracking-wider mb-4 flex items-center gap-2">
-          <Sparkles size={16} className="text-amber-500" />
-          ¿Qué necesitas solicitar hoy?
-        </h2>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      {/* BOTONES DIRECTOS COMPACTOS PARA SOLICITUDES RÁPIDAS */}
+      <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
           <button
             onClick={() => { setTipoSol('Vacaciones'); setIsModalOpen(true); }}
-            className="p-4 rounded-2xl border border-amber-200 bg-amber-50/50 hover:bg-amber-100/80 transition-all text-left flex flex-col justify-between group"
+            className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-100/80 transition-all text-left flex items-center gap-2.5 cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-              <Palmtree size={20} />
+            <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <Palmtree size={16} />
             </div>
-            <div>
-              <h4 className="font-bold text-gray-800 text-sm">Vacaciones</h4>
-              <p className="text-xs text-gray-500 mt-0.5">Días de descanso legal</p>
+            <div className="min-w-0">
+              <h4 className="font-bold text-gray-800 text-xs leading-tight truncate">Vacaciones</h4>
+              <p className="text-[10px] text-gray-500 truncate">Días de descanso</p>
             </div>
           </button>
 
           <button
             onClick={() => { setTipoSol('Adelanto'); setIsModalOpen(true); }}
-            className="p-4 rounded-2xl border border-orange-200 bg-orange-50/50 hover:bg-orange-100/80 transition-all text-left flex flex-col justify-between group"
+            className="p-2.5 rounded-xl border border-orange-200 bg-orange-50/50 hover:bg-orange-100/80 transition-all text-left flex items-center gap-2.5 cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-              <DollarSign size={20} />
+            <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
+              <DollarSign size={16} />
             </div>
-            <div>
-              <h4 className="font-bold text-gray-800 text-sm">Adelanto Salario</h4>
-              <p className="text-xs text-gray-500 mt-0.5">Deducción en próximo corte</p>
+            <div className="min-w-0">
+              <h4 className="font-bold text-gray-800 text-xs leading-tight truncate">Adelanto Salario</h4>
+              <p className="text-[10px] text-gray-500 truncate">Próximo corte</p>
             </div>
           </button>
 
           <button
             onClick={() => { setTipoSol('Préstamo'); setIsModalOpen(true); }}
-            className="p-4 rounded-2xl border border-purple-200 bg-purple-50/50 hover:bg-purple-100/80 transition-all text-left flex flex-col justify-between group"
+            className="p-2.5 rounded-xl border border-purple-200 bg-purple-50/50 hover:bg-purple-100/80 transition-all text-left flex items-center gap-2.5 cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-              <HandCoins size={20} />
+            <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+              <HandCoins size={16} />
             </div>
-            <div>
-              <h4 className="font-bold text-gray-800 text-sm">Préstamo Efectivo</h4>
-              <p className="text-xs text-gray-500 mt-0.5">Pago en varias cuotas</p>
+            <div className="min-w-0">
+              <h4 className="font-bold text-gray-800 text-xs leading-tight truncate">Préstamo Efectivo</h4>
+              <p className="text-[10px] text-gray-500 truncate">Varias cuotas</p>
             </div>
           </button>
 
           <button
             onClick={() => { setTipoSol('Crédito'); setIsModalOpen(true); }}
-            className="p-4 rounded-2xl border border-blue-200 bg-blue-50/50 hover:bg-blue-100/80 transition-all text-left flex flex-col justify-between group"
+            className="p-2.5 rounded-xl border border-blue-200 bg-blue-50/50 hover:bg-blue-100/80 transition-all text-left flex items-center gap-2.5 cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-              <Package size={20} />
+            <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+              <Package size={16} />
             </div>
-            <div>
-              <h4 className="font-bold text-gray-800 text-sm">Crédito de Producto</h4>
-              <p className="text-xs text-gray-500 mt-0.5">Repuestos para tu vehículo</p>
+            <div className="min-w-0">
+              <h4 className="font-bold text-gray-800 text-xs leading-tight truncate">Crédito Producto</h4>
+              <p className="text-[10px] text-gray-500 truncate">Repuestos / POS</p>
             </div>
           </button>
         </div>
       </div>
 
       {/* SECCIÓN 2 COLUMNAS: SOLICITUDES Y ESTADO DE DEUDAS */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
         
         {/* HISTORIAL DE SOLICITUDES (2 COLUMNAS) */}
-        <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
+        <div className="lg:col-span-2 bg-white p-3.5 rounded-xl border border-gray-200 shadow-xs space-y-3">
           <div className="flex justify-between items-center">
-            <h3 className="font-bold text-base text-gray-800 flex items-center gap-2">
-              <FileText className="text-blue-600" size={18} />
-              Mis Solicitudes Realizadas ({solicitudes.length})
+            <h3 className="font-bold text-xs sm:text-sm text-gray-800 flex items-center gap-1.5">
+              <FileText className="text-blue-600" size={16} />
+              Mis Solicitudes ({solicitudes.length})
             </h3>
           </div>
 

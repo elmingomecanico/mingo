@@ -1690,56 +1690,19 @@ export default function Contabilidad() {
   };
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500 pb-12">
-      
-      {/* BARRA SUPERIOR COMPACTA */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <p className="text-gray-500 text-xs sm:text-sm">
-          Libro diario de ingresos, egresos, gastos operativos y pagos a proveedores (CxP).
-        </p>
+    <div className="space-y-2.5 animate-in fade-in duration-300 pb-10">
 
-        {/* ACCIONES RÁPIDAS DE CAJA */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            onClick={() => {
-              setMovTipo('Ingreso');
-              setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Ingreso')[0] || '', origen_efectivo: '', id_turno: '' }));
-              setIsMovModalOpen(true);
-            }}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-          >
-            <Plus size={16} />
-            Registrar Entrada
-          </button>
-
-          <button
-            onClick={() => {
-              setMovTipo('Egreso');
-              setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Egreso')[0] || '', origen_efectivo: '', id_turno: '' }));
-              setIsMovModalOpen(true);
-            }}
-            className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-          >
-            <Minus size={16} />
-            Registrar Salida / Gasto
-          </button>
-        </div>
-      </div>
-
-      {/* BARRA GLOBAL PERSISTENTE DE FILTRO POR SUCURSAL Y PERÍODO (APLICA A KPIs, LIBRO DIARIO Y ESTADO DE RESULTADOS) */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-blue-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs font-black text-blue-950 uppercase">
-          <Building2 size={16} className="text-blue-600" />
-          <span>Alcance Contable:</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 justify-end">
+      {/* BARRA SUPERIOR UNIFICADA: ALCANCE CONTABLE + ACCIONES RÁPIDAS */}
+      <div className="bg-white px-3 py-2 rounded-xl border border-blue-100 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <Building2 size={15} className="text-blue-600 shrink-0" />
           <select
             value={filtroSucursal}
             onChange={e => setFiltroSucursal(e.target.value)}
-            className="border border-blue-200 bg-blue-50/60 px-3 py-2 rounded-xl text-xs font-bold text-blue-950 outline-none focus:ring-2 focus:ring-blue-500"
+            aria-label="Sucursal contable"
+            className="border border-blue-200 bg-blue-50/60 px-2 py-1.5 rounded-lg text-xs font-bold text-blue-950 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
           >
-            <option value="Todas">Todas las Sucursales (Consolidado)</option>
+            <option value="Todas">Todas las Sucursales</option>
             {sucursalesList.length > 0 ? (
               sucursalesList.map(s => (
                 <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
@@ -1755,7 +1718,8 @@ export default function Contabilidad() {
           <select
             value={filtroPeriodo}
             onChange={e => setFiltroPeriodo(e.target.value)}
-            className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+            aria-label="Período contable"
+            className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
           >
             <option value="hoy">Hoy ({formatDateNI(getLocalDateKey())})</option>
             <option value="ayer">Ayer ({formatDateNI(getOffsetDateKey(-1))})</option>
@@ -1772,49 +1736,75 @@ export default function Contabilidad() {
               type="date"
               value={fechaEspecifica}
               onChange={e => setFechaEspecifica(e.target.value)}
-              className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
             />
           )}
 
           {filtroPeriodo === 'rango' && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <input
                 type="date"
                 value={fechaDesde}
                 onChange={e => setFechaDesde(e.target.value)}
-                className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
               />
               <span className="text-xs font-bold text-gray-400">a</span>
               <input
                 type="date"
                 value={fechaHasta}
                 onChange={e => setFechaHasta(e.target.value)}
-                className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
               />
             </div>
           )}
         </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={() => {
+              setMovTipo('Ingreso');
+              setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Ingreso')[0] || '', origen_efectivo: '', id_turno: '' }));
+              setIsMovModalOpen(true);
+            }}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+          >
+            <Plus size={14} />
+            Entrada
+          </button>
+
+          <button
+            onClick={() => {
+              setMovTipo('Egreso');
+              setMovForm(prev => ({ ...prev, categoria: getActiveCategoryNames(categoriesState, 'Egreso')[0] || '', origen_efectivo: '', id_turno: '' }));
+              setIsMovModalOpen(true);
+            }}
+            className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+          >
+            <Minus size={14} />
+            Salida / Gasto
+          </button>
+        </div>
       </div>
 
-      {/* PESTAÑAS DE NAVEGACIÓN (CxP tiene su acceso independiente en el menú lateral) */}
+      {/* PESTAÑAS COMPACTAS SIN SCROLLBAR HORIZONTAL */}
       {activeTab !== 'cxp' && (
-        <div className="flex border-b border-gray-200 gap-2 overflow-x-auto scrollbar-hide">
+        <div className="flex flex-wrap gap-1 border-b border-gray-200 pb-1.5">
           <button
             onClick={() => setActiveTab('flujo')}
-            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'flujo' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'flujo' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
           >
-            <FileText size={16} />
-            Libro Diario & Flujo de Caja
+            <FileText size={14} />
+            Libro Diario
           </button>
 
           <button
             onClick={() => setActiveTab('bancos')}
-            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'bancos' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'bancos' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
           >
-            <Landmark size={16} />
-            Cuentas Bancarias & Tesorería
+            <Landmark size={14} />
+            Bancos
             {cuentasBancarias.length > 0 && (
-              <span className="bg-blue-100 text-blue-700 text-xs px-2 py-0.5 rounded-full font-bold">
+              <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'bancos' ? 'bg-white/25 text-white' : 'bg-blue-100 text-blue-700'}`}>
                 {cuentasBancarias.length}
               </span>
             )}
@@ -1822,16 +1812,16 @@ export default function Contabilidad() {
 
           <button
             onClick={() => setActiveTab('apertura')}
-            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'apertura' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'apertura' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
           >
-            <Scale size={16} />
-            Asiento Inicial de Apertura
+            <Scale size={14} />
+            Apertura
             {asientoApertura ? (
-              <span className="bg-emerald-100 text-emerald-700 text-xs px-1.5 py-0.5 rounded-full font-bold">
+              <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'apertura' ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
                 ✓
               </span>
             ) : (
-              <span className="bg-amber-100 text-amber-700 text-xs px-1.5 py-0.5 rounded-full font-bold">
+              <span className={`text-[10px] px-1.5 py-0 rounded-full font-bold ${activeTab === 'apertura' ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-700'}`}>
                 !
               </span>
             )}
@@ -1839,74 +1829,55 @@ export default function Contabilidad() {
 
           <button
             onClick={() => setActiveTab('resultados')}
-            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'resultados' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'resultados' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
           >
-            <PieChart size={16} />
-            Estado de Resultados
+            <PieChart size={14} />
+            Resultados
           </button>
 
           <button
             onClick={() => setActiveTab('categorias')}
-            className={`px-4 py-2.5 font-bold text-sm border-b-2 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${activeTab === 'categorias' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+            className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${activeTab === 'categorias' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
           >
-            <Tag size={16} />
-            Categorías de Gastos
+            <Tag size={14} />
+            Categorías
           </button>
         </div>
       )}
 
       {/* ================= TAB 1: LIBRO DIARIO & FLUJO DE CAJA ================= */}
       {activeTab === 'flujo' && (
-        <div className="space-y-4">
+        <div className="space-y-2.5">
           
-          {/* BARRA DE FILTROS */}
-          <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col md:flex-row gap-3 items-center justify-between">
-            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto flex-1">
-              {/* Buscador */}
-              <div className="relative flex-1 min-w-[200px]">
+          {/* BARRA DE FILTROS EN 1 SOLA FILA (SUCURSAL Y PERÍODO YA ESTÁN ARRIBA) */}
+          <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-xs flex flex-wrap gap-2 items-center justify-between">
+            <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[220px]">
+              <div className="relative flex-1 min-w-[180px]">
                 <input
                   type="text"
                   placeholder="Buscar concepto, factura, beneficiario..."
                   value={searchTerm}
                   onChange={e => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
                 />
-                <Search size={16} className="absolute left-3 top-2.5 text-gray-400" />
+                <Search size={14} className="absolute left-2.5 top-2 text-gray-400" />
               </div>
 
-              {/* Filtro Período */}
-              <select
-                value={filtroPeriodo}
-                onChange={e => setFiltroPeriodo(e.target.value)}
-                className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
-              >
-                <option value="hoy">Hoy ({getLocalDateKey()})</option>
-                <option value="ayer">Ayer ({getOffsetDateKey(-1)})</option>
-                <option value="fecha">Fecha Específica</option>
-                <option value="rango">Rango Desde - Hasta</option>
-                <option value="semana">Últimos 7 días</option>
-                <option value="mes">Este Mes</option>
-                <option value="año">Este Año</option>
-                <option value="todo">Todo el Histórico</option>
-              </select>
-
-              {/* Filtro Tipo */}
               <select
                 value={filtroTipo}
                 onChange={e => setFiltroTipo(e.target.value)}
-                className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-gray-50 py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
               >
-                <option value="Todos">Todos los Movimientos</option>
+                <option value="Todos">Todos los Tipos</option>
                 <option value="Ingreso">Solo Entradas (+)</option>
                 <option value="Egreso">Solo Salidas (-)</option>
-                <option value="Crédito">Solo Créditos (CxC / Empleados)</option>
+                <option value="Crédito">Solo Créditos</option>
               </select>
 
-              {/* Filtro Método */}
               <select
                 value={filtroMetodo}
                 onChange={e => setFiltroMetodo(e.target.value)}
-                className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-gray-50 py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
               >
                 <option value="Todos">Todos los Métodos</option>
                 <option value="Efectivo">Efectivo</option>
@@ -1916,35 +1887,16 @@ export default function Contabilidad() {
                 <option value="Crédito">Crédito Cliente (CxC)</option>
                 <option value="Crédito Empleado">Crédito Empleado (RRHH)</option>
               </select>
-
-              {/* Filtro Sucursal */}
-              <select
-                value={filtroSucursal}
-                onChange={e => setFiltroSucursal(e.target.value)}
-                className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
-              >
-                <option value="Todas">Todas las Sucursales</option>
-                {sucursalesList.length > 0 ? (
-                  sucursalesList.map(s => (
-                    <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursalesList)}</option>
-                  ))
-                ) : (
-                  <>
-                    <option value="SUC-01">Taller y Repuestos El Mingo (CENTRAL)</option>
-                    <option value="SUC-02">Repuestos El Mingo (SUR)</option>
-                  </>
-                )}
-              </select>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold whitespace-nowrap">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold whitespace-nowrap">
               {totalCreditosEmitidos > 0 && (
-                <span className="bg-purple-50 text-purple-800 border border-purple-200 px-2.5 py-1 rounded-lg">
-                  Créditos período: C$ {totalCreditosEmitidos.toLocaleString('es-NI', { minimumFractionDigits: 2 })}
+                <span className="bg-purple-50 text-purple-800 border border-purple-200 px-2 py-0.5 rounded-lg">
+                  Créditos: C$ {totalCreditosEmitidos.toLocaleString('es-NI', { minimumFractionDigits: 2 })}
                 </span>
               )}
               <span className="text-gray-400">
-                {filteredTransactions.length} asientos encontrados
+                {filteredTransactions.length} asientos
               </span>
             </div>
           </div>

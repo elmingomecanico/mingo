@@ -307,42 +307,28 @@ export default function PendientesEntrega() {
   };
 
   return (
-    <div className="w-full space-y-4">
-      {/* BARRA SUPERIOR COMPACTA */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <p className="text-xs sm:text-sm text-slate-500">
-          Repositorio de repuestos pagados o apartados en espera de retiro o montaje.
-        </p>
-        <button
-          type="button"
-          onClick={() => setNewModalOpen(true)}
-          className="bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-black px-4 py-2 rounded-xl text-xs flex items-center gap-2 shadow-sm shadow-blue-600/20 transition-all cursor-pointer shrink-0"
-        >
-          <Plus size={16} /> Registrar Mercancía Pendiente
-        </button>
-      </div>
-
-      {/* BARRA DE BÚSQUEDA Y FILTROS */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row items-center justify-between gap-3">
-        <div className="relative w-full md:w-80">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+    <div className="w-full space-y-2.5">
+      {/* BARRA DE BÚSQUEDA, FILTROS Y ACCIÓN PRINCIPAL */}
+      <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="relative flex-1 min-w-[200px] max-w-sm">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por cliente, teléfono, folio o repuesto..."
-            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-blue-600 focus:bg-white transition-all"
+            placeholder="Buscar cliente, teléfono, folio o repuesto..."
+            className="w-full pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium outline-none focus:border-blue-600 focus:bg-white transition-all"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Filtro Estado */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+          <div className="flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
             {['Todos', 'Pendiente', 'Parcial', 'Entregado'].map(st => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                className={`px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
                   statusFilter === st
                     ? 'bg-white text-blue-950 shadow-2xs font-black'
                     : 'text-slate-600 hover:text-slate-900'
@@ -353,11 +339,10 @@ export default function PendientesEntrega() {
             ))}
           </div>
 
-          {/* Filtro Sucursal */}
           <select
             value={branchFilter}
             onChange={(e) => setBranchFilter(e.target.value)}
-            className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:border-blue-600"
+            className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-lg px-2 py-1.5 outline-none focus:border-blue-600 cursor-pointer"
           >
             <option value="Todas">Todas las Sucursales</option>
             {sucursales.map(s => (
@@ -367,11 +352,10 @@ export default function PendientesEntrega() {
             ))}
           </select>
 
-          {/* Filtro Período */}
           <select
             value={filtroPeriodo}
             onChange={(e) => setFiltroPeriodo(e.target.value)}
-            className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:border-blue-600"
+            className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-lg px-2 py-1.5 outline-none focus:border-blue-600 cursor-pointer"
           >
             <option value="todo">Todas las Fechas</option>
             <option value="hoy">Hoy ({getLocalDateKey()})</option>
@@ -388,49 +372,57 @@ export default function PendientesEntrega() {
               type="date"
               value={fechaEspecifica}
               onChange={(e) => setFechaEspecifica(e.target.value)}
-              className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-2.5 py-2 outline-none focus:border-blue-600"
+              className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-lg px-2 py-1.5 outline-none focus:border-blue-600"
             />
           )}
 
           {filtroPeriodo === 'rango' && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <input
                 type="date"
                 value={fechaDesde}
                 onChange={(e) => setFechaDesde(e.target.value)}
-                className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-2.5 py-2 outline-none focus:border-blue-600"
+                className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-lg px-2 py-1.5 outline-none focus:border-blue-600"
               />
               <span className="text-xs font-bold text-slate-400">a</span>
               <input
                 type="date"
                 value={fechaHasta}
                 onChange={(e) => setFechaHasta(e.target.value)}
-                className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-2.5 py-2 outline-none focus:border-blue-600"
+                className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-lg px-2 py-1.5 outline-none focus:border-blue-600"
               />
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setNewModalOpen(true)}
+            className="bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-black px-3 py-1.5 rounded-lg text-xs flex items-center gap-1 shadow-xs transition-all cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Plus size={14} /> Registrar Pendiente
+          </button>
         </div>
       </div>
 
       {/* LISTA DE EXPEDIENTES DE MERCANCÍA */}
       {loading ? (
-        <div className="space-y-3 py-8">
+        <div className="space-y-2 py-4">
           {[1, 2, 3].map(n => (
-            <div key={n} className="bg-white rounded-2xl border border-slate-200 p-6 animate-pulse h-28" />
+            <div key={n} className="bg-white rounded-xl border border-slate-200 p-4 animate-pulse h-20" />
           ))}
         </div>
       ) : filteredRegistros.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center max-w-md mx-auto my-6 shadow-sm">
-          <div className="w-16 h-16 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
-            <Package size={28} />
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-md mx-auto my-4 shadow-xs">
+          <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-2">
+            <Package size={24} />
           </div>
-          <h3 className="font-black text-slate-800 text-base">No hay entregas pendientes registradas</h3>
+          <h3 className="font-black text-slate-800 text-sm">No hay entregas pendientes registradas</h3>
           <p className="text-xs text-slate-500 mt-1">
             Los repuestos vendidos para retiro diferido o pedidos especiales aparecerán listados aquí.
           </p>
         </div>
       ) : (
-        <div className="space-y-3.5">
+        <div className="space-y-2">
           {filteredRegistros.map(record => {
             const isExpanded = expandedRecordId === record.id;
             const items = record.items || [];
@@ -443,21 +435,21 @@ export default function PendientesEntrega() {
             return (
               <div
                 key={record.id}
-                className={`bg-white rounded-2xl border transition-all duration-200 overflow-hidden shadow-2xs hover:shadow-md ${
+                className={`bg-white rounded-xl border transition-all duration-200 overflow-hidden shadow-2xs hover:shadow-sm ${
                   isCompleted ? 'border-slate-200' : 'border-amber-300/80 bg-amber-50/10'
                 }`}
               >
                 {/* ENCABEZADO DE EXPEDIENTE */}
-                <div className="p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 border-b border-slate-100">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black shrink-0 ${
+                <div className="p-3 flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black shrink-0 ${
                       isCompleted 
                         ? 'bg-emerald-100 text-emerald-800' 
                         : totalEntregadas > 0 
                           ? 'bg-blue-100 text-blue-800' 
                           : 'bg-amber-100 text-amber-800'
                     }`}>
-                      {isCompleted ? <CheckCircle2 size={22} /> : <Clock size={22} />}
+                      {isCompleted ? <CheckCircle2 size={18} /> : <Clock size={18} />}
                     </div>
 
                     <div className="min-w-0">

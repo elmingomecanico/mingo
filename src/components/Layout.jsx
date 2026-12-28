@@ -498,9 +498,7 @@ export default function Layout({ children }) {
                 className={
                   isFullViewportGrid
                     ? 'flex-1 overflow-hidden flex flex-col bg-gray-50/60 p-2 sm:p-3 min-h-0'
-                    : ['/pos', '/compras', '/movimientos', '/taller', '/rrhh', '/catalogos'].includes(location.pathname)
-                      ? 'flex-1 overflow-y-auto bg-gray-50/60 p-2 sm:p-2.5 lg:p-3 pb-16'
-                      : 'flex-1 overflow-y-auto bg-gray-50/60 p-2.5 sm:p-4 lg:p-5 pb-20 md:pb-16'
+                    : 'flex-1 overflow-y-auto bg-gray-50/60 p-2 sm:p-2.5 lg:p-3 pb-16'
                 }
               >
                 <FirebaseHealthBanner />

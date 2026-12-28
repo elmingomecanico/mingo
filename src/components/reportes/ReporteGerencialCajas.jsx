@@ -438,259 +438,215 @@ export default function ReporteGerencialCajas({
   const totalComisionesMecanicosHoy = mecanicosReport.reduce((sum, m) => sum + m.totalComisionGenerada, 0);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
+    <div className="space-y-3 animate-in fade-in duration-300">
 
-      {/* BARRA DE FILTROS Y ESTADO DE TIEMPO REAL */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl">
-            <Store size={24} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-black text-gray-800">Monitor Gerencial por Sucursal, Caja y Trabajador</h2>
-              <span className="flex items-center gap-1.5 text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping inline-block"></span>
-                Tiempo Real
-              </span>
-            </div>
-            <p className="text-xs text-gray-500">
-              Cierre aislado por turno, fondo inicial de apertura, desglose Repuestos vs Servicios y avance detallado por empleado.
-            </p>
-          </div>
-        </div>
+      {/* BARRA SUPERIOR ÚNICA Y COMPACTA */}
+      <div className="bg-white px-3 py-2 rounded-xl border border-gray-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase px-2 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping inline-block"></span>
+            Tiempo Real
+          </span>
 
-        <div className="flex items-end gap-3 w-full md:w-auto flex-wrap">
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-gray-400 mb-1">Fecha de Consulta</label>
-            <input
-              type="date"
-              value={fechaSeleccionada}
-              onChange={(e) => setFechaSeleccionada(e.target.value)}
-              className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          {filtroSucursalProp === null && (
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-gray-400 mb-1">Sucursal</label>
-              <select
-                value={filtroSucursal}
-                onChange={(e) => setFiltroSucursal(e.target.value)}
-                className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="Todas">Todas las Sucursales</option>
-                {sucursales.map((s) => (
-                  <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursales)}</option>
-                ))}
-              </select>
-            </div>
-          )}
+          <input
+            type="date"
+            value={fechaSeleccionada}
+            onChange={(e) => setFechaSeleccionada(e.target.value)}
+            aria-label="Fecha de consulta"
+            className="bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
+          />
 
           <button
             type="button"
             onClick={() => setFechaSeleccionada(getLocalDateKey())}
-            className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+            className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
             title="Volver al día de hoy"
           >
-            <RefreshCw size={14} /> Hoy
+            <RefreshCw size={12} /> Hoy
           </button>
         </div>
-      </div>
 
-      {/* SECCIÓN A: RESUMEN COMPARATIVO POR SUCURSAL */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div>
-            <h3 className="text-lg font-black text-gray-800 flex items-center gap-2">
-              <Building2 className="text-blue-600" size={20} />
-              Resumen Comparativo por Sucursal ({formatDateNI(fechaSeleccionada)})
-            </h3>
-            <p className="text-xs text-gray-500">
-              Cuentas separadas por sede: caja inicial, repuestos, servicios de taller, otros servicios y movimientos contables.
-            </p>
-          </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={filtroSucursal}
+            onChange={(e) => setFiltroSucursal(e.target.value)}
+            aria-label="Filtrar por sucursal"
+            className="bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1 text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+          >
+            <option value="Todas">Todas las Sucursales</option>
+            {sucursales.map((s) => (
+              <option key={s.id} value={s.id}>{formatSucursalLabel(s.id, sucursales)}</option>
+            ))}
+          </select>
+
           {filtroSucursal !== 'Todas' && (
             <button
               type="button"
               onClick={() => setFiltroSucursal('Todas')}
-              className="text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl border border-blue-200 cursor-pointer"
+              className="text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 cursor-pointer"
             >
-              Ver Ambas Sucursales
+              Ver Todas
             </button>
           )}
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {sucursalesSummary.map((suc) => (
-            <div key={suc.sucId} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
-              <div className="flex items-start justify-between gap-2 border-b border-gray-100 pb-3">
-                <div>
-                  <span className="text-[10px] font-mono font-bold uppercase text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                    {suc.sucId}
-                  </span>
-                  <h4 className="font-black text-base text-gray-900 mt-1">{suc.label}</h4>
-                  <p className="text-[11px] text-gray-500">
-                    {suc.turnosCount} turno(s) • {suc.facturasCount} factura(s) POS
-                  </p>
-                </div>
-                {filtroSucursal === 'Todas' && (
-                  <button
-                    type="button"
-                    onClick={() => setFiltroSucursal(suc.sucId)}
-                    className="text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl transition-colors cursor-pointer shrink-0"
-                  >
-                    Ver solo esta sucursal →
-                  </button>
-                )}
-              </div>
+      {/* SECCIÓN A: RESUMEN COMPARATIVO POR SUCURSAL (TABLA COMPACTA) */}
+      <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+        <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="text-xs sm:text-sm font-black text-gray-800 flex items-center gap-1.5">
+            <Building2 className="text-blue-600" size={15} />
+            Resumen por Sucursal ({formatDateNI(fechaSeleccionada)})
+          </h3>
+          <span className="text-[11px] text-gray-500 font-medium">Clic en una sucursal para filtrar</span>
+        </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-2.5">
-                  <span className="text-[10px] font-bold text-blue-800 block uppercase">Fondo Inicial</span>
-                  <strong className="text-sm font-black text-blue-950 font-mono block mt-0.5">
-                    C$ {suc.fondosIniciales.toFixed(2)}
-                  </strong>
-                </div>
-                <div className="bg-amber-50/80 border border-amber-100 rounded-xl p-2.5">
-                  <span className="text-[10px] font-bold text-amber-800 block uppercase">Repuestos POS</span>
-                  <strong className="text-sm font-black text-amber-900 font-mono block mt-0.5">
-                    C$ {suc.productos.toFixed(2)}
-                  </strong>
-                </div>
-                <div className="bg-indigo-50/80 border border-indigo-100 rounded-xl p-2.5">
-                  <span className="text-[10px] font-bold text-indigo-800 block uppercase">Serv. Taller</span>
-                  <strong className="text-sm font-black text-indigo-900 font-mono block mt-0.5">
-                    C$ {suc.serviciosTaller.toFixed(2)}
-                  </strong>
-                </div>
-                <div className="bg-sky-50/80 border border-sky-100 rounded-xl p-2.5">
-                  <span className="text-[10px] font-bold text-sky-800 block uppercase">Otros Serv.</span>
-                  <strong className="text-sm font-black text-sky-900 font-mono block mt-0.5">
-                    C$ {suc.serviciosGenerales.toFixed(2)}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-gray-600 font-medium">Total Facturado en Caja POS:</span>
-                  <strong className="font-mono font-black text-gray-900">C$ {suc.totalPOS.toFixed(2)}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-emerald-700 font-medium">(+) Asientos Manuales en Contabilidad (ej. Mano de Obra):</span>
-                  <strong className="font-mono font-bold text-emerald-700">C$ {suc.ingresosManuales.toFixed(2)}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-rose-700 font-medium">(-) Gastos / Pagos Registrados en Contabilidad:</span>
-                  <strong className="font-mono font-bold text-rose-700">C$ {suc.egresosContables.toFixed(2)}</strong>
-                </div>
-                <div className="flex justify-between pt-1.5 border-t border-slate-200">
-                  <span className="font-black text-slate-900">Efectivo Teórico en Gavetas (Fondo + Efectivo POS - Salidas):</span>
-                  <strong className="font-mono font-black text-emerald-800">C$ {suc.efectivoTeoricoGaveta.toFixed(2)}</strong>
-                </div>
-              </div>
-
-              {suc.movimientosContablesList.length > 0 && (
-                <div className="text-[11px] bg-white border border-gray-200 rounded-xl p-2.5 space-y-1">
-                  <span className="font-bold text-gray-500 uppercase block text-[10px]">
-                    Movimientos Contables Directos en {suc.sucId}:
-                  </span>
-                  {suc.movimientosContablesList.map((mc) => (
-                    <div key={mc.id} className="flex items-center justify-between gap-2">
-                      <span className="text-gray-700 truncate">
-                        {mc.tipo === 'Ingreso' ? '➕' : '➖'} {mc.concepto || mc.descripcion || mc.categoria}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
+              <tr>
+                <th className="px-2.5 py-2 whitespace-nowrap">Sucursal</th>
+                <th className="px-2 py-2 text-center whitespace-nowrap">Turnos / Fact.</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Fondo</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Repuestos</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Serv. Taller</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Otros Serv.</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Total POS</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Ingr. Manual</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Gastos Cont.</th>
+                <th className="px-2.5 py-2 text-right whitespace-nowrap">Ef. Gavetas</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {sucursalesSummary.map((suc) => (
+                <tr
+                  key={suc.sucId}
+                  onClick={() => setFiltroSucursal(filtroSucursal === suc.sucId ? 'Todas' : suc.sucId)}
+                  className="hover:bg-blue-50/50 transition-colors cursor-pointer"
+                  title="Clic para filtrar por esta sucursal"
+                >
+                  <td className="px-2.5 py-1.5 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-mono font-bold uppercase text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                        {suc.sucId}
                       </span>
-                      <span className={`font-mono font-bold shrink-0 ${mc.tipo === 'Ingreso' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {mc.tipo === 'Ingreso' ? '+' : '-'} C$ {Number(mc.monto || 0).toFixed(2)}
+                      <span className="font-bold text-gray-900 truncate max-w-[190px]" title={suc.label}>
+                        {suc.label}
                       </span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
+                  </td>
+                  <td className="px-2 py-1.5 text-center whitespace-nowrap text-gray-600 font-semibold">
+                    {suc.turnosCount}t / {suc.facturasCount}f
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono text-blue-900 whitespace-nowrap">
+                    C$ {suc.fondosIniciales.toFixed(2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono font-semibold text-amber-800 whitespace-nowrap">
+                    C$ {suc.productos.toFixed(2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono font-semibold text-indigo-800 whitespace-nowrap">
+                    C$ {suc.serviciosTaller.toFixed(2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono font-semibold text-sky-800 whitespace-nowrap">
+                    C$ {suc.serviciosGenerales.toFixed(2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono font-black text-gray-900 whitespace-nowrap">
+                    C$ {suc.totalPOS.toFixed(2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono font-semibold text-emerald-700 whitespace-nowrap">
+                    C$ {suc.ingresosManuales.toFixed(2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono font-semibold text-rose-700 whitespace-nowrap">
+                    C$ {suc.egresosContables.toFixed(2)}
+                    {suc.movimientosContablesList.length > 0 && (
+                      <span className="ml-1 text-[9px] bg-rose-100 text-rose-700 px-1 rounded">
+                        {suc.movimientosContablesList.length}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-2.5 py-1.5 text-right font-mono font-black text-emerald-800 whitespace-nowrap">
+                    C$ {suc.efectivoTeoricoGaveta.toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
 
       {/* SECCIÓN B: AVANCE DETALLADO POR TRABAJADOR / CAJERO Y SUCURSAL */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-gray-100 bg-gray-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-lg font-black text-gray-800 flex items-center gap-2">
-              <Users className="text-indigo-600" size={20} />
-              Avance Detallado por Trabajador / Cajero y Sucursal
-            </h3>
-            <p className="text-xs text-gray-500">
-              Producción exacta de cada colaborador en su sucursal y caja durante el día seleccionado.
-            </p>
-          </div>
-          <span className="text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-full">
-            {workersSummary.length} trabajador(es) con actividad
+      <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+        <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="text-xs sm:text-sm font-black text-gray-800 flex items-center gap-1.5">
+            <Users className="text-indigo-600" size={15} />
+            Avance por Trabajador / Cajero
+          </h3>
+          <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
+            {workersSummary.length} con actividad
           </span>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm border-collapse">
-            <thead className="bg-gray-50 text-gray-600 font-bold text-[11px] uppercase border-b border-gray-200">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
               <tr>
-                <th className="p-3.5">Trabajador / Cajero</th>
-                <th className="p-3.5">Sucursal</th>
-                <th className="p-3.5">Caja / Turno(s)</th>
-                <th className="p-3.5 text-right">Fondo Inicial</th>
-                <th className="p-3.5 text-center">Facturas</th>
-                <th className="p-3.5 text-right">Repuestos</th>
-                <th className="p-3.5 text-right">Serv. Taller</th>
-                <th className="p-3.5 text-right">Otros Serv.</th>
-                <th className="p-3.5 text-right">Total Vendido</th>
-                <th className="p-3.5 text-right">Efectivo Gaveta</th>
-                <th className="p-3.5 text-center">Detalle</th>
+                <th className="px-2.5 py-2 whitespace-nowrap">Trabajador / Cajero</th>
+                <th className="px-2 py-2 whitespace-nowrap hidden md:table-cell">Sucursal</th>
+                <th className="px-2 py-2 whitespace-nowrap">Caja / Turno(s)</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Fondo</th>
+                <th className="px-2 py-2 text-center whitespace-nowrap">Fact.</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Repuestos</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap hidden lg:table-cell">Taller</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap hidden lg:table-cell">Otros</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Vendido</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Ef. Gaveta</th>
+                <th className="px-2.5 py-2 text-center whitespace-nowrap">Detalle</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {workersSummary.length === 0 ? (
                 <tr>
-                  <td colSpan="11" className="p-8 text-center text-gray-400">
+                  <td colSpan="11" className="p-6 text-center text-gray-400">
                     No hay movimientos de trabajadores registrados para esta fecha y filtro.
                   </td>
                 </tr>
               ) : (
                 workersSummary.map((w) => (
                   <tr key={w.key} className="hover:bg-blue-50/40 transition-colors">
-                    <td className="p-3.5 font-bold text-gray-900">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-black text-xs shrink-0">
+                    <td className="px-2.5 py-1.5 font-bold text-gray-900 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-black text-[10px] shrink-0">
                           {w.cajero.charAt(0)}
                         </div>
-                        <span>{w.cajero}</span>
+                        <span className="truncate max-w-[160px]" title={w.cajero}>{w.cajero}</span>
                       </div>
                     </td>
-                    <td className="p-3.5 text-xs font-semibold text-gray-700">
+                    <td className="px-2 py-1.5 text-[11px] font-semibold text-gray-600 hidden md:table-cell truncate max-w-[140px]">
                       {w.sucursalLabel}
                     </td>
-                    <td className="p-3.5">
+                    <td className="px-2 py-1.5">
                       <div className="flex flex-wrap gap-1">
                         {w.turnos.length > 0 ? w.turnos.map((tr) => (
-                          <span key={tr.turno.id} className="font-mono text-[10px] font-bold bg-gray-100 text-gray-800 px-2 py-0.5 rounded border border-gray-200">
+                          <span key={tr.turno.id} className="font-mono text-[10px] font-bold bg-gray-100 text-gray-800 px-1.5 py-0.5 rounded border border-gray-200 whitespace-nowrap">
                             {tr.caja.codigo} ({tr.turno.numero_turno})
                           </span>
-                        )) : <span className="text-[11px] text-gray-400">Sin turno</span>}
+                        )) : <span className="text-[11px] text-gray-400">—</span>}
                       </div>
                     </td>
-                    <td className="p-3.5 text-right font-mono text-gray-700">C$ {w.fondoInicial.toFixed(2)}</td>
-                    <td className="p-3.5 text-center font-black text-blue-700">{w.ventas.length}</td>
-                    <td className="p-3.5 text-right font-mono text-amber-800 font-bold">C$ {w.productos.toFixed(2)}</td>
-                    <td className="p-3.5 text-right font-mono text-indigo-800 font-bold">C$ {w.serviciosTaller.toFixed(2)}</td>
-                    <td className="p-3.5 text-right font-mono text-sky-800 font-bold">C$ {w.serviciosGenerales.toFixed(2)}</td>
-                    <td className="p-3.5 text-right font-mono font-black text-gray-950">C$ {w.totalVendido.toFixed(2)}</td>
-                    <td className="p-3.5 text-right font-mono font-black text-emerald-700">C$ {w.efectivoGaveta.toFixed(2)}</td>
-                    <td className="p-3.5 text-center">
+                    <td className="px-2 py-1.5 text-right font-mono text-gray-700 whitespace-nowrap">C$ {w.fondoInicial.toFixed(2)}</td>
+                    <td className="px-2 py-1.5 text-center font-black text-blue-700">{w.ventas.length}</td>
+                    <td className="px-2 py-1.5 text-right font-mono text-amber-800 font-bold whitespace-nowrap">C$ {w.productos.toFixed(2)}</td>
+                    <td className="px-2 py-1.5 text-right font-mono text-indigo-800 font-bold whitespace-nowrap hidden lg:table-cell">C$ {w.serviciosTaller.toFixed(2)}</td>
+                    <td className="px-2 py-1.5 text-right font-mono text-sky-800 font-bold whitespace-nowrap hidden lg:table-cell">C$ {w.serviciosGenerales.toFixed(2)}</td>
+                    <td className="px-2 py-1.5 text-right font-mono font-black text-gray-950 whitespace-nowrap">C$ {w.totalVendido.toFixed(2)}</td>
+                    <td className="px-2 py-1.5 text-right font-mono font-black text-emerald-700 whitespace-nowrap">C$ {w.efectivoGaveta.toFixed(2)}</td>
+                    <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => setSelectedWorkerDetalle(w)}
-                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Eye size={13} /> Ver Movimientos
+                        <Eye size={12} /> Ver
                       </button>
                     </td>
                   </tr>
@@ -701,213 +657,135 @@ export default function ReporteGerencialCajas({
         </div>
       </div>
 
-      {/* SECCIÓN C: MONITOR DETALLADO POR TURNO / CAJA OPERADA */}
-      <div className="space-y-4">
-        <div className="flex justify-between items-center flex-wrap gap-2">
-          <div>
-            <h3 className="text-lg font-black text-gray-800 flex items-center gap-2">
-              <Store className="text-blue-600" size={20} />
-              Turnos de Caja Registradora ({formatDateNI(fechaSeleccionada)})
-            </h3>
-            <p className="text-xs text-gray-500">
-              Cada tarjeta muestra un turno independiente sin mezclar ventas de otras cajas o sucursales.
-            </p>
-          </div>
+      {/* SECCIÓN C: TURNOS DE CAJA REGISTRADORA (TABLA COMPACTA) */}
+      <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+        <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex justify-between items-center flex-wrap gap-2">
+          <h3 className="text-xs sm:text-sm font-black text-gray-800 flex items-center gap-1.5">
+            <Store className="text-blue-600" size={15} />
+            Turnos de Caja Registradora ({turnosReportData.length})
+          </h3>
+          <span className="text-[11px] text-gray-500 font-medium">{formatDateNI(fechaSeleccionada)}</span>
         </div>
 
         {loading ? (
-          <div className="text-center py-12 bg-white rounded-2xl border border-gray-100 text-gray-400 text-sm">
-            Cargando estado de cajas...
-          </div>
+          <div className="text-center py-8 text-gray-400 text-xs">Cargando estado de cajas...</div>
         ) : turnosReportData.length === 0 ? (
-          <div className="text-center py-10 bg-white rounded-2xl border border-gray-100 text-gray-400 text-sm">
+          <div className="text-center py-8 text-gray-400 text-xs">
             No se registraron turnos abiertos o cerrados en esta fecha para la sucursal seleccionada.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {turnosReportData.map(({
-              caja, turno, sucursalId, isLive, cajero, montoApertura, aperturaNio, aperturaUsd,
-              ventasCount, totalFacturado, totalProductos, totalServiciosTaller, totalServiciosGenerales,
-              efectivoCobrado, tarjetaCobrado, transferenciaCobrado, creditoCobrado,
-              totalIngresosCaja, totalGastosSalidas, salidasList, efectivoTeoricoEnCaja, totalContado, diferencia
-            }) => (
-              <div
-                key={turno.id}
-                className={`bg-white rounded-2xl border p-5 shadow-sm transition-all hover:shadow-md flex flex-col justify-between ${
-                  isLive ? 'border-emerald-200 ring-2 ring-emerald-500/20' : 'border-gray-200'
-                }`}
-              >
-                <div>
-                  <div className="flex justify-between items-start mb-3 gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-base font-black text-gray-800">{caja.codigo || caja.id}</span>
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200">
-                          {formatSucursalLabel(sucursalId, sucursales)}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
+                <tr>
+                  <th className="px-2.5 py-2 whitespace-nowrap">Caja / Sede</th>
+                  <th className="px-2 py-2 whitespace-nowrap">Turno / Horario</th>
+                  <th className="px-2 py-2 whitespace-nowrap">Cajero</th>
+                  <th className="px-2 py-2 text-center whitespace-nowrap">Estado</th>
+                  <th className="px-2 py-2 text-right whitespace-nowrap">Fondo</th>
+                  <th className="px-2 py-2 text-right whitespace-nowrap">Repuestos</th>
+                  <th className="px-2 py-2 text-right whitespace-nowrap">Servicios</th>
+                  <th className="px-2 py-2 text-right whitespace-nowrap">Facturado</th>
+                  <th className="px-2 py-2 text-right whitespace-nowrap">Salidas</th>
+                  <th className="px-2 py-2 text-right whitespace-nowrap">Ef. Teórico</th>
+                  <th className="px-2.5 py-2 text-right whitespace-nowrap">Cuadre</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {turnosReportData.map(({
+                  caja, turno, sucursalId, isLive, cajero, montoApertura, aperturaUsd,
+                  ventasCount, totalFacturado, totalProductos, totalServiciosTaller, totalServiciosGenerales,
+                  efectivoCobrado, tarjetaCobrado, transferenciaCobrado, creditoCobrado,
+                  totalIngresosCaja, totalGastosSalidas, salidasList, efectivoTeoricoEnCaja, totalContado, diferencia
+                }) => {
+                  const totalServ = totalServiciosTaller + totalServiciosGenerales;
+                  return (
+                    <tr key={turno.id} className={`hover:bg-blue-50/40 transition-colors ${isLive ? 'bg-emerald-50/25' : ''}`}>
+                      <td className="px-2.5 py-1.5 whitespace-nowrap">
+                        <div className="font-bold text-gray-900 leading-tight">{caja.codigo || caja.id} <span className="font-normal text-gray-500">· {formatSucursalLabel(sucursalId, sucursales)}</span></div>
+                        <span className="text-[10px] text-gray-400">{caja.nombre}</span>
+                      </td>
+                      <td className="px-2 py-1.5 whitespace-nowrap">
+                        <span className="font-mono font-bold text-blue-700 block leading-tight">{turno.numero_turno || turno.id}</span>
+                        <span className="text-[10px] text-gray-500">
+                          {turno.fecha_apertura ? formatTimeNI(turno.fecha_apertura) : '-'}
+                          {turno.fecha_cierre ? ` → ${formatTimeNI(turno.fecha_cierre)}` : ''}
                         </span>
-                      </div>
-                      <h4 className="text-xs font-bold text-gray-600 mt-0.5">{caja.nombre}</h4>
-                    </div>
-
-                    <div>
-                      {isLive ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
-                          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping inline-block"></span>
-                          ABIERTA
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200">
-                          <Clock size={12} /> CERRADA
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="bg-gray-50/80 p-3 rounded-xl border border-gray-100 mb-4 text-xs space-y-1">
-                    <div className="flex justify-between">
-                      <span className="text-gray-400 font-bold uppercase text-[10px]">Cajero Operativo:</span>
-                      <strong className="text-gray-800">{cajero}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-400 font-bold uppercase text-[10px]">Turno:</span>
-                      <span className="font-mono font-bold text-blue-600">{turno.numero_turno || turno.id}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-400 font-bold uppercase text-[10px]">Horario:</span>
-                      <span className="text-gray-600 font-medium">
-                        {turno.fecha_apertura ? formatTimeNI(turno.fecha_apertura) : '-'}
-                        {turno.fecha_cierre ? ` → ${formatTimeNI(turno.fecha_cierre)}` : ''}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="mb-4 bg-blue-50/60 p-3.5 rounded-xl border border-blue-100">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-blue-800 block mb-1">
-                      Fondo Inicial de Apertura
-                    </span>
-                    <div className="flex justify-between items-baseline flex-wrap gap-1">
-                      <span className="text-lg sm:text-xl font-black text-blue-900">
-                        C$ {montoApertura.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </span>
-                      <div className="text-[11px] text-blue-700 text-right">
-                        <span>C$ {aperturaNio.toFixed(2)}</span>
-                        {aperturaUsd > 0 && <span className="block">+ ${aperturaUsd.toFixed(2)} USD</span>}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 mb-4">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-bold text-gray-500 uppercase text-[10px]">Desglose POS del Turno</span>
-                      <span className="font-bold text-gray-400">{ventasCount} Facturas</span>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 text-xs">
-                      <div className="bg-amber-50/80 p-2 rounded-xl border border-amber-100">
-                        <span className="text-[10px] font-bold text-amber-800 block">📦 Repuestos</span>
-                        <span className="text-xs font-black text-amber-900 block mt-0.5">
-                          C$ {totalProductos.toFixed(2)}
-                        </span>
-                      </div>
-                      <div className="bg-indigo-50/80 p-2 rounded-xl border border-indigo-100">
-                        <span className="text-[10px] font-bold text-indigo-800 block">🔧 Taller</span>
-                        <span className="text-xs font-black text-indigo-900 block mt-0.5">
-                          C$ {totalServiciosTaller.toFixed(2)}
-                        </span>
-                      </div>
-                      <div className="bg-sky-50/80 p-2 rounded-xl border border-sky-100">
-                        <span className="text-[10px] font-bold text-sky-800 block">⚡ Otros Serv.</span>
-                        <span className="text-xs font-black text-sky-900 block mt-0.5">
-                          C$ {totalServiciosGenerales.toFixed(2)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between items-center bg-gray-50 p-2.5 rounded-xl text-xs flex-wrap gap-1">
-                      <span className="font-bold text-gray-700">Total Facturado en Turno:</span>
-                      <strong className="text-sm font-black text-gray-900">
-                        C$ {totalFacturado.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </strong>
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-1 text-[10px] pt-1">
-                      <div className="bg-gray-100/70 p-1.5 rounded-lg text-center">
-                        <span className="block text-gray-400 font-bold uppercase">Efectivo</span>
-                        <span className="font-black text-gray-700">C${efectivoCobrado.toFixed(0)}</span>
-                      </div>
-                      <div className="bg-gray-100/70 p-1.5 rounded-lg text-center">
-                        <span className="block text-gray-400 font-bold uppercase">Tarjeta</span>
-                        <span className="font-black text-gray-700">C${tarjetaCobrado.toFixed(0)}</span>
-                      </div>
-                      <div className="bg-gray-100/70 p-1.5 rounded-lg text-center">
-                        <span className="block text-gray-400 font-bold uppercase">Transf.</span>
-                        <span className="font-black text-gray-700">C${transferenciaCobrado.toFixed(0)}</span>
-                      </div>
-                      <div className="bg-gray-100/70 p-1.5 rounded-lg text-center">
-                        <span className="block text-gray-400 font-bold uppercase">Crédito</span>
-                        <span className="font-black text-gray-700">C${creditoCobrado.toFixed(0)}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {totalIngresosCaja > 0 && (
-                    <div className="bg-teal-50/80 px-3 py-2 rounded-xl border border-teal-200 mb-2 flex justify-between items-center text-xs">
-                      <span className="text-[10px] font-bold uppercase text-teal-800">+ Abonos CxC / Entradas Ef.</span>
-                      <span className="font-black text-teal-700 font-mono">+ C$ {totalIngresosCaja.toFixed(2)}</span>
-                    </div>
-                  )}
-
-                  <div className="bg-rose-50/70 p-3 rounded-xl border border-rose-100 mb-4">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800 flex items-center gap-1">
-                        <ArrowUpRight size={13} /> Salidas / Gastos
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCajaGastos({ caja, salidasList, totalGastosSalidas })}
-                        className="text-[11px] font-bold text-rose-700 hover:text-rose-900 underline cursor-pointer"
+                      </td>
+                      <td className="px-2 py-1.5 font-semibold text-gray-800 whitespace-nowrap truncate max-w-[150px]" title={cajero}>
+                        {cajero}
+                      </td>
+                      <td className="px-2 py-1.5 text-center whitespace-nowrap">
+                        {isLive ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping inline-block"></span>
+                            ABIERTA
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 border border-gray-200">
+                            <Clock size={10} /> CERRADA
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono font-bold text-blue-900 whitespace-nowrap" title={aperturaUsd > 0 ? `Incluye $${aperturaUsd.toFixed(2)} USD` : ''}>
+                        C$ {montoApertura.toFixed(2)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono text-amber-800 font-semibold whitespace-nowrap">
+                        C$ {totalProductos.toFixed(2)}
+                      </td>
+                      <td
+                        className="px-2 py-1.5 text-right font-mono text-indigo-800 font-semibold whitespace-nowrap"
+                        title={`Taller: C$ ${totalServiciosTaller.toFixed(2)} • Otros: C$ ${totalServiciosGenerales.toFixed(2)}`}
                       >
-                        Ver Detalle ({salidasList.length})
-                      </button>
-                    </div>
-                    <div className="mt-1 flex justify-between items-baseline flex-wrap gap-1">
-                      <span className="text-sm font-black text-rose-700">
-                        C$ {totalGastosSalidas.toFixed(2)}
-                      </span>
-                      <span className="text-[10px] text-rose-600">{salidasList.length} retiro(s)</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-gray-100 bg-gray-50/50 -mx-5 -mb-5 p-4 rounded-b-2xl space-y-1.5">
-                  <div className="flex justify-between items-center flex-wrap gap-2">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase text-gray-400 block">Efectivo Teórico en Gaveta</span>
-                      <span className="text-xs text-gray-500">(Fondo + Ef. + Abonos - Salidas)</span>
-                    </div>
-                    <span className="text-base sm:text-lg font-black text-emerald-700">
-                      C$ {efectivoTeoricoEnCaja.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  {!isLive && totalContado !== null && (
-                    <div className="flex justify-between items-center text-[11px] pt-1.5 border-t border-gray-200/70">
-                      <span className="text-gray-600 font-semibold">Contado al cierre: <strong className="font-mono">C$ {totalContado.toFixed(2)}</strong></span>
-                      <span className={`font-black font-mono ${Math.abs(diferencia || 0) < 0.01 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {Math.abs(diferencia || 0) < 0.01 ? '✓ Cuadre exacto' : `Dif: C$ ${(diferencia || 0).toFixed(2)}`}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
+                        C$ {totalServ.toFixed(2)}
+                      </td>
+                      <td
+                        className="px-2 py-1.5 text-right whitespace-nowrap"
+                        title={`Efectivo: C$ ${efectivoCobrado.toFixed(2)} | Tarjeta: C$ ${tarjetaCobrado.toFixed(2)} | Transf: C$ ${transferenciaCobrado.toFixed(2)} | Crédito: C$ ${creditoCobrado.toFixed(2)}`}
+                      >
+                        <span className="font-mono font-black text-gray-900 block leading-tight">C$ {totalFacturado.toFixed(2)}</span>
+                        <span className="text-[10px] text-gray-400">
+                          {ventasCount} fact.{totalIngresosCaja > 0 ? ` · +C$${totalIngresosCaja.toFixed(0)} ab.` : ''}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCajaGastos({ caja, salidasList, totalGastosSalidas })}
+                          className="font-mono font-bold text-rose-700 hover:underline cursor-pointer"
+                          title="Ver detalle de salidas / retiros de este turno"
+                        >
+                          C$ {totalGastosSalidas.toFixed(2)} ({salidasList.length})
+                        </button>
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
+                        C$ {efectivoTeoricoEnCaja.toFixed(2)}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
+                        {!isLive && totalContado !== null ? (
+                          <div>
+                            <span className={`font-mono font-black block leading-tight text-[11px] ${Math.abs(diferencia || 0) < 0.01 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                              {Math.abs(diferencia || 0) < 0.01 ? '✓ Exacto' : `Dif: C$ ${(diferencia || 0).toFixed(2)}`}
+                            </span>
+                            <span className="text-[10px] text-gray-400 font-mono">Cont: C$ {totalContado.toFixed(2)}</span>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] text-gray-400">En curso</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
 
         {cajasSinMovimiento.length > 0 && (
-          <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-xs text-gray-500 flex flex-wrap items-center gap-2">
-            <span className="font-bold text-gray-600">Terminales sin turnos en esta fecha:</span>
+          <div className="bg-gray-50 border-t border-gray-200 px-3 py-2 text-[11px] text-gray-500 flex flex-wrap items-center gap-1.5">
+            <span className="font-bold text-gray-600">Sin turnos hoy:</span>
             {cajasSinMovimiento.map((c) => (
-              <span key={c.id} className="bg-white border border-gray-200 px-2.5 py-0.5 rounded-lg text-[11px] font-medium text-gray-600">
+              <span key={c.id} className="bg-white border border-gray-200 px-2 py-0.5 rounded text-[10px] font-medium text-gray-600">
                 {c.codigo || c.id} ({c.nombre})
               </span>
             ))}
@@ -916,99 +794,89 @@ export default function ReporteGerencialCajas({
       </div>
 
       {/* SECCIÓN D: MECÁNICOS QUE HAN REALIZADO SERVICIOS Y COMISIONES DEL DÍA */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-          <div>
-            <h3 className="text-lg font-black text-gray-800 flex items-center gap-2">
-              <Wrench className="text-indigo-600" size={20} />
-              Servicios y Comisiones de Mecánicos en el Día
-            </h3>
-            <p className="text-xs text-gray-500">
-              Mano de obra ejecutada, órdenes finalizadas y comisión generada por cada mecánico (excluye servicios sin mecánico).
-            </p>
-          </div>
+      <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+        <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex justify-between items-center gap-2 flex-wrap">
+          <h3 className="text-xs sm:text-sm font-black text-gray-800 flex items-center gap-1.5">
+            <Wrench className="text-indigo-600" size={15} />
+            Servicios y Comisiones de Mecánicos
+          </h3>
 
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-800 flex-wrap">
-            <span>Total Comisiones Hoy:</span>
-            <strong className="text-sm font-black text-emerald-700">
+          <div className="flex items-center gap-1.5 px-2.5 py-0.5 bg-emerald-50 border border-emerald-200 rounded-full text-[11px] font-bold text-emerald-800">
+            <span>Comisiones hoy:</span>
+            <strong className="font-mono font-black text-emerald-700">
               C$ {totalComisionesMecanicosHoy.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </strong>
           </div>
         </div>
 
         {mecanicosReport.length === 0 ? (
-          <div className="text-center py-8 text-gray-400 text-sm">
+          <div className="text-center py-6 text-gray-400 text-xs">
             No se han registrado órdenes de trabajo de mecánicos para esta fecha.
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm whitespace-nowrap">
-              <thead className="bg-gray-50 text-gray-600 font-bold text-xs uppercase border-b border-gray-100">
+            <table className="w-full text-left text-xs whitespace-nowrap border-collapse">
+              <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="p-3">Mecánico</th>
-                  <th className="p-3 text-center">Trabajos Hoy</th>
-                  <th className="p-3 text-right">Mano de Obra Facturada</th>
-                  <th className="p-3 text-center">% Comisión</th>
-                  <th className="p-3 text-right text-emerald-700 font-black">Comisión Ganada (C$)</th>
-                  <th className="p-3 text-center">Acciones</th>
+                  <th className="px-2.5 py-2">Mecánico</th>
+                  <th className="px-2 py-2 text-center">Trabajos</th>
+                  <th className="px-2 py-2 text-right">Mano de Obra</th>
+                  <th className="px-2 py-2 text-center">% Com.</th>
+                  <th className="px-2 py-2 text-right">Comisión (C$)</th>
+                  <th className="px-2.5 py-2 text-center">Acción</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {mecanicosReport.map(({ mecanico, completadas, enProceso, totalLaborFacturada, comisionPorcentaje, totalComisionGenerada, totalComisionEstimada, ordenes }) => (
                   <tr key={mecanico.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="p-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-black flex items-center justify-center text-xs">
+                    <td className="px-2.5 py-1.5">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-black flex items-center justify-center text-[10px]">
                           {mecanico.nombre_completo?.charAt(0) || 'M'}
                         </div>
-                        <div>
-                          <span className="font-bold text-gray-800 block">{mecanico.nombre_completo}</span>
-                          <span className="text-[11px] text-gray-400">
-                            Sucursal: {formatSucursalLabel(mecanico.id_sucursal || 'SUC-01', sucursales)}
-                          </span>
-                        </div>
+                        <span className="font-bold text-gray-800">{mecanico.nombre_completo}</span>
                       </div>
                     </td>
 
-                    <td className="p-3 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    <td className="px-2 py-1.5 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                           ✓ {completadas}
                         </span>
                         {enProceso > 0 && (
-                          <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
                             ⏳ {enProceso}
                           </span>
                         )}
                       </div>
                     </td>
 
-                    <td className="p-3 text-right font-black text-gray-800">
+                    <td className="px-2 py-1.5 text-right font-mono font-bold text-gray-800">
                       C$ {totalLaborFacturada.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
 
-                    <td className="p-3 text-center font-bold text-gray-600">
-                      <span className="px-2.5 py-1 bg-gray-100 rounded-lg text-xs">{comisionPorcentaje}%</span>
+                    <td className="px-2 py-1.5 text-center font-bold text-gray-600">
+                      {comisionPorcentaje}%
                     </td>
 
-                    <td className="p-3 text-right">
-                      <div className="font-black text-emerald-700 text-base">
+                    <td className="px-2 py-1.5 text-right">
+                      <span className="font-mono font-black text-emerald-700">
                         C$ {totalComisionGenerada.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </div>
+                      </span>
                       {totalComisionEstimada > 0 && (
-                        <div className="text-[10px] text-blue-600 font-medium">
-                          + C$ {totalComisionEstimada.toFixed(2)} en proceso
-                        </div>
+                        <span className="block text-[9px] text-blue-600 font-medium">
+                          +C$ {totalComisionEstimada.toFixed(2)} en proc.
+                        </span>
                       )}
                     </td>
 
-                    <td className="p-3 text-center">
+                    <td className="px-2.5 py-1.5 text-center">
                       <button
                         type="button"
                         onClick={() => setSelectedMecanicoDetalle({ mecanico, ordenes, totalLaborFacturada, totalComisionGenerada })}
-                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-[11px] font-bold transition-colors inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <ExternalLink size={13} /> Detalle de OTs
+                        <ExternalLink size={12} /> OTs
                       </button>
                     </td>
                   </tr>

@@ -439,46 +439,25 @@ export default function ReporteEmpleadosDeudas({
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      {/* HEADER + BOTÓN IMPRIMIR */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm">
-        <div>
-          <h2 className="text-lg sm:text-xl font-black text-gray-800 flex items-center gap-2">
-            <Users className="text-indigo-600" size={22} />
-            Reporte Gerencial de Empleados (Créditos, Adelantos y Préstamos)
-          </h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            Consolidado por colaborador y detalle auditable de deudas activas, origen del dinero y descuentos en nómina.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="no-print bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer"
-        >
-          <Printer size={16} /> Imprimir Estado de Cuenta
-        </button>
-      </div>
-
-      {/* BARRA DE FILTROS */}
-      <div className="no-print bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[200px]">
+    <div className="space-y-2.5 animate-in fade-in duration-300">
+      {/* BARRA DE FILTROS COMPACTA + BOTÓN IMPRIMIR */}
+      <div className="no-print bg-white p-2.5 rounded-xl border border-gray-200 shadow-xs space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="relative flex-1 min-w-[180px]">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar colaborador, factura, motivo u origen de pago..."
-              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50 focus:bg-white"
+              placeholder="Buscar colaborador, factura, motivo u origen..."
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50 focus:bg-white"
             />
-            <Search size={15} className="absolute left-3 top-2.5 text-gray-400" />
+            <Search size={14} className="absolute left-2.5 top-2 text-gray-400" />
           </div>
 
           <select
             value={filtroSucursal}
             onChange={(e) => setFiltroSucursal(e.target.value)}
-            className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+            className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
           >
             <option value="Todas">Todas las Sucursales</option>
             {sucursales.map(s => (
@@ -489,7 +468,7 @@ export default function ReporteEmpleadosDeudas({
           <select
             value={filtroEmpleado}
             onChange={(e) => setFiltroEmpleado(e.target.value)}
-            className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+            className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
           >
             <option value="Todos">Todos los Empleados</option>
             {usuarios.map(u => (
@@ -500,28 +479,28 @@ export default function ReporteEmpleadosDeudas({
           <select
             value={filtroTipo}
             onChange={(e) => setFiltroTipo(e.target.value)}
-            className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+            className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
           >
             <option value="Todos">Todos los Tipos</option>
-            <option value="Crédito">Solo Créditos (Repuestos/POS)</option>
-            <option value="Adelanto">Solo Adelantos de Salario</option>
-            <option value="Préstamo">Solo Préstamos en Efectivo</option>
+            <option value="Crédito">Créditos (POS)</option>
+            <option value="Adelanto">Adelantos</option>
+            <option value="Préstamo">Préstamos</option>
           </select>
 
           <select
             value={filtroEstado}
             onChange={(e) => setFiltroEstado(e.target.value)}
-            className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+            className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
           >
             <option value="Todos">Activos y Pagados</option>
-            <option value="Activo">Solo Con Saldo Pendiente</option>
-            <option value="Pagado">Solo Pagados / Liquidados</option>
+            <option value="Activo">Con Saldo Pendiente</option>
+            <option value="Pagado">Pagados / Liquidados</option>
           </select>
 
           <select
             value={filtroPeriodo}
             onChange={(e) => setFiltroPeriodo(e.target.value)}
-            className="border border-gray-200 bg-gray-50 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+            className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none cursor-pointer"
           >
             <option value="todo">Todas las Fechas</option>
             <option value="hoy">Hoy ({getLocalDateKey()})</option>
@@ -538,30 +517,38 @@ export default function ReporteEmpleadosDeudas({
               type="date"
               value={fechaEspecifica}
               onChange={(e) => setFechaEspecifica(e.target.value)}
-              className="border border-gray-200 bg-gray-50 px-2.5 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+              className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
             />
           )}
 
           {filtroPeriodo === 'rango' && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <input
                 type="date"
                 value={fechaDesde}
                 onChange={(e) => setFechaDesde(e.target.value)}
-                className="border border-gray-200 bg-gray-50 px-2.5 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
               />
               <span className="text-xs font-bold text-gray-400">a</span>
               <input
                 type="date"
                 value={fechaHasta}
                 onChange={(e) => setFechaHasta(e.target.value)}
-                className="border border-gray-200 bg-gray-50 px-2.5 py-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                className="border border-gray-200 bg-gray-50 px-2 py-1.5 rounded-lg text-xs font-bold text-gray-700 outline-none"
               />
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0 ml-auto"
+          >
+            <Printer size={14} /> Imprimir
+          </button>
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1">
+        <div className="flex items-center justify-between text-[11px] text-gray-500">
           <span>
             Alcance: <strong>{formatSucursalLabel(filtroSucursal, sucursales)}</strong> • <strong>{getPeriodLabel(dateFilterParams)}</strong>
           </span>
@@ -578,13 +565,13 @@ export default function ReporteEmpleadosDeudas({
       </div>
 
       {/* TABLA 1: RESUMEN CONSOLIDADO POR EMPLEADO */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between">
-          <h3 className="font-black text-sm text-gray-800 flex items-center gap-2">
-            <Building2 size={16} className="text-indigo-600" />
+      <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+        <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between">
+          <h3 className="font-black text-xs sm:text-sm text-gray-800 flex items-center gap-1.5">
+            <Building2 size={14} className="text-indigo-600" />
             Resumen de Saldo por Colaborador ({resumenPorEmpleado.length})
           </h3>
-          <span className="text-xs text-gray-500 font-medium">Desglose por tipo de deuda</span>
+          <span className="text-[11px] text-gray-500 font-medium">Desglose por tipo de deuda</span>
         </div>
 
         <div className="overflow-x-auto custom-scrollbar">
