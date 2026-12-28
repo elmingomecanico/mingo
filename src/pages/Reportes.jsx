@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ref, onValue, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
-import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search, Users, RefreshCw } from 'lucide-react';
+import { BarChart2, DollarSign, ShoppingBag, Calendar, FileText, Lock, Printer, ArrowUpRight, CheckCircle2, AlertTriangle, Eye, X, Store, Trash2, Search, Users, RefreshCw, Wrench, Package } from 'lucide-react';
 import { useReactToPrint } from 'react-to-print';
 import toast from 'react-hot-toast';
 import CashTicketPrinter from '../components/CashTicketPrinter';
@@ -57,9 +57,10 @@ export default function Reportes() {
   const [fechaHasta, setFechaHasta] = useState(() => getLocalDateKey());
   const [searchVentas, setSearchVentas] = useState('');
 
-  // Para reimprimir acta de cierre y auditar movimientos de un turno
+  // Para reimprimir acta de cierre, auditar movimientos de un turno y ver detalle de factura
   const [selectedTurnoPrint, setSelectedTurnoPrint] = useState(null);
   const [selectedTurnoAudit, setSelectedTurnoAudit] = useState(null);
+  const [selectedVentaDetail, setSelectedVentaDetail] = useState(null);
   const printRef = useRef();
   const handlePrint = useReactToPrint({
     contentRef: printRef,
@@ -69,10 +70,12 @@ export default function Reportes() {
 
   const handleDeleteVenta = async (venta) => {
     if (!isAdminOrSuper) {
-      return toast.error('Solo un Administrador o SuperAdmin puede anular facturas.');
+      toast.error('Solo un Administrador o SuperAdmin puede anular facturas.');
+      return false;
     }
     if (venta.estado === 'Anulada') {
-      return toast.error('Esta factura ya está anulada.');
+      toast.error('Esta factura ya está anulada.');
+      return false;
     }
     const num = venta.numero_factura || venta.id;
     const motivo = await confirmWithReason({
@@ -84,13 +87,15 @@ export default function Reportes() {
       reasonLabel: 'Motivo de anulación obligatorio',
       reasonPlaceholder: 'Ej: Factura duplicada, error de cliente, venta cancelada...'
     });
-    if (!motivo) return;
+    if (!motivo) return false;
     const toastId = toast.loading(`Anulando factura ${num} y revirtiendo registros...`);
     try {
       await reverseAndDeleteSale(venta, user?.nombre_completo || user?.usuario || 'Administrador', motivo);
       toast.success(`Factura ${num} anulada (historial conservado y saldos revertidos)`, { id: toastId });
+      return true;
     } catch (err) {
       toast.error('Error al anular factura: ' + err.message, { id: toastId });
+      return false;
     }
   };
 
@@ -325,7 +330,7 @@ export default function Reportes() {
       {activeTab === 'ventas' && (
         /* Historial de Ventas */
         <div className="space-y-2.5">
-          <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="bg-white p-2 rounded-xl border border-gray-200 shadow-xs flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[220px]">
               <div className="relative flex-1 min-w-[180px]">
                 <input
@@ -369,7 +374,7 @@ export default function Reportes() {
                   type="date"
                   value={fechaEspecifica}
                   onChange={e => setFechaEspecifica(e.target.value)}
-                  className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                  className="border border-gray-200 bg-gray-50 py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none"
                 />
               )}
 
@@ -379,41 +384,41 @@ export default function Reportes() {
                     type="date"
                     value={fechaDesde}
                     onChange={e => setFechaDesde(e.target.value)}
-                    className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                    className="border border-gray-200 bg-gray-50 py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none"
                   />
                   <span className="text-xs font-bold text-gray-400">a</span>
                   <input
                     type="date"
                     value={fechaHasta}
                     onChange={e => setFechaHasta(e.target.value)}
-                    className="border border-gray-200 bg-gray-50 p-2 rounded-xl text-xs font-bold text-gray-700 outline-none"
+                    className="border border-gray-200 bg-gray-50 py-1.5 px-2 rounded-lg text-xs font-bold text-gray-700 outline-none"
                   />
                 </div>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-lg font-bold">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-lg font-bold">
                 Repuestos: C$ {totalRepuestosFiltrado.toFixed(2)}
               </span>
-              <span className="bg-indigo-50 text-indigo-800 border border-indigo-200 px-2.5 py-1 rounded-lg font-bold">
+              <span className="bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-lg font-bold">
                 Serv. Taller: C$ {totalServTallerFiltrado.toFixed(2)}
               </span>
-              <span className="bg-sky-50 text-sky-800 border border-sky-200 px-2.5 py-1 rounded-lg font-bold">
+              <span className="bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-lg font-bold">
                 Otros Serv.: C$ {totalServOtrosFiltrado.toFixed(2)}
               </span>
             </div>
           </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Calendar size={18} className="text-gray-500" />
-              <h2 className="font-bold text-gray-700">Historial Detallado de Facturas Emitidas ({formatSucursalLabel(filtroSucursal, sucursalesList)})</h2>
+        <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+          <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Calendar size={15} className="text-gray-500" />
+              <h2 className="text-xs sm:text-sm font-bold text-gray-700">Historial de Facturas ({formatSucursalLabel(filtroSucursal, sucursalesList)})</h2>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               {anuladasCount > 0 && (
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-full cursor-pointer select-none">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={showAnuladas}
@@ -423,135 +428,125 @@ export default function Reportes() {
                   Ver anuladas ({anuladasCount})
                 </label>
               )}
-              <span className="text-xs font-bold text-gray-500">{tableVentas.length} factura(s)</span>
+              <span className="text-[11px] font-bold text-gray-500">{tableVentas.length} factura(s)</span>
             </div>
           </div>
 
           <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-100 text-[11px] uppercase">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-3 py-3">Factura / Fecha</th>
-                  <th className="px-3 py-3">Cajero / Turno</th>
-                  <th className="px-3 py-3">Sede / Método</th>
-                  <th className="px-3 py-3">Productos / Servicios</th>
-                  <th className="px-3 py-3">Desglose</th>
-                  <th className="px-3 py-3 text-right">Total / Estado</th>
-                  <th className="px-3 py-3 text-center sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">Acciones</th>
+                  <th className="px-2.5 py-2">Factura / Fecha</th>
+                  <th className="px-2.5 py-2">Cliente / Cajero</th>
+                  <th className="px-2.5 py-2">Pago / Arts.</th>
+                  <th className="px-2.5 py-2 text-right">Total / Estado</th>
+                  <th className="px-2.5 py-2 text-center">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {loading ? (
                   <tr>
-                    <td colSpan="7" className="p-8 text-center text-gray-400">Cargando reporte de ventas...</td>
+                    <td colSpan="5" className="p-6 text-center text-gray-400">Cargando reporte de ventas...</td>
                   </tr>
                 ) : tableVentas.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="p-8 text-center text-gray-400">No hay ventas registradas para estos filtros.</td>
+                    <td colSpan="5" className="p-6 text-center text-gray-400">No hay ventas registradas para estos filtros.</td>
                   </tr>
                 ) : (
                   tableVentas.map(venta => {
                     const isAnulada = venta.estado === 'Anulada';
-                    const b = getSaleBreakdown(venta);
-                    const itemsSummary = venta.items 
-                      ? venta.items.map(i => `${i.cantidad}x ${i.name || 'Prod'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
+                    const itemsList = Array.isArray(venta.items) ? venta.items : [];
+                    const itemsCount = itemsList.length;
+                    const itemsSummary = itemsCount > 0
+                      ? itemsList.map(i => `${i.cantidad ?? i.qty ?? 1}x ${i.name || i.nombre || 'Prod'}${i.detalle_servicio ? ` (${i.detalle_servicio})` : ''}`).join(', ')
                       : 'Sin detalles';
-                    
+                    const folio = venta.numero_factura || venta.id.substring(venta.id.length - 6).toUpperCase();
+                    const clienteLabel = venta.nombre_empleado_deudor || venta.nombre_cliente || 'CLIENTE DE MOSTRADOR';
+
                     return (
-                      <tr key={venta.id} className={`group transition-colors ${isAnulada ? 'bg-rose-50/40 opacity-80' : 'hover:bg-gray-50'}`}>
-                        <td className="px-3 py-2.5 whitespace-nowrap">
-                          <div className="font-mono font-bold text-gray-800 text-xs sm:text-sm">
-                            {venta.numero_factura || venta.id.substring(venta.id.length - 6).toUpperCase()}
+                      <tr
+                        key={venta.id}
+                        onDoubleClick={() => setSelectedVentaDetail(venta)}
+                        title="Doble clic para ver detalle completo"
+                        className={`cursor-pointer transition-colors ${isAnulada ? 'bg-rose-50/40 opacity-80 hover:bg-rose-50/70' : 'hover:bg-slate-50'}`}
+                      >
+                        <td className="px-2.5 py-2 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-xs text-gray-900">{folio}</span>
+                            <span
+                              className="inline-block bg-blue-50 text-blue-800 border border-blue-200 px-1.5 py-0 rounded text-[10px] font-extrabold uppercase leading-4"
+                              title={formatSucursalLabel(venta.sucursal, sucursalesList)}
+                            >
+                              {formatSucursalShort(venta.sucursal, sucursalesList)}
+                            </span>
                           </div>
-                          <div className="text-[11px] text-gray-500 mt-0.5">
+                          <div className="text-[10px] text-gray-500 mt-0.5">
                             {formatDateNI(venta.fecha)} {formatTimeNI(venta.fecha)}
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 text-xs whitespace-nowrap">
-                          <div className="font-bold text-gray-800">{venta.cajero || 'Caja POS'}</div>
-                          {venta.nombre_mecanico && (
-                            <div className="text-[10px] font-medium text-indigo-600">
-                              Mec: {venta.nombre_mecanico}
-                            </div>
-                          )}
-                          {venta.numero_turno && (
-                            <span className="inline-block mt-1 font-mono text-[10px] bg-purple-50 text-purple-700 px-1.5 py-0.5 rounded font-bold">
-                              {venta.numero_turno} {venta.codigo_caja ? `(${venta.codigo_caja})` : ''}
-                            </span>
-                          )}
+                        <td className="px-2.5 py-2">
+                          <div className="font-bold text-xs text-gray-800 truncate max-w-[190px]" title={clienteLabel}>
+                            {clienteLabel}
+                          </div>
+                          <div className="text-[10px] text-gray-500 truncate max-w-[190px] mt-0.5">
+                            {venta.cajero || 'Caja POS'}
+                          </div>
                         </td>
-                        <td className="px-3 py-2.5 text-xs whitespace-nowrap">
-                          <span
-                            className="inline-block bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-extrabold uppercase"
-                            title={formatSucursalLabel(venta.sucursal, sucursalesList)}
-                          >
-                            {formatSucursalShort(venta.sucursal, sucursalesList)}
+                        <td className="px-2.5 py-2 whitespace-nowrap" title={itemsSummary}>
+                          <div className="text-xs font-semibold text-gray-700 leading-tight">
+                            {venta.metodo_pago || 'Efectivo'}
+                          </div>
+                          <span className="inline-block mt-0.5 font-mono text-[10px] bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded font-bold">
+                            {itemsCount} {itemsCount === 1 ? 'art.' : 'arts.'}
                           </span>
-                          <div className="text-gray-700 font-semibold mt-1">{venta.metodo_pago || 'Efectivo'}</div>
-                          {(venta.metodo_pago === 'Crédito Empleado' || venta.nombre_empleado_deudor) && (
-                            <div className="text-[10px] font-bold text-purple-700 mt-0.5">
-                              Emp: {venta.nombre_empleado_deudor || venta.nombre_cliente || 'Empleado'}
-                            </div>
-                          )}
                         </td>
-                        <td className="px-3 py-2.5 whitespace-normal min-w-[200px] max-w-[290px] break-words leading-snug text-gray-600 text-xs" title={itemsSummary}>
-                          {Array.isArray(venta.items) && venta.items.length > 0 ? (
-                            <div className="space-y-1">
-                              {venta.items.map((it, idx) => (
-                                <div key={idx} className="leading-snug">
-                                  <span className="font-medium text-gray-700">
-                                    {it.cantidad ?? it.qty ?? 1}x {it.name || it.nombre || 'Prod'}
-                                  </span>
-                                  {it.detalle_servicio && (
-                                    <span className="block text-[11px] text-indigo-700 italic leading-snug">
-                                      ↳ {it.detalle_servicio}
-                                    </span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            'Sin detalles'
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-[11px] font-mono whitespace-nowrap">
-                          {b.productos > 0 && <span className="block text-amber-800">Rep: C$ {b.productos.toFixed(2)}</span>}
-                          {b.serviciosTaller > 0 && <span className="block text-indigo-700">Taller: C$ {b.serviciosTaller.toFixed(2)}</span>}
-                          {b.serviciosGenerales > 0 && <span className="block text-sky-700">Otros: C$ {b.serviciosGenerales.toFixed(2)}</span>}
-                        </td>
-                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                          <div className={`font-black font-mono text-sm ${isAnulada ? 'text-rose-500 line-through' : 'text-blue-700'}`}>
+                        <td className="px-2.5 py-2 text-right whitespace-nowrap">
+                          <div className={`font-black font-mono text-xs sm:text-sm ${isAnulada ? 'text-rose-500 line-through' : 'text-blue-700'}`}>
                             C$ {Number(venta.total || 0).toFixed(2)}
                           </div>
-                          {isAnulada ? (
-                            <div className="mt-1 flex flex-col items-end gap-0.5">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full font-black text-[10px] bg-rose-100 text-rose-800 border border-rose-200">
+                          <div className="mt-0.5">
+                            {isAnulada ? (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0 rounded-full font-black text-[10px] bg-rose-100 text-rose-800 border border-rose-200"
+                                title={venta.motivo_anulacion ? `Motivo: ${venta.motivo_anulacion}` : 'Anulada'}
+                              >
                                 ANULADA
                               </span>
-                              {venta.motivo_anulacion && (
-                                <span className="text-[10px] text-rose-700 italic max-w-[160px] truncate" title={`Por: ${venta.anulada_por || 'Admin'} — ${venta.motivo_anulacion}`}>
-                                  {venta.motivo_anulacion}
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full font-bold text-[10px] bg-emerald-100 text-emerald-800 mt-1">
-                              {venta.estado || 'Completado'}
-                            </span>
-                          )}
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0 rounded-full font-bold text-[10px] bg-emerald-100 text-emerald-800">
+                                {venta.estado || 'Completado'}
+                              </span>
+                            )}
+                          </div>
                         </td>
-                        <td className="px-3 py-2.5 text-center sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
-                          {isAdminOrSuper && !isAnulada ? (
+                        <td className="px-2.5 py-2 text-center whitespace-nowrap">
+                          <div className="inline-flex items-center justify-center gap-1">
                             <button
-                              onClick={() => handleDeleteVenta(venta)}
-                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                              title="Anular Factura (requiere motivo)"
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedVentaDetail(venta);
+                              }}
+                              className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              title="Ver detalle completo de la factura"
                             >
-                              <Trash2 size={16} />
+                              <Eye size={13} />
+                              Detalle
                             </button>
-                          ) : (
-                            <span className="text-[10px] text-gray-300 font-mono">{isAnulada ? 'Anul.' : '—'}</span>
-                          )}
+                            {isAdminOrSuper && !isAnulada && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteVenta(venta);
+                                }}
+                                className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                title="Anular Factura (requiere motivo)"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -633,27 +628,27 @@ export default function Reportes() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm whitespace-nowrap">
-              <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-100 text-xs uppercase">
+            <table className="w-full text-left text-xs whitespace-nowrap">
+              <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="p-4">Turno</th>
-                  <th className="p-4">Apertura / Cierre</th>
-                  <th className="p-4">Cajero</th>
-                  <th className="p-4">Sucursal</th>
-                  <th className="p-4 text-right">Fondo Inicial</th>
-                  <th className="p-4 text-right">Ventas Efectivo</th>
-                  <th className="p-4 text-right">Salidas Gerencia</th>
-                  <th className="p-4 text-right">Efectivo Teórico</th>
-                  <th className="p-4 text-right">Físico Contado</th>
-                  <th className="p-4 text-center">Cuadre / Dif</th>
-                  <th className="p-4 text-center">Estado</th>
-                  <th className="p-4 text-center">Acciones</th>
+                  <th className="px-2.5 py-2">Turno</th>
+                  <th className="px-2.5 py-2">Apertura / Cierre</th>
+                  <th className="px-2.5 py-2">Cajero</th>
+                  <th className="px-2.5 py-2">Sucursal</th>
+                  <th className="px-2.5 py-2 text-right">Fondo Inicial</th>
+                  <th className="px-2.5 py-2 text-right">Ventas Efectivo</th>
+                  <th className="px-2.5 py-2 text-right">Salidas Gerencia</th>
+                  <th className="px-2.5 py-2 text-right">Efectivo Teórico</th>
+                  <th className="px-2.5 py-2 text-right">Físico Contado</th>
+                  <th className="px-2.5 py-2 text-center">Cuadre / Dif</th>
+                  <th className="px-2.5 py-2 text-center">Estado</th>
+                  <th className="px-2.5 py-2 text-center">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {filteredTurnos.length === 0 ? (
                   <tr>
-                    <td colSpan="12" className="p-8 text-center text-gray-400">
+                    <td colSpan="12" className="p-6 text-center text-gray-400">
                       No hay turnos de caja registrados para esta sucursal.
                     </td>
                   </tr>
@@ -681,13 +676,13 @@ export default function Reportes() {
 
                     return (
                       <tr key={turno.id} className="hover:bg-gray-50 transition-colors">
-                        <td className="p-4 font-mono font-black text-gray-800">
+                        <td className="px-2.5 py-2 font-mono font-black text-gray-800">
                           {turno.numero_turno || (turno.id?.startsWith('-') ? 'TURNO' : turno.id)}
                           {turno.codigo_caja && (
                             <span className="block text-[10px] font-bold text-gray-400">{turno.codigo_caja}</span>
                           )}
                         </td>
-                        <td className="p-4 text-xs text-gray-600">
+                        <td className="px-2.5 py-2 text-xs text-gray-600">
                           <div>
                             <strong>Ap:</strong> {turno.fecha_apertura ? formatDateTimeNI(turno.fecha_apertura) : 'N/A'}
                           </div>
@@ -697,33 +692,33 @@ export default function Reportes() {
                             </div>
                           )}
                         </td>
-                        <td className="p-4 text-xs font-bold text-gray-800 break-words max-w-[140px]">
+                        <td className="px-2.5 py-2 text-xs font-bold text-gray-800 break-words max-w-[140px]">
                           {turno.cajero_nombre || 'Cajero'}
                         </td>
-                        <td className="p-4 text-gray-600">
+                        <td className="px-2.5 py-2 text-gray-600">
                           <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-xs font-semibold">
                             {formatSucursalLabel(turno.sucursal, sucursalesList)}
                           </span>
                         </td>
-                        <td className="p-4 text-right font-mono text-xs text-gray-700">
+                        <td className="px-2.5 py-2 text-right font-mono text-xs text-gray-700">
                           C$ {Number(turno.total_inicial_cordobas || 0).toFixed(2)}
                         </td>
-                        <td className="p-4 text-right font-mono text-xs font-bold text-emerald-700">
+                        <td className="px-2.5 py-2 text-right font-mono text-xs font-bold text-emerald-700">
                           <div>+ C$ {liveVentasEf.toFixed(2)}</div>
                           {totalIngEf > 0 && (
                             <div className="text-[10px] text-teal-700 font-semibold">+ C$ {totalIngEf.toFixed(2)} abonos</div>
                           )}
                         </td>
-                        <td className="p-4 text-right font-mono text-xs font-bold text-rose-700">
+                        <td className="px-2.5 py-2 text-right font-mono text-xs font-bold text-rose-700">
                           - C$ {totalSalEf.toFixed(2)}
                         </td>
-                        <td className="p-4 text-right font-mono text-xs font-bold text-slate-800">
+                        <td className="px-2.5 py-2 text-right font-mono text-xs font-bold text-slate-800">
                           C$ {esperadoFinal.toFixed(2)}
                         </td>
-                        <td className="p-4 text-right font-mono text-xs font-black text-blue-900">
+                        <td className="px-2.5 py-2 text-right font-mono text-xs font-black text-blue-900">
                           {isClosed ? `C$ ${Number(turno.total_contado_cordobas || 0).toFixed(2)}` : 'En curso'}
                         </td>
-                        <td className="p-4 text-center">
+                        <td className="px-2.5 py-2 text-center">
                           {!isClosed ? (
                             <span className="text-xs text-gray-400 italic">Abierta</span>
                           ) : Math.abs(dif) < 0.01 ? (
@@ -740,14 +735,14 @@ export default function Reportes() {
                             </span>
                           )}
                         </td>
-                        <td className="p-4 text-center">
-                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-bold text-xs ${
+                        <td className="px-2.5 py-2 text-center">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full font-bold text-[11px] ${
                             isClosed ? 'bg-gray-100 text-gray-800' : 'bg-emerald-100 text-emerald-800 animate-pulse'
                           }`}>
                             {turno.estado || 'Abierta'}
                           </span>
                         </td>
-                        <td className="p-4 text-center">
+                        <td className="px-2.5 py-2 text-center">
                           <div className="flex items-center justify-center gap-1.5">
                             <button
                               type="button"
@@ -846,6 +841,269 @@ export default function Reportes() {
           rightText={formatSucursalLabel(filtroSucursal, sucursalesList)}
         />
       )}
+
+      {/* MODAL DETALLE COMPLETO DE FACTURA */}
+      {selectedVentaDetail && (() => {
+        const v = selectedVentaDetail;
+        const isAnulada = v.estado === 'Anulada';
+        const folio = v.numero_factura || (v.id ? v.id.substring(Math.max(0, v.id.length - 6)).toUpperCase() : 'FACTURA');
+        const items = Array.isArray(v.items) ? v.items : [];
+        const breakdown = getSaleBreakdown(v);
+        const total = Number(v.total || 0);
+        const descuentoTotal = Number(v.descuento_total ?? v.descuento ?? 0);
+        const subtotalDoc = Number(v.subtotal ?? (descuentoTotal > 0 ? total + descuentoTotal : total));
+
+        return (
+          <div
+            className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in duration-200 overflow-hidden"
+            onClick={() => setSelectedVentaDetail(null)}
+          >
+            <div
+              className="bg-white rounded-2xl w-full max-w-[95vw] sm:max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header oscuro compacto */}
+              <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="font-mono font-black text-sm sm:text-base">{folio}</span>
+                  {isAnulada ? (
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/40">
+                      ANULADA
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
+                      {v.estado || 'Completado'}
+                    </span>
+                  )}
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-500/20 text-blue-200 border border-blue-400/30">
+                    {formatSucursalLabel(v.sucursal, sucursalesList)}
+                  </span>
+                  <span className="text-[11px] text-slate-300 font-medium">
+                    {v.fecha ? formatDateTimeNI(v.fecha) : 'Sin fecha'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedVentaDetail(null)}
+                  className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0"
+                  title="Cerrar"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Cuerpo con scroll */}
+              <div className="p-3 sm:p-4 overflow-y-auto space-y-3 flex-1">
+                {isAnulada && (
+                  <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3 py-2 text-xs space-y-0.5">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <AlertTriangle size={14} className="shrink-0" />
+                      Factura Anulada
+                    </div>
+                    {v.motivo_anulacion && (
+                      <div><strong>Motivo:</strong> {v.motivo_anulacion}</div>
+                    )}
+                    {(v.anulada_por || v.fecha_anulacion) && (
+                      <div className="text-[11px] text-rose-700">
+                        {v.anulada_por && <span><strong>Por:</strong> {v.anulada_por}</span>}
+                        {v.anulada_por && v.fecha_anulacion && <span> • </span>}
+                        {v.fecha_anulacion && <span>{formatDateTimeNI(v.fecha_anulacion)}</span>}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Metadatos en grid compacto */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Cliente</div>
+                    <div className="font-bold text-slate-800 break-words">
+                      {v.nombre_cliente || 'CLIENTE DE MOSTRADOR'}
+                    </div>
+                    {(v.metodo_pago === 'Crédito Empleado' || v.nombre_empleado_deudor) && (
+                      <span className="inline-block mt-0.5 text-[10px] font-bold bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">
+                        Emp: {v.nombre_empleado_deudor || v.nombre_cliente || 'Empleado'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Cajero / Turno</div>
+                    <div className="font-bold text-slate-800 break-words">{v.cajero || 'Caja POS'}</div>
+                    {v.numero_turno && (
+                      <div className="font-mono text-[10px] font-bold text-purple-700 mt-0.5">
+                        {v.numero_turno} {v.codigo_caja ? `(${v.codigo_caja})` : ''}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Método de Pago</div>
+                    <div className="font-bold text-slate-800">{v.metodo_pago || 'Efectivo'}</div>
+                    {(v.nombre_cuenta_bancaria || v.referencia_bancaria) && (
+                      <div className="text-[10px] text-blue-700 font-medium break-words mt-0.5">
+                        {v.nombre_cuenta_bancaria || 'Banco'}
+                        {v.referencia_bancaria ? ` (Ref: ${v.referencia_bancaria})` : ''}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Mecánico</div>
+                    <div className="font-bold text-slate-800 break-words">
+                      {v.nombre_mecanico || 'No aplica'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Tabla completa de artículos y servicios */}
+                <div className="border border-gray-200 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
+                        <tr>
+                          <th className="px-2.5 py-2">Tipo</th>
+                          <th className="px-2.5 py-2">Producto / Servicio</th>
+                          <th className="px-2.5 py-2 text-center">Cant.</th>
+                          <th className="px-2.5 py-2 text-right">P. Unit.</th>
+                          <th className="px-2.5 py-2 text-right">Desc.</th>
+                          <th className="px-2.5 py-2 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {items.length === 0 ? (
+                          <tr>
+                            <td colSpan="6" className="p-4 text-center text-gray-400">
+                              Esta factura no tiene detalle de artículos guardado.
+                            </td>
+                          </tr>
+                        ) : (
+                          items.map((it, idx) => {
+                            const isService = it.type === 'servicio' || it.tipo === 'servicio';
+                            const qty = Number(it.cantidad ?? it.qty ?? 1);
+                            const desc = Number(it.descuento ?? it.discount ?? 0);
+                            const rawSub = it.subtotal !== undefined && it.subtotal !== null ? Number(it.subtotal) : null;
+                            const unitPrice = it.precio_unitario !== undefined && it.precio_unitario !== null
+                              ? Number(it.precio_unitario)
+                              : (it.price !== undefined && it.price !== null
+                                  ? Number(it.price)
+                                  : (qty > 0 && rawSub !== null ? (rawSub + desc) / qty : 0));
+                            const lineSub = rawSub !== null
+                              ? rawSub
+                              : Math.max(0, Math.round((qty * unitPrice - desc) * 100) / 100);
+                            const code = it.codigo_visible || it.sku || it.codigo || it.code || '';
+
+                            return (
+                              <tr key={idx} className="hover:bg-slate-50">
+                                <td className="px-2.5 py-2 whitespace-nowrap">
+                                  {isService ? (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">
+                                      <Wrench size={10} /> Servicio
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">
+                                      <Package size={10} /> Repuesto
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2 min-w-[180px]">
+                                  <div className="font-semibold text-gray-800">
+                                    {code && <span className="font-mono text-[10px] text-gray-400 mr-1.5">{code}</span>}
+                                    {it.name || it.nombre || 'Producto / Servicio'}
+                                  </div>
+                                  {it.detalle_servicio && (
+                                    <div className="text-[11px] text-indigo-700 italic mt-0.5">
+                                      ↳ {it.detalle_servicio}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2 text-center font-mono font-bold text-gray-700 whitespace-nowrap">
+                                  {qty}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono text-gray-700 whitespace-nowrap">
+                                  C$ {unitPrice.toFixed(2)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono whitespace-nowrap">
+                                  {desc > 0 ? <span className="text-rose-600">- C$ {desc.toFixed(2)}</span> : <span className="text-gray-300">—</span>}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono font-bold text-gray-900 whitespace-nowrap">
+                                  C$ {lineSub.toFixed(2)}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Resumen por rubro y total */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {breakdown.productos > 0 && (
+                      <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-lg font-bold font-mono">
+                        Repuestos: C$ {breakdown.productos.toFixed(2)}
+                      </span>
+                    )}
+                    {breakdown.serviciosTaller > 0 && (
+                      <span className="bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-lg font-bold font-mono">
+                        Serv. Taller: C$ {breakdown.serviciosTaller.toFixed(2)}
+                      </span>
+                    )}
+                    {breakdown.serviciosGenerales > 0 && (
+                      <span className="bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-lg font-bold font-mono">
+                        Otros Serv.: C$ {breakdown.serviciosGenerales.toFixed(2)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 ml-auto text-xs">
+                    {descuentoTotal > 0 && (
+                      <>
+                        <span className="text-gray-500 font-mono">
+                          Subtotal: <strong className="text-gray-700">C$ {subtotalDoc.toFixed(2)}</strong>
+                        </span>
+                        <span className="text-rose-600 font-mono font-bold">
+                          Desc: - C$ {descuentoTotal.toFixed(2)}
+                        </span>
+                      </>
+                    )}
+                    <div className="text-right">
+                      <span className="text-[10px] font-bold uppercase text-gray-500 mr-1.5">Total</span>
+                      <span className={`font-mono font-black text-base ${isAnulada ? 'text-rose-500 line-through' : 'text-blue-700'}`}>
+                        C$ {total.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer compacto */}
+              <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  {isAdminOrSuper && !isAnulada && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await handleDeleteVenta(v);
+                        if (ok) setSelectedVentaDetail(null);
+                      }}
+                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Trash2 size={14} />
+                      Anular Factura
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedVentaDetail(null)}
+                  className="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL AUDITORÍA DE MOVIMIENTOS DEL TURNO */}
       {selectedTurnoAudit && (
