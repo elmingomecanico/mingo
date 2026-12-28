@@ -75,6 +75,28 @@
       "$eventId": {
         ".write": "auth != null && !data.exists()"
       }
+    },
+
+    "usuarios_auth": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "cxc": {
+      "$cxcId": {
+        ".validate": "newData.child('saldo_pendiente').isNumber() ? newData.child('saldo_pendiente').val() >= -0.01 : true"
+      }
+    },
+    "cxp": {
+      "$cxpId": {
+        ".validate": "newData.child('saldo_pendiente').isNumber() ? newData.child('saldo_pendiente').val() >= -0.01 : true"
+      }
+    },
+    "deudas_empleados": {
+      "$deudaId": {
+        ".validate": "newData.child('saldo_pendiente').isNumber() ? newData.child('saldo_pendiente').val() >= -0.01 : true"
+      }
     }
   }
 }

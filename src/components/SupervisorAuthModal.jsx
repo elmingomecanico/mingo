@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Lock, X, AlertCircle, UserCheck } from 'lucide-react';
 import { ref, onValue, get } from 'firebase/database';
 import { rtdb } from '../firebase';
+import { verifyCredentialsInSecondaryAuth } from '../utils/authBridge';
 
 export default function SupervisorAuthModal({
   isOpen,
@@ -61,17 +62,32 @@ export default function SupervisorAuthModal({
           u &&
           u.estado === 'Activo' &&
           (u.rol === 'SuperAdmin' || u.rol === 'Administrador') &&
-          u.usuario === usernameClean &&
-          u.password === passClean
+          u.usuario === usernameClean
         );
       });
 
       if (!foundKey) {
-        setError('Contraseña incorrecta o el usuario no tiene permisos de Administrador/SuperAdmin.');
+        setError('Usuario no encontrado o sin permisos de Administrador/SuperAdmin.');
         return;
       }
 
       const authData = users[foundKey];
+      let authorized = false;
+
+      // Validación principal vía Firebase Auth (app secundaria aislada, no cierra sesión del cajero)
+      if (authData.auth_uid) {
+        const fbCheck = await verifyCredentialsInSecondaryAuth(usernameClean, passClean);
+        authorized = Boolean(fbCheck.ok && fbCheck.uid);
+      } else {
+        // Fallback temporal únicamente para cuentas heredadas aún no vinculadas a Firebase Auth
+        authorized = authData.password === passClean;
+      }
+
+      if (!authorized) {
+        setError('Contraseña incorrecta o el usuario no tiene permisos de Administrador/SuperAdmin.');
+        return;
+      }
+
       setPassword('');
       setError('');
       onAuthorized({

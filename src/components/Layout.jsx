@@ -15,7 +15,7 @@ import logoIcon from '../assets/logo-icon.jpg';
 import FirebaseHealthBanner from './FirebaseHealthBanner';
 import SucursalGate from './SucursalGate';
 import TableScrollDock from './TableScrollDock';
-import { getDefaultRouteForUser } from '../utils/routePermissions';
+import { getDefaultRouteForUser, hasRoutePermission, isExecutiveUser } from '../utils/routePermissions';
 
 const isMenuItemActive = (item, pathname, currentTab) => {
   const [itemPath, itemQuery] = item.path.split('?');
@@ -54,7 +54,7 @@ export default function Layout({ children }) {
   const [pendingDeliveriesCount, setPendingDeliveriesCount] = useState(0);
   const mainScrollRef = React.useRef(null);
 
-  const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
+  const isAdminOrSuper = isExecutiveUser(user);
   const currentTab = useMemo(() => new URLSearchParams(location.search).get('tab'), [location.search]);
 
   const toggleSidebarCollapsed = () => {
@@ -209,17 +209,8 @@ export default function Layout({ children }) {
     });
   };
 
-  // Función para verificar permiso
-  const hasPermission = (perm) => {
-    if (!user) return false;
-    if (perm === 'PUBLICO') return true;
-    if (user.rol === 'SuperAdmin') return true;
-    if (perm === 'VER_TALLER' && user.funcion === 'Mecánico') return true;
-    if (perm === 'VER_CONTABILIDAD' && (user.permisos?.includes('VER_CONTABILIDAD') || user.permisos?.includes('VER_CXP') || user.permisos?.includes('VER_REPORTES'))) return true;
-    if (perm === 'VER_CXP' && (user.permisos?.includes('VER_CXP') || user.permisos?.includes('VER_CONTABILIDAD'))) return true;
-    if (perm === 'VER_MOVIMIENTOS' && (user.permisos?.includes('VER_COMPRAS') || user.permisos?.includes('VER_INVENTARIO'))) return true;
-    return user.permisos && user.permisos.includes(perm);
-  };
+  // Función para verificar permiso (centralizada con App.jsx)
+  const hasPermission = (perm) => hasRoutePermission(user, perm);
 
   // Título y sección activa para el Topbar unificado
   const activeMeta = useMemo(() => {

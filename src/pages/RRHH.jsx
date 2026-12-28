@@ -492,6 +492,36 @@ export default function RRHH() {
 
       await update(ref(rtdb, `usuarios/${selectedExpediente.id}`), updateData);
 
+      // Sincronizar cuenta de acceso y rol por UID si el colaborador ya está vinculado
+      const targetUsername = updateData.usuario || selectedExpediente.usuario || '';
+      if (formExpediente.password && formExpediente.password.trim() && targetUsername) {
+        try {
+          const authRes = await provisionUserInSecondaryAuth(targetUsername, formExpediente.password.trim());
+          if (authRes.ok && authRes.uid) {
+            await update(ref(rtdb, `usuarios/${selectedExpediente.id}`), {
+              auth_uid: authRes.uid,
+              auth_email: authRes.email,
+              auth_migrated_at: new Date().toISOString()
+            });
+            update(ref(rtdb, `usuarios_auth/${authRes.uid}`), {
+              rol: updateData.rol || '',
+              estado: updateData.estado || 'Activo',
+              user_id: selectedExpediente.id,
+              actualizado_en: new Date().toISOString()
+            }).catch(() => {});
+          }
+        } catch (authErr) {
+          console.warn('No se pudo actualizar cuenta de acceso:', authErr);
+        }
+      } else if (selectedExpediente.auth_uid) {
+        update(ref(rtdb, `usuarios_auth/${selectedExpediente.auth_uid}`), {
+          rol: updateData.rol || '',
+          estado: updateData.estado || 'Activo',
+          user_id: selectedExpediente.id,
+          actualizado_en: new Date().toISOString()
+        }).catch(() => {});
+      }
+
       // Sincronizar asignación de caja en configuracion/cajas
       const previousCajaId = selectedExpediente.id_caja_asignada;
       if (previousCajaId && previousCajaId !== formExpediente.id_caja_asignada) {
@@ -622,6 +652,12 @@ export default function RRHH() {
             auth_email: authRes.email,
             auth_migrated_at: new Date().toISOString()
           });
+          update(ref(rtdb, `usuarios_auth/${authRes.uid}`), {
+            rol: payload.rol || '',
+            estado: payload.estado || 'Activo',
+            user_id: userId,
+            actualizado_en: new Date().toISOString()
+          }).catch(() => {});
         } else if (authRes.message) {
           console.warn('Revisión de cuenta de acceso:', authRes.message);
         }

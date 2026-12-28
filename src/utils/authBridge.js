@@ -179,6 +179,37 @@ export async function provisionUserInSecondaryAuth(username, rawPassword) {
 }
 
 /**
+ * Verifica credenciales de un supervisor (Administrador/SuperAdmin) usando una
+ * app secundaria aislada de Firebase Auth, sin alterar la sesión del cajero actual.
+ */
+export async function verifyCredentialsInSecondaryAuth(username, rawPassword) {
+  const email = toInternalAuthEmail(username);
+  if (!email || !rawPassword) {
+    return { ok: false, code: 'auth/missing-data', message: 'Usuario o contraseña vacíos' };
+  }
+
+  const secondaryApp =
+    getApps().find((a) => a.name === 'admin-provisioner') ||
+    initializeApp(auth.app.options, 'admin-provisioner');
+  const secondaryAuth = getAuth(secondaryApp);
+  const derivedPass = await deriveFirebasePassword(rawPassword);
+
+  try {
+    const cred = await signInWithEmailAndPassword(secondaryAuth, email, derivedPass);
+    const uid = cred.user.uid;
+    return { ok: true, uid, email };
+  } catch (err) {
+    return {
+      ok: false,
+      code: err?.code || 'auth/invalid-credential',
+      message: err?.message || 'Credenciales inválidas'
+    };
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+}
+
+/**
  * Obtiene el ID Token JWT actual de Firebase Auth para enviarlo en el header
  * Authorization: Bearer <token> hacia Cloudflare Pages Functions.
  */

@@ -158,6 +158,14 @@ export function AuthProvider({ children }) {
               }
             }
 
+            // Sincronizar mapa de roles por UID para futuras reglas RBAC en RTDB
+            update(ref(rtdb, `usuarios_auth/${fbAttempt.uid}`), {
+              rol: raw.rol || '',
+              estado: raw.estado || 'Activo',
+              user_id: userKey,
+              actualizado_en: new Date().toISOString()
+            }).catch(() => {});
+
             return finalizeLoginSession({
               id: userKey,
               ...raw,

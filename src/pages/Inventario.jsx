@@ -3,6 +3,7 @@ import { useSearchParams, Navigate } from 'react-router-dom';
 import { ref, onValue, set, push, update, remove, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { useAuth } from '../context/AuthContext';
+import { isExecutiveUser } from '../utils/routePermissions';
 import { 
   Search, Plus, Edit2, Trash2, Package, History, Maximize2, ScanBarcode, 
   Sliders, ShieldCheck, AlertTriangle, CheckCircle2, Percent, 
@@ -78,6 +79,7 @@ const DEFAULT_VISIBLE_COLS = CATALOG_COLUMNS.reduce((acc, col) => {
 }, {});
 
 export default function Inventario() {
+  const { user, sucursalActiva } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
     const t = searchParams.get('tab');
@@ -86,9 +88,12 @@ export default function Inventario() {
 
   useEffect(() => {
     const t = searchParams.get('tab');
-    const resolved = t && VALID_INVENTARIO_TABS.includes(t) ? t : 'catalogo';
+    let resolved = t && VALID_INVENTARIO_TABS.includes(t) ? t : 'catalogo';
+    if (resolved === 'politicas' && !isExecutiveUser(user)) {
+      resolved = 'catalogo';
+    }
     if (resolved !== activeTab) setActiveTab(resolved);
-  }, [searchParams]);
+  }, [searchParams, user]);
 
   const handleTabChange = (nextTab) => {
     setActiveTab(nextTab);
@@ -142,7 +147,6 @@ export default function Inventario() {
 
   const activeConfigurableColCount = CATALOG_COLUMNS.filter(c => visibleCols[c.key]).length;
   const visibleColCount = 2 + activeConfigurableColCount;
-  const { user, sucursalActiva } = useAuth();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [showInactivos, setShowInactivos] = useState(false);
   const [sucursal, setSucursal] = useState(sucursalActiva || 'SUC-01');

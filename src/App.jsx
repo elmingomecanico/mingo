@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import { ConfirmProvider } from './context/ConfirmContext'
 import Layout from './components/Layout'
 import { isChunkLoadError, clearAppCachesAndReload } from './utils/chunkRecovery'
-import { isExecutiveUser, getDefaultRouteForUser } from './utils/routePermissions'
+import { isExecutiveUser, hasRoutePermission, getDefaultRouteForUser } from './utils/routePermissions'
 import { APP_FEATURE_FLAGS } from './config/appConfig'
 
 function lazyWithRetry(importer) {
@@ -151,15 +151,8 @@ function AppRouter() {
     return <PageFallback />;
   }
 
-  // Función para validar permiso
-  const hasPermission = (perm) => {
-    if (!user) return false;
-    if (user.rol === 'SuperAdmin') return true;
-    if (perm === 'VER_TALLER' && user.funcion === 'Mecánico') return true;
-    if (perm === 'VER_CONTABILIDAD' && (user.permisos?.includes('VER_CONTABILIDAD') || user.permisos?.includes('VER_CXP') || user.permisos?.includes('VER_REPORTES'))) return true;
-    if (perm === 'VER_MOVIMIENTOS' && (user.permisos?.includes('VER_COMPRAS') || user.permisos?.includes('VER_INVENTARIO'))) return true;
-    return user.permisos && user.permisos.includes(perm);
-  };
+  // Función para validar permiso (centralizada con Layout.jsx)
+  const hasPermission = (perm) => hasRoutePermission(user, perm);
 
   const ProtectedRoute = ({ children, perm, adminOnly = false }) => {
     if (!user) {

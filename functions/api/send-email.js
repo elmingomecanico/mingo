@@ -35,13 +35,28 @@ export async function onRequestPost(context) {
     const body = await request.json();
 
     const to = (body.to || env.NOTIFICATION_EMAIL || 'elmingomecanico@gmail.com').trim();
+    const allowlistRaw = String(env.ALLOWED_EMAIL_RECIPIENTS || env.NOTIFICATION_EMAIL || '').trim();
+    if (allowlistRaw) {
+      const allowedList = allowlistRaw
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+      if (allowedList.length > 0 && !allowedList.includes(to.toLowerCase())) {
+        return new Response(
+          JSON.stringify({ ok: false, message: 'Destinatario no autorizado por configuración del servidor.' }),
+          { status: 403, headers: corsHeaders }
+        );
+      }
+    }
+
     const subject = (body.subject || 'Notificación ERP Taller El Mingo').trim();
     const html = body.html || `<p>${body.text || 'Movimiento registrado en el sistema ERP.'}</p>`;
     const text = body.text || subject;
     const fromName = (body.fromName || 'ERP Taller El Mingo').trim();
 
     const provider = body.provider || '';
-    const webhookUrl = (body.webhookUrl || env.APPS_SCRIPT_EMAIL_URL || '').trim();
+    // Priorizar secretos del servidor (env) sobre cualquier valor enviado por el cliente
+    const webhookUrl = (env.APPS_SCRIPT_EMAIL_URL || body.webhookUrl || '').trim();
     if (webhookUrl && !isAllowedWebhookUrl(webhookUrl)) {
       return new Response(
         JSON.stringify({ ok: false, message: 'URL de webhook no permitida. Solo se aceptan direcciones de https://script.google.com/.' }),
@@ -50,15 +65,15 @@ export async function onRequestPost(context) {
     }
 
     const resendKey = (
+      env.RESEND_API_KEY ||
       (provider === 'resend' ? body.apiKey : '') ||
       (body.apiKey && body.apiKey.startsWith('re_') ? body.apiKey : '') ||
-      env.RESEND_API_KEY ||
       ''
     ).trim();
     const brevoKey = (
+      env.BREVO_API_KEY ||
       (provider === 'brevo' ? body.apiKey : '') ||
       (body.apiKey && body.apiKey.startsWith('xkeysib-') ? body.apiKey : '') ||
-      env.BREVO_API_KEY ||
       ''
     ).trim();
 
