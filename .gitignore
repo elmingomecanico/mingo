@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Database exports and local sensitive dumps
+*-export.json
+firebase-debug.log

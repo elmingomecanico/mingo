@@ -35,7 +35,7 @@ export default function OrdenesTrabajo() {
 
   useEffect(() => {
     // Si el usuario logueado es mecánico, auto-filtramos por su ID
-    if (user.funcion === 'Mecánico') {
+    if (user?.funcion === 'Mecánico') {
       setMecanicoFilter(user.id);
     }
   }, [user]);
@@ -88,6 +88,11 @@ export default function OrdenesTrabajo() {
     try {
       const targetOt = ordenes.find(o => o.id === id);
       if (!targetOt) return;
+
+      if (!isAdminOrSuper && targetOt.id_mecanico && targetOt.id_mecanico !== user?.id) {
+        toast.error('Solo el mecánico asignado o un Administrador/SuperAdmin puede cambiar el estado de esta orden.');
+        return;
+      }
 
       if (targetOt.estado === 'Cancelada') {
         toast.error('Esta orden está cancelada y no puede reactivarse.');

@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ref, onValue, push, set, runTransaction } from 'firebase/database';
+import { ref, onValue, push, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { ArrowRight, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import TokenizedSearchSelect from '../TokenizedSearchSelect';
 import { notifyMovementByEmail } from '../../utils/emailNotificationService';
-import { logSystemAudit } from '../../utils/integrityService';
+import { buildAuditRecord } from '../../utils/integrityService';
 import { formatDateTimeNI, formatSucursalLabel } from '../../utils/dateUtils';
 
 export default function AjusteCruceManager({
@@ -98,72 +98,75 @@ export default function AjusteCruceManager({
       const usuarioNombre = user?.nombre_completo || user?.usuario || 'Sistema';
       const codOrigen = prodOrigen.codigo_visible || prodOrigen.codigo || prodOrigen.id;
       const codDestino = prodDestino.codigo_visible || prodDestino.codigo || prodDestino.id;
-      const cruceRef = push(ref(rtdb, 'cruces_inventario'));
-      const folio = `CRU-${cruceRef.key.slice(-5).toUpperCase()}`;
+      const cruceKey = push(ref(rtdb, 'cruces_inventario')).key;
+      const k1Key = push(ref(rtdb, 'kardex')).key;
+      const k2Key = push(ref(rtdb, 'kardex')).key;
+      const folio = `CRU-${cruceKey.slice(-5).toUpperCase()}`;
       const detalleTxt = `Cruce ${codOrigen} → ${codDestino}${referencia.trim() ? ` (Ref: ${referencia.trim()})` : ''}. ${motivo.trim()}`;
 
-      await set(cruceRef, {
-        id: cruceRef.key,
-        folio,
-        fecha: nowIso,
-        sucursal,
-        cantidad: qtyNum,
-        referencia: referencia.trim(),
-        motivo: motivo.trim(),
-        usuario: usuarioNombre,
-        origen_id: prodOrigen.id,
-        origen_codigo: codOrigen,
-        origen_nombre: prodOrigen.name || prodOrigen.nombre || '',
-        origen_antes: oPrev,
-        origen_despues: oNext,
-        destino_id: prodDestino.id,
-        destino_codigo: codDestino,
-        destino_nombre: prodDestino.name || prodDestino.nombre || '',
-        destino_antes: dPrev,
-        destino_despues: dNext
-      });
-
-      const k1 = push(ref(rtdb, 'kardex'));
-      await set(k1, {
-        fecha: nowIso,
-        sucursal,
-        id_producto: prodOrigen.id,
-        codigo_visible: codOrigen,
-        nombre_producto: prodOrigen.name || prodOrigen.nombre || '',
-        tipo: 'AJUSTE_CRUCE_SALIDA',
-        cantidad: -qtyNum,
-        stock_anterior: oPrev,
-        stock_resultante: oNext,
-        referencia: folio,
-        detalle: `Ajuste por Cruce (-): ${detalleTxt}`,
-        usuario: usuarioNombre
-      });
-
-      const k2 = push(ref(rtdb, 'kardex'));
-      await set(k2, {
-        fecha: nowIso,
-        sucursal,
-        id_producto: prodDestino.id,
-        codigo_visible: codDestino,
-        nombre_producto: prodDestino.name || prodDestino.nombre || '',
-        tipo: 'AJUSTE_CRUCE_ENTRADA',
-        cantidad: qtyNum,
-        stock_anterior: dPrev,
-        stock_resultante: dNext,
-        referencia: folio,
-        detalle: `Ajuste por Cruce (+): ${detalleTxt}`,
-        usuario: usuarioNombre
-      });
-
-      await logSystemAudit({
+      const audit = buildAuditRecord({
         modulo: 'Inventario',
         accion: 'AJUSTE_CRUCE',
-        entidadId: cruceRef.key,
+        entidadId: cruceKey,
         referencia: folio,
         sucursal,
         usuario: usuarioNombre,
         motivo: motivo.trim(),
         resumen: `Cruce de ${qtyNum} unid.: ${codOrigen} (${oPrev}→${oNext}) hacia ${codDestino} (${dPrev}→${dNext}).`
+      });
+
+      await update(ref(rtdb), {
+        [`cruces_inventario/${cruceKey}`]: {
+          id: cruceKey,
+          folio,
+          fecha: nowIso,
+          sucursal,
+          cantidad: qtyNum,
+          referencia: referencia.trim(),
+          motivo: motivo.trim(),
+          usuario: usuarioNombre,
+          origen_id: prodOrigen.id,
+          origen_codigo: codOrigen,
+          origen_nombre: prodOrigen.name || prodOrigen.nombre || '',
+          origen_antes: oPrev,
+          origen_despues: oNext,
+          destino_id: prodDestino.id,
+          destino_codigo: codDestino,
+          destino_nombre: prodDestino.name || prodDestino.nombre || '',
+          destino_antes: dPrev,
+          destino_despues: dNext
+        },
+        [`kardex/${k1Key}`]: {
+          id: k1Key,
+          fecha: nowIso,
+          id_sucursal: sucursal,
+          id_producto: prodOrigen.id,
+          codigo_visible: codOrigen,
+          nombre_producto: prodOrigen.name || prodOrigen.nombre || '',
+          tipo_movimiento: 'Salida por Ajuste',
+          cantidad: Math.abs(qtyNum),
+          stock_anterior: oPrev,
+          stock_nuevo: oNext,
+          id_referencia: folio,
+          motivo: `Ajuste por Cruce (-): ${detalleTxt}`,
+          usuario: usuarioNombre
+        },
+        [`kardex/${k2Key}`]: {
+          id: k2Key,
+          fecha: nowIso,
+          id_sucursal: sucursal,
+          id_producto: prodDestino.id,
+          codigo_visible: codDestino,
+          nombre_producto: prodDestino.name || prodDestino.nombre || '',
+          tipo_movimiento: 'Entrada por Ajuste',
+          cantidad: Math.abs(qtyNum),
+          stock_anterior: dPrev,
+          stock_nuevo: dNext,
+          id_referencia: folio,
+          motivo: `Ajuste por Cruce (+): ${detalleTxt}`,
+          usuario: usuarioNombre
+        },
+        [`auditoria_sistema/${audit.key}`]: audit.record
       });
 
       notifyMovementByEmail({

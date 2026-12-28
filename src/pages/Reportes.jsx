@@ -15,6 +15,7 @@ import { useConfirm } from '../context/ConfirmContext';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, formatDateTimeNI } from '../utils/dateUtils';
 import { normalizePaymentMethod, recalculateTurnoTotals, mergeTurnoMovements } from '../utils/cashTurnoService';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
+import { APP_FEATURE_FLAGS } from '../config/appConfig';
 
 const VALID_REPORTES_TABS = ['gerencial', 'ventas', 'cierres', 'empleados'];
 
@@ -659,7 +660,7 @@ export default function Reportes() {
                     const liveVentasEf = isClosed
                       ? Number(turno.total_ventas_efectivo || 0)
                       : ventas
-                          .filter(v => v.id_turno === turno.id && normalizePaymentMethod(v.metodo_pago) === 'Efectivo')
+                          .filter(v => v && v.estado !== 'Anulada' && v.id_turno === turno.id && normalizePaymentMethod(v.metodo_pago) === 'Efectivo')
                           .reduce((s, v) => s + Number(v.total || 0), 0);
                     const mergedMovs = !isClosed
                       ? mergeTurnoMovements(turno.movimientos, movimientosCaja, turno.id)
@@ -764,7 +765,7 @@ export default function Reportes() {
                                 Acta
                               </button>
                             )}
-                            {isSuperAdmin && (
+                            {isSuperAdmin && APP_FEATURE_FLAGS.SHOW_DEV_TOOLS && (
                               <button
                                 type="button"
                                 onClick={async () => {

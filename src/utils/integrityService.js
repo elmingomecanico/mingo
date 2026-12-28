@@ -6,7 +6,7 @@ import { recalculateTurnoTotals } from './cashTurnoService';
 /**
  * Construye un registro normalizado para la bitácora inmutable `auditoria_sistema`.
  */
-const buildAuditRecord = ({
+export const buildAuditRecord = ({
   modulo = 'Sistema',
   accion = 'ACCION',
   entidadId = null,

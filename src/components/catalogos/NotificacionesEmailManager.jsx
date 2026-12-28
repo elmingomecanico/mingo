@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { DEFAULT_EMAIL_CONFIG, notifyMovementByEmail } from '../../utils/emailNotificationService';
+import { APP_FEATURE_FLAGS } from '../../config/appConfig';
 import { formatDateTimeNI, formatDateNI } from '../../utils/dateUtils';
 
 const APPS_SCRIPT_SNIPPET = `function doPost(e) {
@@ -191,22 +192,22 @@ export default function NotificacionesEmailManager({ user }) {
 
           <div>
             <label className="block text-xs font-bold text-gray-600 uppercase mb-1">
-              Proveedor de Envío (Plan Gratuito)
+              Proveedor de Envío
             </label>
             <select
               value={config.proveedor}
               onChange={(e) => setConfig({ ...config, proveedor: e.target.value })}
               className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-semibold outline-none focus:border-blue-500 bg-white cursor-pointer"
             >
-              <option value="apps_script">Google Apps Script (100% Gratis directo con Gmail)</option>
-              <option value="resend">Resend API (3,000 correos/mes gratis)</option>
-              <option value="brevo">Brevo API (300 correos/día gratis)</option>
+              <option value="apps_script">Gmail Directo</option>
+              <option value="resend">Resend</option>
+              <option value="brevo">Brevo</option>
             </select>
           </div>
         </div>
 
-        {/* Credencial según proveedor */}
-        {config.proveedor === 'apps_script' ? (
+        {/* Credencial según proveedor (detalles técnicos solo visibles en modo desarrollador) */}
+        {APP_FEATURE_FLAGS.SHOW_DEV_TOOLS && (config.proveedor === 'apps_script' ? (
           <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -263,7 +264,7 @@ export default function NotificacionesEmailManager({ user }) {
               También puedes configurarla como variable secreta en Cloudflare Pages (<code>{config.proveedor === 'resend' ? 'RESEND_API_KEY' : 'BREVO_API_KEY'}</code>).
             </p>
           </div>
-        )}
+        ))}
 
         {/* Eventos activos */}
         <div className="space-y-3">

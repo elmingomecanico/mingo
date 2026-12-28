@@ -761,6 +761,21 @@ export default function Compras() {
       return toast.error('Selecciona la cuenta bancaria desde la cual se realizó el pago.');
     }
 
+    // Prevenir factura de compra duplicada para el mismo proveedor
+    const normNumFac = numeroFactura.trim().toLowerCase();
+    const dupCompra = compras.find(
+      (c) =>
+        c &&
+        c.estado !== 'Anulada' &&
+        c.id_proveedor === selectedProveedor.value &&
+        String(c.numero_factura || '').trim().toLowerCase() === normNumFac
+    );
+    if (dupCompra) {
+      return toast.error(
+        `Ya existe una compra registrada con la factura "${numeroFactura.trim()}" para ${selectedProveedor.label}. Verifica antes de duplicar.`
+      );
+    }
+
     // Calcular compensación de custodia
     let compensadasTotal = 0;
     cart.forEach(item => {
@@ -796,7 +811,9 @@ export default function Compras() {
       const compraRef = push(ref(rtdb, 'compras'));
       const compraId = compraRef.key;
       const nowIso = new Date().toISOString();
-      const fechaFacturaIso = new Date(fechaFactura).toISOString();
+      const fechaFacturaIso = fechaFactura && !String(fechaFactura).includes('T')
+        ? new Date(`${fechaFactura}T12:00:00`).toISOString()
+        : new Date(fechaFactura).toISOString();
       const usuarioActual = user?.nombre_completo || user?.usuario || 'Compras';
 
       // 1. Aumentar Inventario atómicamente con runTransaction y capturar saldos exactos
@@ -1556,10 +1573,9 @@ export default function Compras() {
               <button
                 type="button"
                 onClick={() => {
-                  const num = productos.length + 1;
                   setNewProductForm({
                     name: searchProd.trim(),
-                    id: `PROD-${num.toString().padStart(4, '0')}`,
+                    id: '',
                     price: '',
                     cost: '',
                     cat: categorias[0] || 'Repuestos',
@@ -1588,10 +1604,9 @@ export default function Compras() {
                     <button
                       type="button"
                       onClick={() => {
-                        const num = productos.length + 1;
                         setNewProductForm({
                           name: searchProd.trim(),
-                          id: `PROD-${num.toString().padStart(4, '0')}`,
+                          id: '',
                           price: '',
                           cost: '',
                           cat: categorias[0] || 'Repuestos',

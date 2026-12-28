@@ -8,7 +8,7 @@ import {
   Receipt, CheckCircle2, AlertCircle, Clock, BookOpen
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { validateClienteDeletion, buildClienteMergePlan, executeClienteMerge } from '../utils/integrityService';
+import { validateClienteDeletion, buildClienteMergePlan, executeClienteMerge, logSystemAudit } from '../utils/integrityService';
 import { useAuth } from '../context/AuthContext';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import { useConfirm } from '../context/ConfirmContext';
@@ -193,11 +193,23 @@ export default function Clientes() {
         );
         return;
       }
+      const limiteNum = Number(formData.limite_credito);
+      const descNum = Number(formData.descuento_fijo);
+      if (isNaN(limiteNum) || limiteNum < 0) {
+        return toast.error('El límite de crédito no puede ser negativo');
+      }
+      if (isNaN(descNum) || descNum < 0 || descNum > 100) {
+        return toast.error('El descuento fijo debe estar entre 0% y 100%');
+      }
+      if (formData.credito_habilitado && limiteNum === 0) {
+        toast('Aviso: el crédito quedó habilitado con límite C$ 0.00.', { icon: '⚠️' });
+      }
     }
 
     setIsSubmitting(true);
     try {
       const itemRef = editingId ? ref(rtdb, `clientes/${editingId}`) : push(ref(rtdb, 'clientes'));
+      const targetId = editingId || itemRef.key;
       
       const payload = {
         nombre: formData.nombre.trim(),
@@ -205,9 +217,9 @@ export default function Clientes() {
         telefono1: formData.telefono1.trim(),
         telefono2: formData.telefono2.trim(),
         direccion: formData.direccion.trim(),
-        limite_credito: Number(formData.limite_credito) || 0,
+        limite_credito: Math.max(0, Number(formData.limite_credito) || 0),
         credito_habilitado: Boolean(formData.credito_habilitado),
-        descuento_fijo: Number(formData.descuento_fijo) || 0,
+        descuento_fijo: Math.min(100, Math.max(0, Number(formData.descuento_fijo) || 0)),
         descuento_metodos: formData.descuento_metodos || { ...defaultMetodosDescuento },
         regalia_observacion: formData.regalia_observacion.trim(),
         tipo_cliente: formData.tipo_cliente,
@@ -221,6 +233,16 @@ export default function Clientes() {
       } else {
         await update(itemRef, payload);
       }
+
+      logSystemAudit({
+        modulo: 'Clientes',
+        accion: editingId ? 'EDITAR_CLIENTE' : 'CREAR_CLIENTE',
+        entidadId: targetId,
+        referencia: payload.nombre,
+        sucursal: user?.id_sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Sistema',
+        resumen: `Cliente ${editingId ? 'actualizado' : 'creado'}: ${payload.nombre} (Crédito: ${payload.credito_habilitado ? `Sí, Lím. C$ ${payload.limite_credito}` : 'No'}, Desc: ${payload.descuento_fijo}%).`
+      }).catch(() => {});
 
       toast.success(editingId ? 'Privilegios y condiciones actualizados' : 'Cliente registrado exitosamente');
       setIsModalOpen(false);
@@ -254,6 +276,15 @@ export default function Clientes() {
       });
       if (!ok) return;
       await remove(ref(rtdb, `clientes/${id}`));
+      logSystemAudit({
+        modulo: 'Clientes',
+        accion: 'ELIMINAR_CLIENTE',
+        entidadId: id,
+        referencia: nombre,
+        sucursal: user?.id_sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Sistema',
+        resumen: `Cliente eliminado: ${nombre}.`
+      }).catch(() => {});
       toast.success("Cliente eliminado");
     } catch (error) {
       toast.error("Error al eliminar: " + error.message);
@@ -1300,7 +1331,7 @@ export default function Clientes() {
 
               <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 rounded-xl text-gray-600 font-bold hover:bg-gray-100 text-xs sm:text-sm transition-colors">Cancelar</button>
-                <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold shadow-md shadow-blue-200 transition-all active:scale-95 text-xs sm:text-sm">Guardar Privilegios</button>
+                <button type="submit" disabled={isSubmitting} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold shadow-md shadow-blue-200 transition-all active:scale-95 text-xs sm:text-sm cursor-pointer">{isSubmitting ? 'Guardando...' : 'Guardar Privilegios'}</button>
               </div>
             </form>
             )}

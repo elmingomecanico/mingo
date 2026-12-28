@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ref, onValue, push, set, runTransaction } from 'firebase/database';
+import { ref, onValue, push, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { ArrowDownLeft, CheckCircle2, Search, PackageMinus, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import TokenizedSearchSelect from '../TokenizedSearchSelect';
 import { notifyMovementByEmail } from '../../utils/emailNotificationService';
-import { logSystemAudit } from '../../utils/integrityService';
+import { buildAuditRecord } from '../../utils/integrityService';
 import { formatDateTimeNI, formatSucursalLabel } from '../../utils/dateUtils';
 
 const TIPOS_SALIDA = [
@@ -42,11 +42,27 @@ export default function SalidasManager({
   useEffect(() => {
     const unsub = onValue(ref(rtdb, 'ajustes_inventario'), (snap) => {
       if (snap.exists()) {
-        const list = Object.entries(snap.val())
-          .map(([id, v]) => ({ id, ...v }))
-          .filter((a) => a && Number(a.diferencia) < 0);
-        list.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
-        setSalidas(list);
+        const raw = snap.val();
+        const list = [];
+        Object.entries(raw).forEach(([key, val]) => {
+          if (!val || typeof val !== 'object') return;
+          if (val.diferencia !== undefined) {
+            list.push({ id: key, sucursal: val.sucursal || val.id_sucursal || 'SUC-01', ...val });
+          } else {
+            Object.entries(val).forEach(([childKey, childVal]) => {
+              if (childVal && typeof childVal === 'object' && childVal.diferencia !== undefined) {
+                list.push({
+                  id: childKey,
+                  sucursal: childVal.sucursal || childVal.id_sucursal || key,
+                  ...childVal
+                });
+              }
+            });
+          }
+        });
+        const onlySalidas = list.filter((a) => Number(a.diferencia) < 0);
+        onlySalidas.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+        setSalidas(onlySalidas);
       } else {
         setSalidas([]);
       }
@@ -104,42 +120,13 @@ export default function SalidasManager({
       const codVisible = selectedProd.codigo_visible || selectedProd.codigo || selectedProd.id;
       const detalleMotivo = `[${tipoSalida}] ${motivo.trim()}`;
 
-      const ajRef = push(ref(rtdb, 'ajustes_inventario'));
-      await set(ajRef, {
-        fecha: nowIso,
-        sucursal,
-        id_producto: selectedProd.id,
-        codigo_visible: codVisible,
-        nombre_producto: selectedProd.name || selectedProd.nombre || '',
-        tipo: 'salida',
-        tipo_salida: tipoSalida,
-        stock_anterior: anterior,
-        diferencia: -qtyNum,
-        stock_nuevo: resultante,
-        motivo: detalleMotivo,
-        usuario: usuarioNombre
-      });
-
-      const kRef = push(ref(rtdb, 'kardex'));
-      await set(kRef, {
-        fecha: nowIso,
-        sucursal,
-        id_producto: selectedProd.id,
-        codigo_visible: codVisible,
-        nombre_producto: selectedProd.name || selectedProd.nombre || '',
-        tipo: 'SALIDA_MANUAL',
-        cantidad: -qtyNum,
-        stock_anterior: anterior,
-        stock_resultante: resultante,
-        referencia: `SAL-${ajRef.key.slice(-5).toUpperCase()}`,
-        detalle: detalleMotivo,
-        usuario: usuarioNombre
-      });
-
-      await logSystemAudit({
+      const ajKey = push(ref(rtdb, `ajustes_inventario/${sucursal}`)).key;
+      const kKey = push(ref(rtdb, 'kardex')).key;
+      const folioSal = `SAL-${ajKey.slice(-5).toUpperCase()}`;
+      const audit = buildAuditRecord({
         modulo: 'Inventario',
         accion: 'SALIDA_MANUAL',
-        entidadId: ajRef.key,
+        entidadId: ajKey,
         referencia: codVisible,
         sucursal,
         usuario: usuarioNombre,
@@ -147,10 +134,46 @@ export default function SalidasManager({
         resumen: `Salida de ${qtyNum} unid. de ${selectedProd.name || codVisible} (${anterior} → ${resultante}).`
       });
 
+      await update(ref(rtdb), {
+        [`ajustes_inventario/${sucursal}/${ajKey}`]: {
+          fecha: nowIso,
+          sucursal,
+          id_sucursal: sucursal,
+          id_producto: selectedProd.id,
+          codigo_visible: codVisible,
+          nombre_producto: selectedProd.name || selectedProd.nombre || '',
+          tipo: 'salida',
+          tipo_salida: tipoSalida,
+          stock_anterior: anterior,
+          diferencia: -qtyNum,
+          stock_nuevo: resultante,
+          motivo: detalleMotivo,
+          usuario: usuarioNombre
+        },
+        [`kardex/${kKey}`]: {
+          id: kKey,
+          fecha: nowIso,
+          id_sucursal: sucursal,
+          sucursal,
+          id_producto: selectedProd.id,
+          codigo_visible: codVisible,
+          nombre_producto: selectedProd.name || selectedProd.nombre || '',
+          tipo_movimiento: 'Salida por Ajuste',
+          tipo: 'SALIDA_MANUAL',
+          cantidad: qtyNum,
+          stock_anterior: anterior,
+          stock_nuevo: resultante,
+          id_referencia: folioSal,
+          motivo: detalleMotivo,
+          usuario: usuarioNombre
+        },
+        [`auditoria_sistema/${audit.key}`]: audit.record
+      });
+
       notifyMovementByEmail({
         evento: 'salidas',
         titulo: `Salida de Inventario: ${tipoSalida}`,
-        folio: `SAL-${ajRef.key.slice(-5).toUpperCase()}`,
+        folio: folioSal,
         sucursal,
         usuario: usuarioNombre,
         resumen: `${detalleMotivo} | Stock: ${anterior} → ${resultante}`,

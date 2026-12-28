@@ -1,37 +1,15 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Info, ShieldCheck, Mail, MessageCircle, Clock, Copy, Check,
-  Cpu, Globe, Award, FileText, Phone, User, Building2
+  Info, ShieldCheck, Mail, MessageCircle, Clock,
+  Globe, Award, FileText, Phone, User, Building2
 } from 'lucide-react';
-import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { APP_INFO } from '../config/appConfig';
 import logoIcon from '../assets/logo-icon.jpg';
 import rayoAisLogo from '../assets/rayo-ais-logo.jpg';
-import { formatDateTimeNI } from '../utils/dateUtils';
 
 export default function AcercaDe() {
   const { user, sucursalActiva } = useAuth();
-  const [copiedDiag, setCopiedDiag] = useState(false);
-
-  const handleCopyDiag = () => {
-    const diagText = [
-      `${APP_INFO.appName} v${APP_INFO.version} (${APP_INFO.releaseDate})`,
-      `Copyright: ${APP_INFO.copyrightText}`,
-      `Soporte: ${APP_INFO.supportContact} (${APP_INFO.supportPhone} / ${APP_INFO.supportEmail})`,
-      `Régimen: ${APP_INFO.regime}`,
-      `Usuario: ${user?.nombre_completo || user?.usuario || 'N/A'} (${user?.rol || 'N/A'})`,
-      `Sucursal Activa: ${sucursalActiva || user?.id_sucursal || 'N/A'}`,
-      `URL: ${window.location.origin}`,
-      `Fecha/Hora Nicaragua (GMT-6): ${formatDateTimeNI(new Date())}`,
-      `Navegador: ${navigator.userAgent}`
-    ].join('\n');
-
-    navigator.clipboard?.writeText(diagText);
-    setCopiedDiag(true);
-    toast.success('Datos de diagnóstico copiados para soporte técnico');
-    setTimeout(() => setCopiedDiag(false), 2500);
-  };
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 animate-in fade-in duration-500">
@@ -191,46 +169,41 @@ export default function AcercaDe() {
               <MessageCircle size={15} />
               Contactar WhatsApp
             </a>
-
-            <button
-              type="button"
-              onClick={handleCopyDiag}
-              className="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-bold text-xs px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-            >
-              {copiedDiag ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}
-              {copiedDiag ? 'Copiado' : 'Copiar Diagnóstico'}
-            </button>
           </div>
         </div>
       </div>
 
-      {/* INFORMACIÓN TÉCNICA DEL SISTEMA */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-        <div className="flex items-center gap-2 mb-4">
-          <Cpu size={18} className="text-indigo-600" />
+      {/* SESIÓN ACTUAL */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <User size={17} className="text-blue-600" />
           <h3 className="font-black text-gray-800 text-sm uppercase tracking-wider">
-            Arquitectura & Sesión Actual
+            Sesión Actual
           </h3>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-            <span className="text-gray-400 font-bold uppercase block text-[10px]">Plataforma Web / PWA</span>
-            <span className="font-bold text-gray-800 mt-0.5 block">React 19 + Vite PWA + Cloudflare Pages</span>
-          </div>
-          <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-            <span className="text-gray-400 font-bold uppercase block text-[10px]">Base de Datos & Storage</span>
-            <span className="font-bold text-gray-800 mt-0.5 block">Firebase RTDB + Cloudflare R2</span>
-          </div>
-          <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-            <span className="text-gray-400 font-bold uppercase block text-[10px]">Sesión Activa</span>
+            <span className="text-gray-400 font-bold uppercase block text-[10px]">Usuario</span>
             <span className="font-bold text-gray-800 mt-0.5 block truncate">
-              {user?.nombre_completo || 'Usuario'} ({user?.rol || 'Personal'})
+              {user?.nombre_completo || 'Usuario'}
+            </span>
+          </div>
+          <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+            <span className="text-gray-400 font-bold uppercase block text-[10px]">Rol</span>
+            <span className="font-bold text-gray-800 mt-0.5 block">
+              {user?.rol || 'Personal'}
             </span>
           </div>
           <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
             <span className="text-gray-400 font-bold uppercase block text-[10px]">Sucursal de Trabajo</span>
             <span className="font-mono font-bold text-blue-700 mt-0.5 block">
               {sucursalActiva || user?.id_sucursal || 'SUC-01'}
+            </span>
+          </div>
+          <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+            <span className="text-gray-400 font-bold uppercase block text-[10px]">Licenciado a</span>
+            <span className="font-bold text-gray-800 mt-0.5 block truncate">
+              {APP_INFO.licensedTo}
             </span>
           </div>
         </div>

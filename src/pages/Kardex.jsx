@@ -64,7 +64,7 @@ export default function Kardex() {
             prodName = prodsMap[prodId]?.name || (prodId ? `Producto ${prodId}` : 'Producto General');
           }
 
-          const suc = node.id_sucursal || pathSucursal || 'SUC-01';
+          const suc = node.id_sucursal || node.sucursal || pathSucursal || 'SUC-01';
           const rawTipo = (node.tipo_movimiento || node.tipo || 'Salida').toString();
           const rawLower = rawTipo.toLowerCase();
           const isEntrada = rawLower.includes('entrada');
@@ -72,7 +72,12 @@ export default function Kardex() {
           let tipoMov = isEntrada ? 'Entrada por Compra' : 'Salida por Venta';
           if (rawLower.includes('traspaso')) {
             tipoMov = isEntrada ? 'Entrada por Traspaso' : 'Salida por Traspaso';
-          } else if (rawLower.includes('ajuste')) {
+          } else if (
+            rawLower.includes('ajuste') ||
+            rawLower.includes('salida_manual') ||
+            rawLower.includes('merma') ||
+            rawLower.includes('consumo')
+          ) {
             tipoMov = isEntrada ? 'Entrada por Ajuste' : 'Salida por Ajuste';
           } else if (rawLower.includes('daño') || rawLower.includes('garantía') || rawLower.includes('sin reingreso')) {
             tipoMov = 'Devolución por Daño (Merma)';
@@ -82,7 +87,7 @@ export default function Kardex() {
             tipoMov = isEntrada ? 'Entrada por Anulación' : 'Salida por Anulación';
           }
 
-          let refId = node.id_referencia || '';
+          let refId = node.id_referencia || node.referencia || '';
           if (!refId && node.motivo) {
             const match = node.motivo.match(/\(([^)]+)\)/);
             refId = match ? match[1] : node.motivo;

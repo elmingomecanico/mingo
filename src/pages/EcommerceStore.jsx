@@ -546,7 +546,7 @@ export default function EcommerceStore() {
       return toast.error('Agrega al menos un repuesto al pedido');
     }
     const text = buildOrderMessage(items);
-    const phone = TALLER_CONTACT.whatsapp; // Usar WhatsApp oficial central
+    const phone = getWhatsAppNumber(targetSucursalObj?.telefono || targetSucursalObj?.whatsapp);
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
@@ -561,7 +561,7 @@ export default function EcommerceStore() {
   const handleQuickWhatsAppItem = (item) => {
     const priceLine = showPrices ? `\nPrecio: C$ ${Number(item.price || 0).toFixed(2)}` : '';
     const text = `Hola Taller El Mingo, deseo cotizar el siguiente repuesto:\n*${item.name}* [${item.codigo_visible || item.id}]${priceLine}\n¿Me confirman disponibilidad y precio?`;
-    const url = `https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent(text)}`;
+    const url = `https://wa.me/${getWhatsAppNumber(targetSucursalObj?.telefono || targetSucursalObj?.whatsapp)}?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -584,14 +584,16 @@ export default function EcommerceStore() {
             <span className="flex items-center gap-1.5 font-semibold text-amber-400">
               <Sparkles size={14} /> Taller El Mingo • Repuestos y Mantenimiento de Motos
             </span>
-            <a
-              href={`https://wa.me/${TALLER_CONTACT.whatsapp}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1 text-emerald-300 hover:text-emerald-200 font-bold"
-            >
-              <MessageCircle size={13} /> WhatsApp: {TALLER_CONTACT.whatsappDisplay}
-            </a>
+            {showWhatsapp && (
+              <a
+                href={`https://wa.me/${getWhatsAppNumber(targetSucursalObj?.telefono || targetSucursalObj?.whatsapp)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1 text-emerald-300 hover:text-emerald-200 font-bold"
+              >
+                <MessageCircle size={13} /> WhatsApp: {TALLER_CONTACT.whatsappDisplay}
+              </a>
+            )}
             <a
               href={`mailto:${TALLER_CONTACT.email}`}
               className="hidden sm:flex items-center gap-1 text-blue-200 hover:text-white"
@@ -963,16 +965,18 @@ export default function EcommerceStore() {
               >
                 Ver todos los repuestos
               </button>
-              <a
-                href={`https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent(
-                  `Hola Taller El Mingo, estoy buscando en la web: "${search || selectedMotoModel || 'un repuesto'}" y deseo consultar disponibilidad.`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black text-xs flex items-center justify-center gap-1.5 shadow-sm"
-              >
-                <MessageCircle size={16} /> Consultar por WhatsApp
-              </a>
+              {showWhatsapp && (
+                <a
+                  href={`https://wa.me/${getWhatsAppNumber(targetSucursalObj?.telefono || targetSucursalObj?.whatsapp)}?text=${encodeURIComponent(
+                    `Hola Taller El Mingo, estoy buscando en la web: "${search || selectedMotoModel || 'un repuesto'}" y deseo consultar disponibilidad.`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black text-xs flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <MessageCircle size={16} /> Consultar por WhatsApp
+                </a>
+              )}
             </div>
           </div>
         ) : (
@@ -1196,14 +1200,16 @@ export default function EcommerceStore() {
 
             {/* Canales de Contacto Directo */}
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <a
-                href={`https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent("Hola Taller El Mingo, deseo consultar sobre los servicios mecánicos para mi moto.")}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-sm transition-all"
-              >
-                <MessageCircle size={16} /> WhatsApp: {TALLER_CONTACT.whatsappDisplay}
-              </a>
+              {showWhatsapp && (
+                <a
+                  href={`https://wa.me/${getWhatsAppNumber(targetSucursalObj?.telefono || targetSucursalObj?.whatsapp)}?text=${encodeURIComponent("Hola Taller El Mingo, deseo consultar sobre los servicios mecánicos para mi moto.")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-sm transition-all"
+                >
+                  <MessageCircle size={16} /> WhatsApp: {TALLER_CONTACT.whatsappDisplay}
+                </a>
+              )}
               <a
                 href={`mailto:${TALLER_CONTACT.email}?subject=Consulta de Servicios de Taller - El Mingo`}
                 className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs px-4 py-2.5 rounded-xl flex items-center gap-2 transition-all"
@@ -1258,20 +1264,22 @@ export default function EcommerceStore() {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 gap-2">
-                      <a
-                        href={`https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent(
-                          srv.requiere_mecanico === false
-                            ? `Hola Taller El Mingo, deseo consultar sobre el servicio: *${srv.nombre}*${showServicePrices ? ` (Ref. C$ ${Number(srv.precio || 0).toFixed(2)})` : ''}.`
-                            : `Hola Taller El Mingo, deseo cotizar y agendar el servicio de: *${srv.nombre}*${showServicePrices ? ` (Ref. C$ ${Number(srv.precio || 0).toFixed(2)})` : ''}. ¿Tienen disponibilidad de mecánico?`
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black text-xs py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
-                      >
-                        <MessageCircle size={15} /> {srv.requiere_mecanico === false ? 'Consultar por WhatsApp' : 'Agendar por WhatsApp'}
-                      </a>
-                    </div>
+                    {showWhatsapp && (
+                      <div className="grid grid-cols-1 gap-2">
+                        <a
+                          href={`https://wa.me/${getWhatsAppNumber(targetSucursalObj?.telefono || targetSucursalObj?.whatsapp)}?text=${encodeURIComponent(
+                            srv.requiere_mecanico === false
+                              ? `Hola Taller El Mingo, deseo consultar sobre el servicio: *${srv.nombre}*${showServicePrices ? ` (Ref. C$ ${Number(srv.precio || 0).toFixed(2)})` : ''}.`
+                              : `Hola Taller El Mingo, deseo cotizar y agendar el servicio de: *${srv.nombre}*${showServicePrices ? ` (Ref. C$ ${Number(srv.precio || 0).toFixed(2)})` : ''}. ¿Tienen disponibilidad de mecánico?`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black text-xs py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                        >
+                          <MessageCircle size={15} /> {srv.requiere_mecanico === false ? 'Consultar por WhatsApp' : 'Agendar por WhatsApp'}
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1293,16 +1301,18 @@ export default function EcommerceStore() {
               </p>
             </div>
 
-            <div className="relative z-10 shrink-0 flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-              <a
-                href={`https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent("Hola Taller El Mingo, deseo programar un mantenimiento para mi moto en el taller.")}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-emerald-500 hover:bg-emerald-600 text-white font-black px-5 py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow-md transition-all"
-              >
-                <MessageCircle size={17} /> Chatear al +505 8294 3669
-              </a>
-            </div>
+            {showWhatsapp && (
+              <div className="relative z-10 shrink-0 flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+                <a
+                  href={`https://wa.me/${getWhatsAppNumber(targetSucursalObj?.telefono || targetSucursalObj?.whatsapp)}?text=${encodeURIComponent("Hola Taller El Mingo, deseo programar un mantenimiento para mi moto en el taller.")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-emerald-500 hover:bg-emerald-600 text-white font-black px-5 py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow-md transition-all"
+                >
+                  <MessageCircle size={17} /> Chatear al {TALLER_CONTACT.whatsappDisplay}
+                </a>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -1350,14 +1360,16 @@ export default function EcommerceStore() {
                       Ver stock de esta sede →
                     </button>
                   ) : <span />}
-                  <a
-                    href={`https://wa.me/${TALLER_CONTACT.whatsapp}?text=${encodeURIComponent(`Hola Taller El Mingo (${suc.nombre}), deseo hacer una consulta.`)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1"
-                  >
-                    <MessageCircle size={13} /> WhatsApp
-                  </a>
+                  {showWhatsapp && (
+                    <a
+                      href={`https://wa.me/${getWhatsAppNumber(suc.telefono || suc.whatsapp)}?text=${encodeURIComponent(`Hola Taller El Mingo (${suc.nombre}), deseo hacer una consulta.`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1"
+                    >
+                      <MessageCircle size={13} /> WhatsApp
+                    </a>
+                  )}
                 </div>
               </div>
             ))}

@@ -13,6 +13,7 @@ import { useReactToPrint } from 'react-to-print';
 import { consumeNextConsecutiveAtomic, checkDuplicateCodigoVisible } from '../../utils/consecutivosService';
 import { DEFAULT_CONSECUTIVOS, formatConsecutive } from '../catalogos/ConsecutivosManager';
 import { notifyMovementByEmail } from '../../utils/emailNotificationService';
+import { buildAuditRecord } from '../../utils/integrityService';
 import { formatDateNI, formatTimeNI, formatDateTimeNI } from '../../utils/dateUtils';
 import ModuleStatusBar from '../ui/ModuleStatusBar';
 
@@ -296,8 +297,9 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
       const idTraspaso = traspasoRef.key;
 
       const itemsSnapshot = [];
+      const atomicBatch = {};
 
-      // 2. Transacciones atómicas de inventario y registro en Kardex
+      // 2. Transacciones atómicas de inventario y preparación de Kardex plano canónico
       for (const item of itemsTraspaso) {
         let stockAntOrigen = 0;
         let stockNuevoOrigen = 0;
@@ -308,7 +310,7 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
         const stockOrigenRef = ref(rtdb, `inventario/${origenId}/${item.id}/stock_actual`);
         await runTransaction(stockOrigenRef, (current) => {
           stockAntOrigen = Number(current) || 0;
-          stockNuevoOrigen = stockAntOrigen - item.cantidad;
+          stockNuevoOrigen = Math.round((stockAntOrigen - item.cantidad) * 1000) / 1000;
           return stockNuevoOrigen;
         });
 
@@ -316,20 +318,19 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
         const stockDestinoRef = ref(rtdb, `inventario/${destinoId}/${item.id}/stock_actual`);
         await runTransaction(stockDestinoRef, (current) => {
           stockAntDestino = Number(current) || 0;
-          stockNuevoDestino = stockAntDestino + item.cantidad;
+          stockNuevoDestino = Math.round((stockAntDestino + item.cantidad) * 1000) / 1000;
           return stockNuevoDestino;
         });
 
-        // Registrar en Kardex de Origen (Salida)
-        const kardexOrigenRef = push(ref(rtdb, `kardex/${origenId}/${item.id}`));
-        await set(kardexOrigenRef, {
-          id: kardexOrigenRef.key,
+        // Preparar Kardex plano canónico de Origen (Salida)
+        const kardexOrigenKey = push(ref(rtdb, 'kardex')).key;
+        atomicBatch[`kardex/${kardexOrigenKey}`] = {
+          id: kardexOrigenKey,
           id_producto: item.id,
+          codigo_visible: item.codigo_visible || item.id,
           nombre_producto: item.name,
           tipo_movimiento: 'Salida por Traspaso',
-          tipo: 'Salida',
-          isEntrada: false,
-          cantidad: item.cantidad,
+          cantidad: Math.abs(Number(item.cantidad) || 0),
           id_referencia: codigoFinal,
           id_sucursal: origenId,
           motivo: `Traspaso enviado hacia [${sucDestino.codigo_visible}] ${sucDestino.nombre}`,
@@ -337,18 +338,17 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
           stock_nuevo: stockNuevoOrigen,
           fecha: fechaISO,
           usuario: currentUser
-        });
+        };
 
-        // Registrar en Kardex de Destino (Entrada)
-        const kardexDestinoRef = push(ref(rtdb, `kardex/${destinoId}/${item.id}`));
-        await set(kardexDestinoRef, {
-          id: kardexDestinoRef.key,
+        // Preparar Kardex plano canónico de Destino (Entrada)
+        const kardexDestinoKey = push(ref(rtdb, 'kardex')).key;
+        atomicBatch[`kardex/${kardexDestinoKey}`] = {
+          id: kardexDestinoKey,
           id_producto: item.id,
+          codigo_visible: item.codigo_visible || item.id,
           nombre_producto: item.name,
           tipo_movimiento: 'Entrada por Traspaso',
-          tipo: 'Entrada',
-          isEntrada: true,
-          cantidad: item.cantidad,
+          cantidad: Math.abs(Number(item.cantidad) || 0),
           id_referencia: codigoFinal,
           id_sucursal: destinoId,
           motivo: `Traspaso recibido desde [${sucOrigen.codigo_visible}] ${sucOrigen.nombre}`,
@@ -356,7 +356,7 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
           stock_nuevo: stockNuevoDestino,
           fecha: fechaISO,
           usuario: currentUser
-        });
+        };
 
         itemsSnapshot.push({
           id: item.id,
@@ -370,7 +370,7 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
         });
       }
 
-      // 3. Guardar el registro consolidado del traspaso
+      // 3. Guardar registro consolidado del traspaso, Kardex y auditoría en un solo lote atómico
       const payload = {
         id: idTraspaso,
         codigo_visible: codigoFinal,
@@ -390,7 +390,20 @@ export default function TraspasosManager({ user, sucursalesProp = null, products
         items: itemsSnapshot
       };
 
-      await set(traspasoRef, payload);
+      atomicBatch[`traspasos/${idTraspaso}`] = payload;
+      const audit = buildAuditRecord({
+        modulo: 'Inventario',
+        accion: 'TRASPASO_SUCURSAL',
+        entidadId: idTraspaso,
+        referencia: codigoFinal,
+        sucursal: origenId,
+        usuario: currentUser,
+        motivo: payload.motivo,
+        resumen: `Traspaso ${sucOrigen.nombre} → ${sucDestino.nombre}: ${totalPiezas} pieza(s) en ${itemsSnapshot.length} producto(s).`
+      });
+      atomicBatch[`auditoria_sistema/${audit.key}`] = audit.record;
+
+      await update(ref(rtdb), atomicBatch);
 
       // Notificación por correo (no bloqueante)
       notifyMovementByEmail({

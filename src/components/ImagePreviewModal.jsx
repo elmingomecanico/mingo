@@ -94,7 +94,7 @@ export default function ImagePreviewModal({ isOpen, onClose, product, hidePrice 
                 {displayCode && <span className="text-[11px] font-mono text-blue-300 font-bold bg-blue-900/60 px-1.5 py-0.5 rounded border border-blue-700/50">{displayCode}</span>}
                 {galleryImages.length > 1 && (
                   <span className="text-[10px] bg-blue-500/20 text-blue-300 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <Layers size={10} /> Foto {activeIdx + 1} de {galleryImages.length} (Paquete R2)
+                    <Layers size={10} /> Foto {activeIdx + 1} de {galleryImages.length}
                   </span>
                 )}
               </div>

@@ -17,6 +17,7 @@ export default function PendientesEntrega() {
   const { user } = useAuth();
   const [registros, setRegistros] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos'); // 'Todos' | 'Pendiente' | 'Parcial' | 'Entregado'
   const [branchFilter, setBranchFilter] = useState('Todas');
@@ -187,7 +188,7 @@ export default function PendientesEntrega() {
   // Confirmar y procesar despacho
   const handleConfirmDespacho = async (e) => {
     e.preventDefault();
-    if (!despachoModal.record) return;
+    if (!despachoModal.record || isSubmitting) return;
 
     const dispatchList = Object.keys(despachoModal.itemsToDispatch).map(prodId => ({
       id_producto: prodId,
@@ -198,6 +199,7 @@ export default function PendientesEntrega() {
       return toast.error('Debes indicar al menos 1 unidad para despachar.');
     }
 
+    setIsSubmitting(true);
     const toastId = toast.loading('Procesando entrega y generando orden...');
     try {
       const res = await procesarDespachoEntrega({
@@ -234,6 +236,8 @@ export default function PendientesEntrega() {
       });
     } catch (err) {
       toast.error('Error al procesar entrega: ' + err.message, { id: toastId });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -274,9 +278,11 @@ export default function PendientesEntrega() {
   // Guardar nuevo registro manual
   const handleSaveNewRecord = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!newForm.cliente_nombre.trim()) return toast.error('Ingresa el nombre del cliente.');
     if (newForm.items.length === 0) return toast.error('Agrega al menos un repuesto al registro.');
 
+    setIsSubmitting(true);
     const toastId = toast.loading('Registrando mercancía pendiente de entrega...');
     try {
       await registrarPendienteEntrega({
@@ -303,6 +309,8 @@ export default function PendientesEntrega() {
       });
     } catch (err) {
       toast.error('Error al guardar: ' + err.message, { id: toastId });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -827,9 +835,10 @@ export default function PendientesEntrega() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-black px-5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer"
+                  disabled={isSubmitting}
+                  className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black px-5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer"
                 >
-                  <CheckCircle2 size={16} /> Confirmar Entrega & Generar Orden
+                  <CheckCircle2 size={16} /> {isSubmitting ? 'Procesando...' : 'Confirmar Entrega & Generar Orden'}
                 </button>
               </div>
             </form>
@@ -985,9 +994,10 @@ export default function PendientesEntrega() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-black px-5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-blue-600/20 cursor-pointer"
+                  disabled={isSubmitting}
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-black px-5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-blue-600/20 cursor-pointer"
                 >
-                  <Package size={16} /> Guardar Registro en Custodia
+                  <Package size={16} /> {isSubmitting ? 'Guardando...' : 'Guardar Registro en Custodia'}
                 </button>
               </div>
             </form>

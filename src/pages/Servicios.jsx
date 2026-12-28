@@ -93,6 +93,9 @@ export default function Servicios() {
     e.preventDefault();
     if (isSubmitting) return;
     if (!formData.nombre.trim()) return toast.error("El nombre del servicio es requerido");
+    if (formData.precio !== '' && (isNaN(Number(formData.precio)) || Number(formData.precio) < 0)) {
+      return toast.error("El precio del servicio no puede ser negativo");
+    }
 
     setIsSubmitting(true);
     try {
@@ -130,7 +133,22 @@ export default function Servicios() {
         requiere_mecanico: formData.requiere_mecanico !== false
       };
 
-      await set(itemRef, payload);
+      if (editingId) {
+        await update(itemRef, payload);
+      } else {
+        await set(itemRef, { ...payload, estado: 'Activo', fecha_registro: new Date().toISOString() });
+      }
+
+      await logSystemAudit({
+        modulo: 'Servicios',
+        accion: editingId ? 'EDITAR_SERVICIO' : 'CREAR_SERVICIO',
+        entidadId: targetId,
+        referencia: codigoFinal,
+        sucursal: user?.id_sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Sistema',
+        monto: Number(formData.precio) || 0,
+        resumen: `Servicio ${editingId ? 'actualizado' : 'creado'}: ${payload.nombre} (C$ ${payload.precio.toFixed(2)}).`
+      }).catch(() => {});
 
       toast.success(editingId ? 'Servicio actualizado' : `Servicio registrado (${codigoFinal})`);
       setIsModalOpen(false);
@@ -467,7 +485,7 @@ export default function Servicios() {
 
               <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 rounded-xl text-gray-600 font-medium hover:bg-gray-100 transition-colors text-sm">Cancelar</button>
-                <button type="submit" className="bg-purple-600 hover:bg-purple-700 text-white px-6 py-2.5 rounded-xl font-bold shadow-md shadow-purple-200 transition-all active:scale-95 text-sm">Guardar Servicio</button>
+                <button type="submit" disabled={isSubmitting} className="bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white px-6 py-2.5 rounded-xl font-bold shadow-md shadow-purple-200 transition-all active:scale-95 text-sm cursor-pointer">{isSubmitting ? 'Guardando...' : 'Guardar Servicio'}</button>
               </div>
             </form>
           </div>

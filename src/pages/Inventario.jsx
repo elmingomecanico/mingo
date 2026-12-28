@@ -288,7 +288,7 @@ export default function Inventario() {
     const ubiRef = ref(rtdb, 'catalogos/ubicaciones');
     const modRef = ref(rtdb, 'catalogos/modelos');
     const uniRef = ref(rtdb, 'catalogos/unidades_medida');
-    const ajustesRef = ref(rtdb, `ajustes_inventario/${sucursal}`);
+    const ajustesRef = ref(rtdb, 'ajustes_inventario');
     const consRef = ref(rtdb, 'configuracion/consecutivos');
     const sucursalesRef = ref(rtdb, 'configuracion/sucursales');
     const servRef = ref(rtdb, 'servicios');
@@ -372,7 +372,21 @@ export default function Inventario() {
 
     const unsubAjustes = onValue(ajustesRef, (snapshot) => {
       if (snapshot.exists()) {
-        const list = Object.keys(snapshot.val()).map(k => ({ id: k, ...snapshot.val()[k] }));
+        const raw = snapshot.val();
+        const list = [];
+        Object.entries(raw).forEach(([k, v]) => {
+          if (!v || typeof v !== 'object') return;
+          if (v.diferencia !== undefined) {
+            const ajSuc = v.sucursal || v.id_sucursal || 'SUC-01';
+            if (ajSuc === sucursal) list.push({ id: k, sucursal: ajSuc, ...v });
+          } else if (k === sucursal) {
+            Object.entries(v).forEach(([ck, cv]) => {
+              if (cv && typeof cv === 'object' && cv.diferencia !== undefined) {
+                list.push({ id: ck, sucursal: k, ...cv });
+              }
+            });
+          }
+        });
         setAjustes(list.sort((a,b) => new Date(b.fecha || 0) - new Date(a.fecha || 0)));
       } else {
         setAjustes([]);
@@ -742,7 +756,7 @@ export default function Inventario() {
         image: newImages[0] || ''
       }));
       toast.success(
-        `Se ${newImages.length === 1 ? 'agregó 1 foto' : `agregaron fotos (${newImages.length}/4)`}. Listas para Cloudflare R2`,
+        `Se ${newImages.length === 1 ? 'agregó 1 foto' : `agregaron fotos (${newImages.length}/4)`}. Listas para guardar`,
         { id: toastId }
       );
     } catch (err) {
@@ -856,7 +870,7 @@ export default function Inventario() {
             imgMeta = await saveProductBundle(prodId, imagesToSave);
           } catch (imgErr) {
             console.error('Error al sincronizar imágenes con R2:', imgErr);
-            toast.error('Aviso: No se pudieron procesar las fotos en R2; se conservan los datos de texto.', { duration: 4000 });
+            toast.error('Aviso: No se pudieron procesar las fotos; se conservan los datos de texto.', { duration: 4000 });
           }
         } else if (editingId) {
           // Si el usuario retiró todas las imágenes del producto
@@ -869,14 +883,14 @@ export default function Inventario() {
         }
       }
 
-      // 2. Guardar en Catálogo Maestro Centralizado (productos/${prodId})
+      // 2. Guardar en Catálogo Maestro Centralizado (productos/${prodId}) sin perder estado ni metadatos previos
       const prodRef = ref(rtdb, `productos/${prodId}`);
-      await set(prodRef, {
+      const prodPayload = {
         id: prodId,
         codigo_visible: codigoFinal,
         name: formData.name.trim(),
         price: Number(formData.price),
-        cost: Number(formData.cost) || 0,
+        cost: Math.max(0, Number(formData.cost) || 0),
         cat: formData.cat || '',
         unidad_medida: formData.unidad_medida || '',
         compatibilidad: formData.compatibilidad || [],
@@ -884,7 +898,7 @@ export default function Inventario() {
         image_url: imgMeta.image_url || '',
         bundle_url: imgMeta.bundle_url || '',
         total_fotos: imgMeta.total_fotos || 0,
-        image: '', // Las imágenes residen optimizadas en Cloudflare R2 y nodo independiente
+        image: '',
         permitir_negativo: formData.permitir_negativo || 'heredar',
         regla_descuento: formData.regla_descuento || 'heredar',
         permite_descuento: (formData.regla_descuento || 'heredar') !== 'bloqueado',
@@ -901,7 +915,12 @@ export default function Inventario() {
         venta_granel: Boolean(formData.venta_granel),
         unidad_granel: formData.venta_granel ? (formData.unidad_granel || formData.unidad_medida || 'Litro') : '',
         fecha_actualizacion: new Date().toISOString()
-      });
+      };
+      if (editingId) {
+        await update(prodRef, prodPayload);
+      } else {
+        await set(prodRef, { ...prodPayload, estado: 'Activo' });
+      }
 
       // 3. Sincronización de Bodega / Inventario por Sucursales seleccionadas
       for (const sucId of targetBranchIds) {
@@ -955,6 +974,9 @@ export default function Inventario() {
     if (formData.price === '' || isNaN(Number(formData.price)) || Number(formData.price) < 0) {
       return toast.error('Ingrese un precio de venta válido (mayor o igual a 0)');
     }
+    if (formData.cost !== '' && (isNaN(Number(formData.cost)) || Number(formData.cost) < 0)) {
+      return toast.error('El costo de compra no puede ser negativo');
+    }
     if (formData.aplica_mano_obra && (formData.precio_mano_obra === '' || isNaN(Number(formData.precio_mano_obra)) || Number(formData.precio_mano_obra) < 0)) {
       return toast.error('Ingrese un precio válido para la mano de obra vinculada');
     }
@@ -986,7 +1008,20 @@ export default function Inventario() {
         return toast.error("Ingrese un valor numérico válido para el stock.");
       }
       const nuevo = Math.round(nuevoRaw * 1000) / 1000;
-      const currentUser = JSON.parse(localStorage.getItem('mingo_user') || '{}');
+      if (nuevo < 0) {
+        const okNeg = await confirm({
+          title: '¿Confirmar stock negativo?',
+          message: `El ajuste dejará "${pname}" con existencia negativa (${nuevo}). ¿Deseas continuar?`,
+          confirmText: 'Sí, Aplicar Ajuste',
+          cancelText: 'Cancelar',
+          isDanger: true
+        });
+        if (!okNeg) {
+          setIsSubmitting(false);
+          return;
+        }
+      }
+      const usuarioNombre = user?.nombre_completo || user?.usuario || 'Sistema';
 
       // Ejecutar transacción atómica sobre stock_actual para conocer el stock anterior real en servidor
       let stockAnteriorReal = 0;
@@ -1014,7 +1049,7 @@ export default function Inventario() {
           diferencia: diff,
           motivo: ajusteForm.motivo,
           fecha: new Date().toISOString(),
-          usuario: currentUser.nombre_completo || 'Sistema'
+          usuario: usuarioNombre
         },
         [`kardex/${kardexKey}`]: {
           fecha: new Date().toISOString(),
@@ -1026,7 +1061,7 @@ export default function Inventario() {
           id_referencia: `Ajuste (${ajusteForm.motivo})`,
           stock_anterior: stockAnteriorReal,
           stock_nuevo: nuevo,
-          usuario: currentUser.nombre_completo || 'Sistema'
+          usuario: usuarioNombre
         }
       });
 
@@ -1038,7 +1073,7 @@ export default function Inventario() {
         titulo: `${diff > 0 ? 'Entrada por Ajuste' : 'Salida por Ajuste'}: ${pname}`,
         folio: ajusteKey.slice(-6).toUpperCase(),
         sucursal,
-        usuario: currentUser.nombre_completo || 'Sistema',
+        usuario: usuarioNombre,
         resumen: `Stock anterior: ${stockAnteriorReal} → Stock nuevo: ${nuevo} (Diferencia: ${diff > 0 ? `+${diff}` : diff}).`,
         items: [{ nombre: pname, cantidad: Math.abs(diff) }],
         notas: ajusteForm.motivo
@@ -2119,15 +2154,6 @@ export default function Inventario() {
         </div>
       )}
 
-      {activeTab === 'traspasos' && (
-        <TraspasosManager 
-          user={JSON.parse(localStorage.getItem('mingo_user') || '{}')} 
-          sucursalesProp={sucursalesList}
-          productsProp={products}
-          inventoryProp={allInventory}
-        />
-      )}
-
       {activeTab === 'tablas_catalogos' && (
         <ProductCatalogsManager />
       )}
@@ -2505,12 +2531,12 @@ export default function Inventario() {
                   {/* ================= COLUMNA DERECHA (5 cols): FOTOS, MANO DE OBRA Y GRANEL ================= */}
                   <div className="lg:col-span-5 space-y-3 min-w-0">
 
-                    {/* 4. Fotos del Producto (Hasta 4 en R2) */}
+                    {/* 4. Fotos del Producto */}
                     <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-2 shadow-2xs">
                       <div className="flex items-center justify-between">
                         <label className="text-[11px] font-bold text-gray-800 uppercase flex items-center gap-1.5">
                           <ImageIcon size={14} className="text-blue-600" />
-                          Fotos del Producto (R2)
+                          Fotos del Producto
                         </label>
                         <span className="text-[10px] font-mono font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
                           {(formData.images || (formData.image ? [formData.image] : [])).length} / 4

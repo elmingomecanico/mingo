@@ -1,4 +1,4 @@
-import { ref, push, set, update, get } from 'firebase/database';
+import { ref, push, set, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { consumeNextConsecutiveAtomic } from './consecutivosService';
 import { notifyMovementByEmail } from './emailNotificationService';
@@ -79,7 +79,7 @@ export async function registrarPendienteEntrega({
     sucursal: record.sucursal || '',
     usuario: usuario_registro,
     clienteOProveedor: cliente_nombre,
-    resumen: `Factura ${record.numero_factura || 'S/N'} registrada con ${itemsNormalizados.length} artículo(s) pendiente(s) de retiro.`,
+    resumen: `Factura ${record.numero_factura || record.id_venta_origen || record.codigo_visible || 'S/N'} registrada con ${itemsNormalizados.length} artículo(s) pendiente(s) de retiro.`,
     items: itemsNormalizados.map((it) => ({
       nombre: `${it.codigo_visible || ''} ${it.nombre || ''}`.trim(),
       cantidad: it.cantidad_total
@@ -100,77 +100,103 @@ export async function procesarDespachoEntrega({
   observaciones = '',
   despacho_items = [] // [{ id_producto, cantidad_a_entregar }]
 }) {
-  const regSnap = await get(ref(rtdb, `pendientes_entrega/${id_registro}`));
-  if (!regSnap.exists()) {
-    throw new Error('El registro de pendiente de entrega no existe.');
-  }
-
-  const record = regSnap.val();
-  const currentItems = Array.isArray(record.items) ? [...record.items] : [];
+  const regRef = ref(rtdb, `pendientes_entrega/${id_registro}`);
+  let txError = null;
+  let txResult = null;
   const fechaDespacho = new Date().toISOString();
-  const idDespacho = `DSP-${record.codigo_visible}-${(record.historial_despachos?.length || 0) + 1}`;
 
-  const itemsDespachadosFinal = [];
-  let itemsRestantesTotal = 0;
-
-  currentItems.forEach(item => {
-    const entregaReq = despacho_items.find(d => d.id_producto === item.id_producto);
-    const cantEntregar = entregaReq ? Math.max(0, Number(entregaReq.cantidad_a_entregar || 0)) : 0;
-    const entregaEfectiva = Math.min(item.cantidad_pendiente, cantEntregar);
-
-    if (entregaEfectiva > 0) {
-      item.cantidad_entregada = Number(item.cantidad_entregada || 0) + entregaEfectiva;
-      item.cantidad_pendiente = Math.max(0, item.cantidad_total - item.cantidad_entregada);
-
-      itemsDespachadosFinal.push({
-        id_producto: item.id_producto,
-        codigo_visible: item.codigo_visible,
-        nombre: item.nombre,
-        cantidad_despachada: entregaEfectiva,
-        saldo_pendiente: item.cantidad_pendiente
-      });
+  const res = await runTransaction(regRef, (currentRecord) => {
+    txError = null;
+    txResult = null;
+    if (!currentRecord) {
+      return currentRecord;
     }
 
-    itemsRestantesTotal += item.cantidad_pendiente;
+    const currentItems = Array.isArray(currentRecord.items)
+      ? currentRecord.items.map((it) => ({ ...it }))
+      : [];
+    const idDespacho = `DSP-${currentRecord.codigo_visible}-${(currentRecord.historial_despachos?.length || 0) + 1}`;
+    const itemsDespachadosFinal = [];
+    let itemsRestantesTotal = 0;
+
+    currentItems.forEach((item) => {
+      const entregaReq = despacho_items.find((d) => d.id_producto === item.id_producto);
+      const cantEntregar = entregaReq ? Math.max(0, Number(entregaReq.cantidad_a_entregar || 0)) : 0;
+      const pend = Math.max(0, Number(item.cantidad_pendiente ?? (Number(item.cantidad_total || 0) - Number(item.cantidad_entregada || 0))));
+      const entregaEfectiva = Math.min(pend, cantEntregar);
+
+      if (entregaEfectiva > 0) {
+        item.cantidad_entregada = Math.round((Number(item.cantidad_entregada || 0) + entregaEfectiva) * 1000) / 1000;
+        item.cantidad_pendiente = Math.max(0, Math.round((Number(item.cantidad_total || 0) - item.cantidad_entregada) * 1000) / 1000);
+
+        itemsDespachadosFinal.push({
+          id_producto: item.id_producto,
+          codigo_visible: item.codigo_visible,
+          nombre: item.nombre,
+          cantidad_despachada: entregaEfectiva,
+          saldo_pendiente: item.cantidad_pendiente
+        });
+      }
+
+      itemsRestantesTotal += Math.max(0, Number(item.cantidad_pendiente || 0));
+    });
+
+    if (itemsDespachadosFinal.length === 0) {
+      txError = 'Debe especificar al menos una unidad disponible para despachar.';
+      return; // abortar transacción
+    }
+
+    const nuevoEstado = itemsRestantesTotal <= 0 ? 'Entregado' : 'Parcial';
+    const detalleDespacho = {
+      id_despacho: idDespacho,
+      fecha: fechaDespacho,
+      despachado_por: despachado_por || 'Personal de Bodega',
+      recibido_por: recibido_por?.trim() || currentRecord.cliente_nombre,
+      cedula_recibe: cedula_recibe?.trim() || currentRecord.cliente_identificacion || '',
+      observaciones: observaciones?.trim() || '',
+      items_despachados: itemsDespachadosFinal
+    };
+
+    const historialActualizado = [
+      ...(Array.isArray(currentRecord.historial_despachos) ? currentRecord.historial_despachos : []),
+      detalleDespacho
+    ];
+
+    txResult = {
+      record: currentRecord,
+      nuevoEstado,
+      detalleDespacho,
+      itemsRestantesTotal,
+      itemsDespachadosFinal
+    };
+
+    return {
+      ...currentRecord,
+      items: currentItems,
+      estado: nuevoEstado,
+      fecha_ultima_entrega: fechaDespacho,
+      historial_despachos: historialActualizado
+    };
   });
 
-  if (itemsDespachadosFinal.length === 0) {
-    throw new Error('Debe especificar al menos una unidad para despachar.');
+  if (txError) {
+    throw new Error(txError);
+  }
+  if (!res.committed || !res.snapshot.exists() || !txResult) {
+    throw new Error('El registro de pendiente de entrega no existe o fue modificado simultáneamente. Intente nuevamente.');
   }
 
-  const nuevoEstado = itemsRestantesTotal === 0 ? 'Entregado' : 'Parcial';
-
-  const detalleDespacho = {
-    id_despacho: idDespacho,
-    fecha: fechaDespacho,
-    despachado_por: despachado_por || 'Personal de Bodega',
-    recibido_por: recibido_por?.trim() || record.cliente_nombre,
-    cedula_recibe: cedula_recibe?.trim() || record.cliente_identificacion || '',
-    observaciones: observaciones?.trim() || '',
-    items_despachados: itemsDespachadosFinal
-  };
-
-  const historialActualizado = [
-    ...(record.historial_despachos || []),
-    detalleDespacho
-  ];
-
-  await update(ref(rtdb, `pendientes_entrega/${id_registro}`), {
-    items: currentItems,
-    estado: nuevoEstado,
-    fecha_ultima_entrega: fechaDespacho,
-    historial_despachos: historialActualizado
-  });
+  const { record, nuevoEstado, detalleDespacho, itemsRestantesTotal, itemsDespachadosFinal } = txResult;
 
   // Notificación por correo del despacho realizado (no bloqueante)
   notifyMovementByEmail({
     evento: 'ordenes_entrega',
     titulo: `Orden de Entrega Despachada (${nuevoEstado})`,
-    folio: idDespacho,
+    folio: detalleDespacho.id_despacho,
     sucursal: record.sucursal || '',
     usuario: detalleDespacho.despachado_por,
     clienteOProveedor: `${record.cliente_nombre} (Recibe: ${detalleDespacho.recibido_por})`,
-    resumen: `Despacho sobre factura ${record.numero_factura || record.codigo_visible}. Estado actual: ${nuevoEstado} (Restantes por entregar: ${itemsRestantesTotal} u.).`,
+    resumen: `Despacho sobre factura ${record.numero_factura || record.id_venta_origen || record.codigo_visible || 'S/N'}. Estado actual: ${nuevoEstado} (Restantes por entregar: ${itemsRestantesTotal} u.).`,
     items: itemsDespachadosFinal.map((it) => ({
       nombre: `${it.codigo_visible || ''} ${it.nombre || ''}`.trim(),
       cantidad: it.cantidad_despachada

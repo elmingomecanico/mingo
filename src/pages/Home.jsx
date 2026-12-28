@@ -302,7 +302,7 @@ export default function Home() {
       <div className="p-12 flex flex-col items-center justify-center space-y-4 text-center min-h-[300px]">
         <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
         <div>
-          <p className="text-sm font-bold text-gray-700">Sincronizando métricas con Firebase...</p>
+          <p className="text-sm font-bold text-gray-700">Sincronizando métricas...</p>
           <p className="text-xs text-gray-400 mt-1">Conectando con la base de datos en tiempo real</p>
         </div>
       </div>

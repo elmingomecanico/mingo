@@ -1536,9 +1536,9 @@ export default function POS() {
         return toast.error('El cliente tiene un límite de crédito de C$ 0.00. Solicite autorización de gerencia.');
       }
 
-      // Calcular saldo pendiente actual en CxC para proteger el límite real de crédito
+      // Calcular saldo pendiente actual en CxC (incluye vencidas y parciales) para proteger el límite real de crédito
       const deudaActualCliente = cxcList
-        .filter(c => c.id_cliente === targetClienteId && c.estado === 'Pendiente')
+        .filter(c => c && c.id_cliente === targetClienteId && c.estado !== 'Pagado' && Number(c.saldo_pendiente || 0) > 0)
         .reduce((acc, c) => acc + (Number(c.saldo_pendiente) || 0), 0);
 
       const disponibleReal = Math.max(0, limite - deudaActualCliente);
@@ -1718,7 +1718,9 @@ export default function POS() {
 
             if (mercanciaQuedaPendiente && isPhysical) {
               if (custodiaModalidad === 'parcial') {
-                const userPnd = custodiaCantidades[item.id] !== undefined ? Number(custodiaCantidades[item.id]) : item.qty;
+                const iKey = getItemKey(item);
+                const rawVal = custodiaCantidades[iKey] !== undefined ? custodiaCantidades[iKey] : custodiaCantidades[item.id];
+                const userPnd = rawVal !== undefined ? Number(rawVal) : item.qty;
                 qtyPendiente = Math.min(item.qty, Math.max(0, userPnd));
                 qtyEntregadaInicial = Math.max(0, Math.round((item.qty - qtyPendiente) * 1000) / 1000);
               } else {

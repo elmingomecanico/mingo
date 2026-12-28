@@ -3,12 +3,14 @@ import { ref, onValue, set, update, push, remove } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { Truck, Plus, Edit2, Trash2, Search, Phone, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { validateProveedorDeletion } from '../utils/integrityService';
+import { validateProveedorDeletion, logSystemAudit } from '../utils/integrityService';
+import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
 
 export default function Proveedores() {
   const { confirm } = useConfirm();
+  const { user } = useAuth();
   const [proveedores, setProveedores] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -59,9 +61,22 @@ export default function Proveedores() {
     if (isSubmitting) return;
     if (!formData.nombre.trim()) return toast.error("El nombre es requerido");
 
+    const normNombre = formData.nombre.trim().toLowerCase();
+    const normRuc = formData.ruc.trim().toLowerCase();
+    const dupProv = proveedores.find((p) => {
+      if (!p || p.id === editingId) return false;
+      const sameName = (p.nombre || '').trim().toLowerCase() === normNombre;
+      const sameRuc = normRuc && (p.ruc || '').trim().toLowerCase() === normRuc;
+      return sameName || sameRuc;
+    });
+    if (dupProv) {
+      return toast.error(`Ya existe un proveedor registrado con ese nombre o RUC ("${dupProv.nombre}").`);
+    }
+
     setIsSubmitting(true);
     try {
       const itemRef = editingId ? ref(rtdb, `proveedores/${editingId}`) : push(ref(rtdb, 'proveedores'));
+      const targetId = editingId || itemRef.key;
       
       const payload = {
         nombre: formData.nombre.trim(),
@@ -80,6 +95,16 @@ export default function Proveedores() {
       } else {
         await update(itemRef, payload);
       }
+
+      logSystemAudit({
+        modulo: 'Proveedores',
+        accion: editingId ? 'EDITAR_PROVEEDOR' : 'CREAR_PROVEEDOR',
+        entidadId: targetId,
+        referencia: payload.nombre,
+        sucursal: user?.id_sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Sistema',
+        resumen: `Proveedor ${editingId ? 'actualizado' : 'creado'}: ${payload.nombre}${payload.ruc ? ` (RUC: ${payload.ruc})` : ''}.`
+      }).catch(() => {});
 
       toast.success(editingId ? 'Proveedor actualizado' : 'Proveedor registrado');
       setIsModalOpen(false);
@@ -113,6 +138,15 @@ export default function Proveedores() {
       });
       if (!ok) return;
       await remove(ref(rtdb, `proveedores/${id}`));
+      logSystemAudit({
+        modulo: 'Proveedores',
+        accion: 'ELIMINAR_PROVEEDOR',
+        entidadId: id,
+        referencia: nombre,
+        sucursal: user?.id_sucursal || 'GLOBAL',
+        usuario: user?.nombre_completo || user?.usuario || 'Sistema',
+        resumen: `Proveedor eliminado: ${nombre}.`
+      }).catch(() => {});
       toast.success("Proveedor eliminado");
     } catch (error) {
       toast.error("Error al eliminar: " + error.message);
@@ -280,7 +314,7 @@ export default function Proveedores() {
 
               <div className="p-3 sm:p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 rounded-xl text-gray-600 font-bold hover:bg-gray-100 text-xs sm:text-sm transition-colors">Cancelar</button>
-                <button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold shadow-md shadow-indigo-200 transition-all active:scale-95 text-xs sm:text-sm">Guardar Proveedor</button>
+                <button type="submit" disabled={isSubmitting} className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white px-5 sm:px-6 py-2.5 rounded-xl font-bold shadow-md shadow-indigo-200 transition-all active:scale-95 text-xs sm:text-sm cursor-pointer">{isSubmitting ? 'Guardando...' : 'Guardar Proveedor'}</button>
               </div>
             </form>
           </div>

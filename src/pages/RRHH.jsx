@@ -623,7 +623,7 @@ export default function RRHH() {
             auth_migrated_at: new Date().toISOString()
           });
         } else if (authRes.message) {
-          toast(`Usuario guardado, pero revisa Firebase Auth: ${authRes.message}`, { icon: '⚠️' });
+          console.warn('Revisión de cuenta de acceso:', authRes.message);
         }
       } catch (authErr) {
         console.warn('Error auto-aprovisionando en Firebase Auth:', authErr);

@@ -5,6 +5,7 @@ import { ConfirmProvider } from './context/ConfirmContext'
 import Layout from './components/Layout'
 import { isChunkLoadError, clearAppCachesAndReload } from './utils/chunkRecovery'
 import { isExecutiveUser, getDefaultRouteForUser } from './utils/routePermissions'
+import { APP_FEATURE_FLAGS } from './config/appConfig'
 
 function lazyWithRetry(importer) {
   return React.lazy(() =>
@@ -119,7 +120,7 @@ class ErrorBoundary extends React.Component {
               </button>
             </div>
 
-            {this.state.errorInfo && (
+            {APP_FEATURE_FLAGS.SHOW_DEV_TOOLS && this.state.errorInfo && (
               <div className="pt-2 border-t border-slate-700/60">
                 <button
                   type="button"
