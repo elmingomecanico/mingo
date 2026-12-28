@@ -19,15 +19,25 @@ export default function AsientoApertura({
   cxpList = [], 
   cxcList = [], 
   productos = {},
+  sucursalesList = [],
   user 
 }) {
+  const { confirm } = useConfirm();
   const [isEditing, setIsEditing] = useState(false);
+
+  const effectiveBranches = Array.isArray(sucursalesList) && sucursalesList.length > 0
+    ? sucursalesList
+    : [
+        { id: 'SUC-01', nombre: 'Caja Principal' },
+        { id: 'SUC-02', nombre: 'Caja Sucursal Norte' }
+      ];
 
   // Formulario del Asiento Inicial
   const [formData, setFormData] = useState({
     fecha_corte: getLocalDateKey(),
     fondo_caja_principal: '',
     fondo_caja_norte: '',
+    fondos_caja_sucursales: {},
     inventario_inicial_valorizado: '',
     cxc_inicial_clientes: '',
     cxp_inicial_proveedores: '',
@@ -38,10 +48,16 @@ export default function AsientoApertura({
   // Inicializar o cargar datos si ya existe asiento
   useEffect(() => {
     if (asientoApertura) {
+      const legacyMap = {
+        'SUC-01': asientoApertura.fondo_caja_principal || 0,
+        'SUC-02': asientoApertura.fondo_caja_norte || 0,
+        ...(asientoApertura.fondos_caja_sucursales || {})
+      };
       setFormData({
         fecha_corte: asientoApertura.fecha_corte || getLocalDateKey(),
         fondo_caja_principal: asientoApertura.fondo_caja_principal || 0,
         fondo_caja_norte: asientoApertura.fondo_caja_norte || 0,
+        fondos_caja_sucursales: legacyMap,
         inventario_inicial_valorizado: asientoApertura.inventario_inicial_valorizado || 0,
         cxc_inicial_clientes: asientoApertura.cxc_inicial_clientes || 0,
         cxp_inicial_proveedores: asientoApertura.cxp_inicial_proveedores || 0,
@@ -99,10 +115,16 @@ export default function AsientoApertura({
     }
   };
 
-  // Cálculos en tiempo real
-  const fondoCajaPrincipal = Number(formData.fondo_caja_principal) || 0;
-  const fondoCajaNorte = Number(formData.fondo_caja_norte) || 0;
-  const totalCajasEfectivo = fondoCajaPrincipal + fondoCajaNorte;
+  // Cálculos en tiempo real (dinámico por sucursal + retrocompatible con campos heredados)
+  const fondosSucMap = formData.fondos_caja_sucursales || {};
+  const fondoCajaPrincipal = fondosSucMap['SUC-01'] !== undefined ? (Number(fondosSucMap['SUC-01']) || 0) : (Number(formData.fondo_caja_principal) || 0);
+  const fondoCajaNorte = fondosSucMap['SUC-02'] !== undefined ? (Number(fondosSucMap['SUC-02']) || 0) : (Number(formData.fondo_caja_norte) || 0);
+  const totalCajasEfectivo = effectiveBranches.reduce((sum, s) => {
+    const val = fondosSucMap[s.id] !== undefined
+      ? Number(fondosSucMap[s.id])
+      : (s.id === 'SUC-01' ? Number(formData.fondo_caja_principal) : s.id === 'SUC-02' ? Number(formData.fondo_caja_norte) : 0);
+    return sum + (Number(val) || 0);
+  }, 0);
 
   // Total en Bancos
   const totalBancos = Object.keys(formData.cuentas_bancarias_saldos || {}).reduce((sum, cId) => {
@@ -147,6 +169,13 @@ export default function AsientoApertura({
         fecha_corte: formData.fecha_corte,
         fondo_caja_principal: fondoCajaPrincipal,
         fondo_caja_norte: fondoCajaNorte,
+        fondos_caja_sucursales: effectiveBranches.reduce((acc, s) => {
+          const val = fondosSucMap[s.id] !== undefined
+            ? Number(fondosSucMap[s.id])
+            : (s.id === 'SUC-01' ? fondoCajaPrincipal : s.id === 'SUC-02' ? fondoCajaNorte : 0);
+          acc[s.id] = Number(val) || 0;
+          return acc;
+        }, {}),
         total_cajas_efectivo: totalCajasEfectivo,
         cuentas_bancarias_saldos: formData.cuentas_bancarias_saldos,
         total_bancos: totalBancos,
@@ -460,38 +489,40 @@ export default function AsientoApertura({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-gray-600 uppercase mb-1">
-                Efectivo en Caja Principal (C$) *
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="0.00"
-                value={formData.fondo_caja_principal}
-                onChange={e => setFormData({ ...formData, fondo_caja_principal: e.target.value })}
-                className="w-full border p-2.5 rounded-xl text-lg font-black text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
-              />
-              <p className="text-[11px] text-gray-400 mt-1">Efectivo físico disponible en caja al momento de inicio.</p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-gray-600 uppercase mb-1">
-                Efectivo en Caja Sucursal Norte (C$)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="0.00"
-                value={formData.fondo_caja_norte}
-                onChange={e => setFormData({ ...formData, fondo_caja_norte: e.target.value })}
-                className="w-full border p-2.5 rounded-xl text-lg font-black text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
-              />
-              <p className="text-[11px] text-gray-400 mt-1">Fondo fijo de apertura en sede alterna.</p>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {effectiveBranches.map((suc, idx) => {
+              const val = fondosSucMap[suc.id] !== undefined
+                ? fondosSucMap[suc.id]
+                : (suc.id === 'SUC-01' ? formData.fondo_caja_principal : suc.id === 'SUC-02' ? formData.fondo_caja_norte : '');
+              return (
+                <div key={suc.id}>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1">
+                    Efectivo en {suc.nombre || suc.id} (C$) {idx === 0 ? '*' : ''}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0.00"
+                    value={val}
+                    onChange={e => {
+                      const v = e.target.value;
+                      setFormData(prev => ({
+                        ...prev,
+                        fondo_caja_principal: suc.id === 'SUC-01' ? v : prev.fondo_caja_principal,
+                        fondo_caja_norte: suc.id === 'SUC-02' ? v : prev.fondo_caja_norte,
+                        fondos_caja_sucursales: {
+                          ...(prev.fondos_caja_sucursales || {}),
+                          [suc.id]: v
+                        }
+                      }));
+                    }}
+                    className="w-full border p-2.5 rounded-xl text-lg font-black text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                  />
+                  <p className="text-[11px] text-gray-400 mt-1">Fondo fijo de apertura en {suc.codigo_visible || suc.id}.</p>
+                </div>
+              );
+            })}
           </div>
         </div>
 

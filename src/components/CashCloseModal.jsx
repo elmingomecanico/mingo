@@ -9,6 +9,7 @@ import CashTicketPrinter from './CashTicketPrinter';
 import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { getSaleBreakdown, formatTimeNI } from '../utils/dateUtils';
 import { normalizePaymentMethod, mergeTurnoMovements } from '../utils/cashTurnoService';
+import { useConfirm } from '../context/ConfirmContext';
 
 export default function CashCloseModal({
   isOpen,
@@ -18,6 +19,7 @@ export default function CashCloseModal({
   salesList = [],
   onCloseSuccess = () => {}
 }) {
+  const { confirm } = useConfirm();
   const [montoContadoNio, setMontoContadoNio] = useState('');
   const [montoContadoUsd, setMontoContadoUsd] = useState('');
   const [tipoCambio, setTipoCambio] = useState(36.6240);
@@ -154,6 +156,16 @@ export default function CashCloseModal({
     if (totalFisicoContado < 0) {
       return toast.error('El monto contado no puede ser negativo');
     }
+    if (totalFisicoContado === 0 && efectivoTeoricoEsperado > 0) {
+      const okZero = await confirm({
+        title: '¿Confirmar cierre en C$ 0.00?',
+        message: `El efectivo teórico esperado es C$ ${efectivoTeoricoEsperado.toFixed(2)}, pero el físico contado es C$ 0.00 (faltante de C$ ${efectivoTeoricoEsperado.toFixed(2)}). ¿Deseas cerrar el turno así?`,
+        confirmText: 'Sí, Cerrar en C$ 0.00',
+        cancelText: 'Corregir Conteo',
+        isDanger: true
+      });
+      if (!okZero) return;
+    }
 
     setLoading(true);
     try {
@@ -185,20 +197,19 @@ export default function CashCloseModal({
         usuario_cierre: cajeroFinal
       };
 
-      await update(ref(rtdb, `turnos_caja/${activeTurno.id}`), updateData);
-
-      if (activeTurno.id_caja) {
-        try {
-          await update(ref(rtdb, `configuracion/cajas/${activeTurno.id_caja}`), {
-            estado_turno: 'Cerrado',
-            turno_actual_id: null,
-            turno_actual_numero: null,
-            ultimo_cierre: fechaCierre
-          });
-        } catch (e) {
-          console.error("Error actualizando estado en configuracion/cajas:", e);
+      const closeBatch = {
+        [`turnos_caja/${activeTurno.id}`]: {
+          ...activeTurno,
+          ...updateData
         }
+      };
+      if (activeTurno.id_caja) {
+        closeBatch[`configuracion/cajas/${activeTurno.id_caja}/estado_turno`] = 'Cerrado';
+        closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_id`] = null;
+        closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_numero`] = null;
+        closeBatch[`configuracion/cajas/${activeTurno.id_caja}/ultimo_cierre`] = fechaCierre;
       }
+      await update(ref(rtdb), closeBatch);
 
       const fullClosedTurno = {
         ...activeTurno,

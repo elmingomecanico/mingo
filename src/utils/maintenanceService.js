@@ -266,7 +266,10 @@ export async function executePurgeAndResetToZero() {
     'movimientos_bancarios',
     'asistencia',
     'solicitudes_empleados',
-    'pendientes_entrega'
+    'pendientes_entrega',
+    'devoluciones',
+    'notificaciones_correo',
+    'bitacora_accesos_sucursal'
   ];
 
   transactionalNodes.forEach(node => {

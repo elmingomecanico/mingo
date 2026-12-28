@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowUpRight, DollarSign, Printer, X, Check, History, AlertTriangle, FileText, UserCheck, Plus } from 'lucide-react';
-import { ref, push, set, runTransaction, onValue } from 'firebase/database';
+import { ref, push, update, runTransaction, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
 import { useReactToPrint } from 'react-to-print';
@@ -128,40 +128,38 @@ export default function CashMovementModal({
         motivo: motivo.trim()
       };
 
-      // 1. Guardar en subnodo del turno
-      await set(ref(rtdb, `turnos_caja/${activeTurno.id}/movimientos/${movKey}`), movData);
+      const contabilidadKey = push(ref(rtdb, 'movimientos_contables')).key;
+      const atomicCashBatch = {
+        [`turnos_caja/${activeTurno.id}/movimientos/${movKey}`]: movData,
+        [`movimientos_caja/${movKey}`]: movData,
+        [`movimientos_contables/${contabilidadKey}`]: {
+          fecha: movData.fecha,
+          sucursal: movData.sucursal,
+          tipo: 'Egreso',
+          categoria:
+            tipo === 'Entrega a Gerencia'
+              ? 'Retiro a Gerencia'
+              : tipo === 'Gasto Menor / Caja Chica'
+                ? 'Caja Chica'
+                : tipo,
+          concepto: `${tipo} - ${motivo.trim()} (Turno: ${activeTurno.numero_turno || 'N/A'})`,
+          descripcion: `${tipo} - ${motivo.trim()} (Turno: ${activeTurno.numero_turno || 'N/A'})`,
+          monto: montoCordobas,
+          metodo_pago: 'Efectivo',
+          numero_comprobante: activeTurno.numero_turno || movKey,
+          beneficiario: recibidoPor.trim(),
+          id_referencia: movKey,
+          id_movimiento_caja: movKey,
+          id_turno: activeTurno.id,
+          id_caja: activeTurno.id_caja || null,
+          cajero: cajeroName,
+          autorizado_por: autorizadoPor.trim(),
+          usuario: cajeroName
+        }
+      };
 
-      // 2. Guardar en auditoría global de movimientos de caja
-      await set(ref(rtdb, `movimientos_caja/${movKey}`), movData);
-
-      // 3. Recalcular totales reales del turno de caja
+      await update(ref(rtdb), atomicCashBatch);
       await recalculateTurnoTotals(activeTurno.id);
-
-      // 4. Registrar en contabilidad para mantener libros cuadrados
-      const contabilidadRef = push(ref(rtdb, 'movimientos_contables'));
-      await set(contabilidadRef, {
-        fecha: movData.fecha,
-        sucursal: movData.sucursal,
-        tipo: 'Egreso',
-        categoria:
-          tipo === 'Entrega a Gerencia'
-            ? 'Retiro a Gerencia'
-            : tipo === 'Gasto Menor / Caja Chica'
-              ? 'Caja Chica'
-              : tipo,
-        concepto: `${tipo} - ${motivo.trim()} (Turno: ${activeTurno.numero_turno || 'N/A'})`,
-        descripcion: `${tipo} - ${motivo.trim()} (Turno: ${activeTurno.numero_turno || 'N/A'})`,
-        monto: montoCordobas,
-        metodo_pago: 'Efectivo',
-        numero_comprobante: activeTurno.numero_turno || movKey,
-        beneficiario: recibidoPor.trim(),
-        id_referencia: movKey,
-        id_turno: activeTurno.id,
-        id_caja: activeTurno.id_caja || null,
-        cajero: cajeroName,
-        autorizado_por: autorizadoPor.trim(),
-        usuario: cajeroName
-      });
 
       toast.success(`Salida de C$ ${montoCordobas.toFixed(2)} registrada exitosamente`);
       setPrintedMovement(movData);

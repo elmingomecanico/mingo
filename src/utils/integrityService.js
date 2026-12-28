@@ -1,7 +1,7 @@
 import { ref, get, push, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { formatDateNI } from './dateUtils';
-import { recalculateTurnoTotals } from './cashTurnoService';
+import { recalculateTurnoTotals, normalizePaymentMethod } from './cashTurnoService';
 
 /**
  * Construye un registro normalizado para la bitácora inmutable `auditoria_sistema`.
@@ -117,8 +117,9 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', 
   // 2. Recalcular turno de caja (si estuvo vinculada) se ejecutará tras el commit atómico
   const turnoIdToRecalcAfterSaleDelete = venta.id_turno || null;
 
-  // 3. Si fue cobrada por Tarjeta o Transferencia, revertir saldo bancario y borrar movimiento bancario
-  if (venta.metodo_pago === 'Tarjeta' || venta.metodo_pago === 'Transferencia') {
+  // 3. Si fue cobrada por Tarjeta o Transferencia (normalizado), revertir saldo bancario y borrar movimiento bancario
+  const normMetodoVenta = normalizePaymentMethod(venta.metodo_pago);
+  if (normMetodoVenta === 'Tarjeta' || normMetodoVenta === 'Transferencia' || normMetodoVenta === 'Cheque') {
     const movsBancSnap = await get(ref(rtdb, 'movimientos_bancarios'));
     if (movsBancSnap.exists()) {
       const movsBanc = movsBancSnap.val();
@@ -180,13 +181,54 @@ export const reverseAndDeleteSale = async (venta, usuarioNombre = 'SuperAdmin', 
     }
   }
 
-  // 7. Eliminar Movimientos Contables asociados a esta factura
+  // 7. Eliminar Movimientos Contables asociados a esta factura (y devoluciones previas vinculadas)
+  const devSnap = await get(ref(rtdb, 'devoluciones'));
+  const devIds = new Set();
+  if (devSnap.exists()) {
+    const devData = devSnap.val();
+    for (const [devId, dev] of Object.entries(devData)) {
+      if (dev && (dev.id_venta === saleId || (numFactura && dev.numero_factura === numFactura))) {
+        devIds.add(devId);
+        multiUpdates[`devoluciones/${devId}/estado`] = 'Anulada';
+        multiUpdates[`devoluciones/${devId}/fecha_anulacion`] = nowIso;
+        multiUpdates[`devoluciones/${devId}/anulada_por`] = usuarioNombre;
+      }
+    }
+  }
+
+  const devComp = numFactura ? `DEV-${numFactura}` : '';
   const movContSnap = await get(ref(rtdb, 'movimientos_contables'));
   if (movContSnap.exists()) {
     const movContData = movContSnap.val();
     for (const [mcId, mc] of Object.entries(movContData)) {
-      if (mc.id_referencia === saleId || (numFactura && mc.numero_comprobante === numFactura)) {
+      if (
+        mc.id_referencia === saleId ||
+        (numFactura && mc.numero_comprobante === numFactura) ||
+        (mc.id_referencia && devIds.has(mc.id_referencia)) ||
+        (devComp && mc.numero_comprobante === devComp)
+      ) {
         multiUpdates[`movimientos_contables/${mcId}`] = null;
+      }
+    }
+  }
+
+  // 7b. Eliminar egresos en movimientos_caja / turnos_caja asociados a devoluciones previas de esta factura
+  if (devIds.size > 0 || devComp) {
+    const mcCajaSnap = await get(ref(rtdb, 'movimientos_caja'));
+    if (mcCajaSnap.exists()) {
+      for (const [mId, m] of Object.entries(mcCajaSnap.val())) {
+        const matchesDev =
+          m && (
+            (m.id_devolucion && devIds.has(m.id_devolucion)) ||
+            (m.id_venta === saleId && String(m.tipo || '').toLowerCase().includes('devoluci')) ||
+            (devComp && String(m.motivo || '').includes(devComp))
+          );
+        if (matchesDev) {
+          multiUpdates[`movimientos_caja/${mId}`] = null;
+          if (m.id_turno) {
+            multiUpdates[`turnos_caja/${m.id_turno}/movimientos/${mId}`] = null;
+          }
+        }
       }
     }
   }
@@ -892,17 +934,21 @@ export const reverseAndDeleteContableMov = async (rawMov = {}, movId, movCajaLis
       });
     }
 
-    const movBancSnap = await get(ref(rtdb, 'movimientos_bancarios'));
-    if (movBancSnap.exists()) {
-      const mbData = movBancSnap.val();
-      for (const [mbId, mb] of Object.entries(mbData)) {
-        if (
-          mb &&
-          mb.id_cuenta === rawMov.id_cuenta_bancaria &&
-          mb.fecha === rawMov.fecha &&
-          Math.abs(Number(mb.monto || 0) - montoRev) < 0.01
-        ) {
-          multiUpdates[`movimientos_bancarios/${mbId}`] = null;
+    if (rawMov.id_movimiento_bancario) {
+      multiUpdates[`movimientos_bancarios/${rawMov.id_movimiento_bancario}`] = null;
+    } else {
+      const movBancSnap = await get(ref(rtdb, 'movimientos_bancarios'));
+      if (movBancSnap.exists()) {
+        const mbData = movBancSnap.val();
+        for (const [mbId, mb] of Object.entries(mbData)) {
+          if (
+            mb &&
+            mb.id_cuenta === rawMov.id_cuenta_bancaria &&
+            mb.fecha === rawMov.fecha &&
+            Math.abs(Number(mb.monto || 0) - montoRev) < 0.01
+          ) {
+            multiUpdates[`movimientos_bancarios/${mbId}`] = null;
+          }
         }
       }
     }
@@ -2101,13 +2147,18 @@ export const saveOrRectifyPayroll = async ({
 
       for (const [deudaId, delta] of Object.entries(debtDelta)) {
         if (Math.abs(delta) < 0.001) continue;
-        const d = deudasData[deudaId];
-        if (!d) continue;
-        const maxTotal = Number(d.monto_total || 0);
-        const rawNext = round2Payroll(Number(d.saldo_pendiente || 0) + delta);
-        const clampedNext = maxTotal > 0 ? Math.min(maxTotal, Math.max(0, rawNext)) : Math.max(0, rawNext);
-        multiUpdates[`deudas_empleados/${deudaId}/saldo_pendiente`] = clampedNext;
-        multiUpdates[`deudas_empleados/${deudaId}/estado`] = clampedNext <= 0 ? 'Pagado' : 'Activo';
+        if (!deudasData[deudaId]) continue;
+        await runTransaction(ref(rtdb, `deudas_empleados/${deudaId}`), (curr) => {
+          if (!curr) return curr;
+          const maxTotal = Number(curr.monto_total || 0);
+          const rawNext = round2Payroll(Number(curr.saldo_pendiente || 0) + delta);
+          const clampedNext = maxTotal > 0 ? Math.min(maxTotal, Math.max(0, rawNext)) : Math.max(0, rawNext);
+          return {
+            ...curr,
+            saldo_pendiente: clampedNext,
+            estado: clampedNext <= 0 ? 'Pagado' : 'Activo'
+          };
+        });
       }
     }
 
@@ -2146,6 +2197,18 @@ export const saveOrRectifyPayroll = async ({
       multiUpdates[`movimientos_contables/${existingMovKey}`] = null;
     }
   }
+
+  const sysAudit = buildAuditRecord({
+    modulo: 'RRHH / Nómina',
+    accion: previousNomina ? (isDraftSave ? 'EDITAR_BORRADOR_PLANILLA' : 'RECTIFICAR_PLANILLA') : (isDraftSave ? 'GUARDAR_BORRADOR_PLANILLA' : 'APROBAR_PLANILLA'),
+    entidadId: finalNominaId,
+    referencia: `${nominaDoc.fecha_inicio || ''} al ${nominaDoc.fecha_fin || ''}`,
+    sucursal: nominaDoc.sucursal || 'GLOBAL',
+    usuario: usuarioNombre,
+    monto: totalPagado,
+    resumen: `Planilla (${nominaDoc.periodicidad}, ${nominaDoc.estado}) ${previousNomina ? 'rectificada' : 'registrada'}. Colaboradores: ${detalles.length}.`
+  });
+  multiUpdates[`auditoria_sistema/${sysAudit.key}`] = sysAudit.record;
 
   await update(ref(rtdb), multiUpdates);
   return { nominaId: finalNominaId, estado: nominaDoc.estado, totalPagado };

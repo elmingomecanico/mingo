@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { LockOpen, Calculator, DollarSign, Coins, AlertCircle, X, ShieldCheck, Store } from 'lucide-react';
-import { ref, push, set, update, runTransaction } from 'firebase/database';
+import { ref, push, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
 import MoneyCounterModal from './MoneyCounterModal';
@@ -126,20 +126,17 @@ export default function CashOpenModal({
         total_salidas_efectivo: 0
       };
 
-      await set(turnoRef, newTurno);
-
-      try {
-        await update(ref(rtdb, `configuracion/cajas/${activeCaja.id}`), {
-          estado_turno: 'Abierto',
-          turno_actual_id: turnoId,
-          turno_actual_numero: humanId,
-          usuario_apertura_nombre: cajeroName,
-          fecha_apertura: new Date().toISOString(),
-          monto_inicial_cordobas: totalInicial
-        });
-      } catch (errSync) {
-        console.error("Error actualizando configuracion/cajas:", errSync);
-      }
+      const nowOpenIso = new Date().toISOString();
+      const openBatch = {
+        [`turnos_caja/${turnoId}`]: newTurno,
+        [`configuracion/cajas/${activeCaja.id}/estado_turno`]: 'Abierto',
+        [`configuracion/cajas/${activeCaja.id}/turno_actual_id`]: turnoId,
+        [`configuracion/cajas/${activeCaja.id}/turno_actual_numero`]: humanId,
+        [`configuracion/cajas/${activeCaja.id}/usuario_apertura_nombre`]: cajeroName,
+        [`configuracion/cajas/${activeCaja.id}/fecha_apertura`]: nowOpenIso,
+        [`configuracion/cajas/${activeCaja.id}/monto_inicial_cordobas`]: totalInicial
+      };
+      await update(ref(rtdb), openBatch);
 
       toast.success(`Caja abierta con éxito (${activeCaja.codigo}). Turno: ${humanId}`);
       onOpenSuccess(newTurno);

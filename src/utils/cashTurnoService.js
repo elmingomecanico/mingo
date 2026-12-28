@@ -111,13 +111,12 @@ export async function recalculateTurnoTotals(turnoId) {
     .filter((v) => {
       if (!v || v.estado === 'Anulada') return false;
       if (v.id_turno) return v.id_turno === turnoId;
-      return (
-        Boolean(turno.id_caja) &&
-        v.id_caja === turno.id_caja &&
-        v.sucursal === turno.sucursal &&
-        Boolean(turnoDay) &&
-        getLocalDateKey(v.fecha) === turnoDay
-      );
+      if (!turno.id_caja || v.id_caja !== turno.id_caja || v.sucursal !== turno.sucursal) return false;
+      if (!turnoDay || getLocalDateKey(v.fecha) !== turnoDay) return false;
+      const vMs = new Date(v.fecha || 0).getTime();
+      const openMs = turno.fecha_apertura ? new Date(turno.fecha_apertura).getTime() : 0;
+      const closeMs = turno.fecha_cierre ? new Date(turno.fecha_cierre).getTime() : Infinity;
+      return vMs >= openMs && vMs <= closeMs;
     });
 
   let totalVentasEfectivo = 0;
@@ -396,6 +395,23 @@ export async function payEmployeeDebt({
     await recalculateTurnoTotals(turnoObj.id);
   }
 
+  const auditEmpKey = push(ref(rtdb, 'auditoria_sistema')).key;
+  update(ref(rtdb), {
+    [`auditoria_sistema/${auditEmpKey}`]: {
+      id: auditEmpKey,
+      fecha: nowIso,
+      modulo: 'RRHH / Deudas',
+      accion: 'ABONO_DEUDA_EMPLEADO',
+      entidad_id: deuda.id,
+      referencia: empName,
+      sucursal: docBranch,
+      usuario,
+      motivo: cleanObs || `Abono ${deuda.tipo || 'Préstamo'} (${destinoLabel})`,
+      monto: montoNum,
+      resumen: `Abono C$ ${montoNum.toFixed(2)} a deuda de ${empName}. Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
+    }
+  }).catch(() => {});
+
   return { nuevoSaldo: saldoRestante, movCajaKey, contKey };
 }
 
@@ -657,6 +673,23 @@ export async function payCustomerCxC({
   if (!skipRecalc && esEfectivo && destinoEfectivo === 'caja_pos' && turnoObj?.id) {
     await recalculateTurnoTotals(turnoObj.id);
   }
+
+  const auditCxcKey = push(ref(rtdb, 'auditoria_sistema')).key;
+  update(ref(rtdb), {
+    [`auditoria_sistema/${auditCxcKey}`]: {
+      id: auditCxcKey,
+      fecha: nowIso,
+      modulo: 'CxC',
+      accion: 'ABONO_CXC',
+      entidad_id: cxc.id,
+      referencia: numFac,
+      sucursal: docBranch,
+      usuario,
+      motivo: cleanObs || `Abono CxC (${destinoLabel})`,
+      monto: montoNum,
+      resumen: `Abono C$ ${montoNum.toFixed(2)} a factura ${numFac} (${cliName}). Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
+    }
+  }).catch(() => {});
 
   return { nuevoSaldo: saldoRestante, movCajaKey, contKey };
 }
@@ -926,6 +959,23 @@ export async function paySupplierCxP({
   if (esEfectivo && origenEfectivo === 'caja_pos' && turnoObj?.id) {
     await recalculateTurnoTotals(turnoObj.id);
   }
+
+  const auditCxpKey = push(ref(rtdb, 'auditoria_sistema')).key;
+  update(ref(rtdb), {
+    [`auditoria_sistema/${auditCxpKey}`]: {
+      id: auditCxpKey,
+      fecha: nowIso,
+      modulo: 'CxP',
+      accion: 'PAGO_CXP',
+      entidad_id: cxp.id,
+      referencia: cleanComp || numFac,
+      sucursal: docBranch,
+      usuario,
+      motivo: cleanObs || `Pago CxP (${origenLabel})`,
+      monto: montoNum,
+      resumen: `Pago C$ ${montoNum.toFixed(2)} a factura ${numFac} (${provName}). Saldo restante: C$ ${saldoRestante.toFixed(2)}.`
+    }
+  }).catch(() => {});
 
   return { nuevoSaldo: saldoRestante, movCajaKey, contKey };
 }

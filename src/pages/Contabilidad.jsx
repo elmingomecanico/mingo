@@ -1195,6 +1195,7 @@ export default function Contabilidad() {
         : null;
 
       // Si afecta banco, actualizar saldo bancario y registrar movimiento bancario
+      let movBancarioId = null;
       if (cuentaAfectada && esMetodoBancario) {
         const saldoAnt = Number(cuentaAfectada.saldo_actual) || 0;
         const saldoPost = movTipo === 'Ingreso' ? (saldoAnt + montoNum) : (saldoAnt - montoNum);
@@ -1204,6 +1205,7 @@ export default function Contabilidad() {
         });
 
         const movBancarioRef = push(ref(rtdb, 'movimientos_bancarios'));
+        movBancarioId = movBancarioRef.key;
         await set(movBancarioRef, {
           id_cuenta: cuentaAfectada.id,
           nombre_cuenta: cuentaAfectada.alias,
@@ -1265,6 +1267,7 @@ export default function Contabilidad() {
         id_turno: turnoAfectado ? turnoAfectado.id : null,
         id_caja: turnoAfectado ? (turnoAfectado.id_caja || null) : null,
         id_movimiento_caja: movCajaKey,
+        id_movimiento_bancario: movBancarioId,
         id_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.id : null,
         nombre_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.alias : null,
         referencia_bancaria: movForm.referencia_bancaria?.trim() || null,
@@ -1416,6 +1419,7 @@ export default function Contabilidad() {
         : null;
 
       // Si sale de banco, descontar saldo bancario y registrar movimiento bancario
+      let cxpMovBancarioId = null;
       if (cuentaAfectada && esMetodoBancario) {
         const saldoAnt = Number(cuentaAfectada.saldo_actual) || 0;
         const saldoPost = saldoAnt - monto;
@@ -1425,6 +1429,7 @@ export default function Contabilidad() {
         });
 
         const movBancarioRef = push(ref(rtdb, 'movimientos_bancarios'));
+        cxpMovBancarioId = movBancarioRef.key;
         await set(movBancarioRef, {
           id_cuenta: cuentaAfectada.id,
           nombre_cuenta: cuentaAfectada.alias,
@@ -1506,6 +1511,7 @@ export default function Contabilidad() {
         id_turno: turnoAfectado ? turnoAfectado.id : null,
         id_caja: turnoAfectado ? (turnoAfectado.id_caja || null) : null,
         id_movimiento_caja: movCajaKey,
+        id_movimiento_bancario: cxpMovBancarioId,
         id_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.id : null,
         nombre_cuenta_bancaria: cuentaAfectada ? cuentaAfectada.alias : null,
         numero_comprobante: abonoForm.comprobante.trim() || abonoModal.numero_factura || 'N/A',
@@ -2259,29 +2265,55 @@ export default function Contabilidad() {
 
       {/* ================= TAB 3: ESTADO DE RESULTADOS ================= */}
       {activeTab === 'resultados' && (() => {
-        const posSales = filteredTransactions.filter(t => t.esVentaPOS);
+        // Usar transactionsInScope (sucursal + período) para que filtros de Libro Diario no alteren el P&L
+        const resTx = transactionsInScope;
+        const posSales = resTx.filter(t => t.esVentaPOS);
         const posRepuestos = posSales.reduce((s, t) => s + (t.breakdown?.productos || 0), 0);
         const posServTaller = posSales.reduce((s, t) => s + (t.breakdown?.serviciosTaller || 0), 0);
         const posServOtros = posSales.reduce((s, t) => s + (t.breakdown?.serviciosGenerales || 0), 0);
-        const ingManualesPosCat = filteredTransactions
-          .filter(t => t.tipo === 'Ingreso' && !t.esVentaPOS && t.categoria.includes('POS'))
+        const ingManualesPosCat = resTx
+          .filter(t => t.tipo === 'Ingreso' && !t.esVentaPOS && (t.categoria || '').includes('POS'))
           .reduce((s, t) => s + t.monto, 0);
-        const cobrosCxC = filteredTransactions
-          .filter(t => t.tipo === 'Ingreso' && t.categoria.includes('CxC'))
+        const cobrosCxC = resTx
+          .filter(t => t.tipo === 'Ingreso' && (t.categoria || '').includes('CxC'))
           .reduce((s, t) => s + t.monto, 0);
-        const otrosIngresos = filteredTransactions
-          .filter(t => t.tipo === 'Ingreso' && !t.esVentaPOS && !t.categoria.includes('POS') && !t.categoria.includes('CxC'))
+        const otrosIngresos = resTx
+          .filter(t => t.tipo === 'Ingreso' && !t.esVentaPOS && !(t.categoria || '').includes('POS') && !(t.categoria || '').includes('CxC'))
           .reduce((s, t) => s + t.monto, 0);
 
-        const egrProveedores = filteredTransactions
-          .filter(t => t.tipo === 'Egreso' && (t.categoria.includes('Proveedor') || t.categoria.includes('Compra')))
+        const ingVentasOperativo = posRepuestos + posServTaller + posServOtros + ingManualesPosCat + otrosIngresos;
+
+        // Costo de Repuestos Vendidos (COGS estimado a partir de costo unitario del ítem o catálogo)
+        const cogsEstimado = posSales.reduce((sumSales, t) => {
+          const items = Array.isArray(t.rawVenta?.items) ? t.rawVenta.items : [];
+          return sumSales + items.reduce((sItem, it) => {
+            if (!it || it.type === 'servicio') return sItem;
+            const qtyNet = Math.max(0, Number(it.cantidad ?? it.qty ?? 1) - Number(it.cantidad_devuelta || 0));
+            const pid = it.id_producto || it.id;
+            const unitCost = Number(it.cost ?? it.costo_compra ?? productos?.[pid]?.cost ?? 0);
+            return sItem + (qtyNet * Math.max(0, unitCost));
+          }, 0);
+        }, 0);
+
+        const utilidadBruta = ingVentasOperativo - cogsEstimado;
+        const margenBrutoPct = ingVentasOperativo > 0 ? (utilidadBruta / ingVentasOperativo) * 100 : 0;
+
+        const egrProveedores = resTx
+          .filter(t => t.tipo === 'Egreso' && ((t.categoria || '').includes('Proveedor') || (t.categoria || '').includes('Compra')))
           .reduce((s, t) => s + t.monto, 0);
-        const egrRetirosGerencia = filteredTransactions
-          .filter(t => t.tipo === 'Egreso' && t.categoria.includes('Gerencia'))
+        const egrRetirosGerencia = resTx
+          .filter(t => t.tipo === 'Egreso' && (t.categoria || '').includes('Gerencia'))
           .reduce((s, t) => s + t.monto, 0);
-        const egrOperativos = filteredTransactions
-          .filter(t => t.tipo === 'Egreso' && !t.categoria.includes('Proveedor') && !t.categoria.includes('Compra') && !t.categoria.includes('Gerencia'))
+        const egrOperativos = resTx
+          .filter(t => t.tipo === 'Egreso' && !(t.categoria || '').includes('Proveedor') && !(t.categoria || '').includes('Compra') && !(t.categoria || '').includes('Gerencia'))
           .reduce((s, t) => s + t.monto, 0);
+
+        const utilidadOperativa = utilidadBruta - egrOperativos;
+        const ingresosTotalesScope = resTx.filter(t => t.tipo === 'Ingreso').reduce((s, t) => s + t.monto, 0);
+        const egresosTotalesScope = resTx.filter(t => t.tipo === 'Egreso').reduce((s, t) => s + t.monto, 0);
+        const flujoNetoScope = ingresosTotalesScope - egresosTotalesScope;
+
+        const periodLabelText = getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta });
 
         const branchIdsRes = Array.from(new Set([
           ...sucursalesList.map(s => s.id),
@@ -2290,16 +2322,16 @@ export default function Contabilidad() {
         ]));
 
         return (
-        <div className="space-y-6">
-          <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm max-w-3xl mx-auto space-y-6">
-            <div className="border-b pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="space-y-4">
+          <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm max-w-4xl mx-auto space-y-5">
+            <div className="border-b pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-                  <PieChart className="text-blue-600" size={24} />
+                <h2 className="text-lg font-black text-gray-900 flex items-center gap-2">
+                  <PieChart className="text-blue-600" size={22} />
                   Estado de Resultados y Rendimiento Operativo
                 </h2>
-                <p className="text-xs text-gray-500 mt-1">
-                  Período: <span className="font-bold text-gray-700">{getPeriodLabel({ periodo: filtroPeriodo, fechaEspecifica, fechaDesde, fechaHasta })}</span> • Sucursal: <span className="font-bold text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</span>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Período: <span className="font-bold text-gray-700">{periodLabelText}</span> • Sucursal: <span className="font-bold text-blue-700">{formatSucursalLabel(filtroSucursal, sucursalesList)}</span>
                 </p>
               </div>
               {filtroSucursal !== 'Todas' && (
@@ -2313,13 +2345,13 @@ export default function Contabilidad() {
               )}
             </div>
 
-            {/* SECCIÓN INGRESOS */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center text-sm font-bold text-emerald-800 bg-emerald-50 p-2.5 rounded-xl">
-                <span>(+) Ingresos Operacionales Totales</span>
-                <span>C$ {totalIngresos.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            {/* 1. INGRESOS OPERATIVOS (SIN MEZCLAR CXC) */}
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center text-sm font-bold text-emerald-800 bg-emerald-50 px-3 py-2 rounded-xl">
+                <span>(+) Ingresos Operativos (Ventas y Servicios)</span>
+                <span className="font-mono">C$ {ingVentasOperativo.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
-              <div className="pl-4 pr-2 space-y-1.5 text-xs text-gray-600">
+              <div className="pl-4 pr-2 space-y-1 text-xs text-gray-600">
                 <div className="flex justify-between">
                   <span>• Ventas POS — Repuestos y Productos</span>
                   <span className="font-mono font-bold text-amber-800">C$ {posRepuestos.toFixed(2)}</span>
@@ -2333,83 +2365,100 @@ export default function Contabilidad() {
                   <span className="font-mono font-bold text-sky-700">C$ {posServOtros.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>• Ingresos Manuales de Taller / Mostrador (Contabilidad)</span>
+                  <span>• Ingresos Manuales de Taller / Mostrador</span>
                   <span className="font-mono font-bold text-emerald-700">C$ {ingManualesPosCat.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>• Cobros y Recuperación de Créditos (CxC)</span>
-                  <span className="font-mono">C$ {cobrosCxC.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>• Otros Ingresos y Aportes</span>
+                  <span>• Otros Ingresos Operativos</span>
                   <span className="font-mono">C$ {otrosIngresos.toFixed(2)}</span>
                 </div>
               </div>
             </div>
 
-            {/* SECCIÓN EGRESOS */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center text-sm font-bold text-rose-800 bg-rose-50 p-2.5 rounded-xl">
-                <span>(-) Costos, Compras y Gastos Operativos</span>
-                <span>C$ {totalEgresos.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            {/* 2. COSTO DE VENTAS (COGS) Y UTILIDAD BRUTA */}
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center text-xs sm:text-sm font-bold text-amber-900 bg-amber-50 px-3 py-2 rounded-xl border border-amber-200/70">
+                <span>(-) Costo Estimado de Repuestos Vendidos (COGS)</span>
+                <span className="font-mono">C$ {cogsEstimado.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
-              <div className="pl-4 pr-2 space-y-1.5 text-xs text-gray-600">
-                <div className="flex justify-between">
-                  <span>• Pagos a Proveedores y Repuestos (CxP & Compras)</span>
-                  <span className="font-mono">C$ {egrProveedores.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>• Retiros y Entregas de Caja a Gerencia</span>
-                  <span className="font-mono">C$ {egrRetirosGerencia.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>• Gastos Operativos, Servicios Básicos y Otros</span>
-                  <span className="font-mono">C$ {egrOperativos.toFixed(2)}</span>
+              <div className="flex justify-between items-center text-sm font-black text-slate-900 bg-slate-100 px-3 py-2 rounded-xl border border-slate-200">
+                <span>(=) Utilidad Bruta Estimada</span>
+                <div className="text-right">
+                  <span className={`font-mono ${utilidadBruta >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    C$ {utilidadBruta.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="ml-2 text-[11px] font-bold text-slate-500">({margenBrutoPct.toFixed(1)}%)</span>
                 </div>
               </div>
             </div>
 
-            {/* UTILIDAD NETA FINAL */}
-            <div className={`p-4 rounded-xl border flex justify-between items-center ${flujoNeto >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
+            {/* 3. GASTOS OPERATIVOS (SIN COMPRAS NI RETIROS A GERENCIA) */}
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center text-sm font-bold text-rose-800 bg-rose-50 px-3 py-2 rounded-xl">
+                <span>(-) Gastos Operativos del Período</span>
+                <span className="font-mono">C$ {egrOperativos.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              </div>
+              <p className="pl-4 text-[11px] text-gray-500">
+                Excluye compras de inventario/CxP y retiros de caja a gerencia (se muestran aparte en Flujo de Caja).
+              </p>
+            </div>
+
+            {/* 4. UTILIDAD OPERATIVA ESTIMADA */}
+            <div className={`p-3.5 rounded-xl border flex justify-between items-center ${utilidadOperativa >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
               <div>
-                <h3 className="font-black text-base text-gray-900">(=) Resultado Neto / Utilidad del Período</h3>
-                <p className="text-xs text-gray-500">Margen neto operativo después de egresos</p>
+                <h3 className="font-black text-base text-gray-900">(=) Utilidad Operativa Estimada</h3>
+                <p className="text-xs text-gray-500">Utilidad Bruta menos gastos operativos del período</p>
               </div>
               <div className="text-right">
-                <span className={`text-2xl font-black ${flujoNeto >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                  C$ {flujoNeto.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <span className={`text-2xl font-black font-mono ${utilidadOperativa >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  C$ {utilidadOperativa.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
-                {totalIngresos > 0 && (
+                {ingVentasOperativo > 0 && (
                   <p className="text-[11px] font-bold text-gray-500">
-                    Margen: {((flujoNeto / totalIngresos) * 100).toFixed(1)}%
+                    Margen operativo: {((utilidadOperativa / ingVentasOperativo) * 100).toFixed(1)}%
                   </p>
                 )}
               </div>
             </div>
 
-            {/* REFERENCIA DE CAJA INICIAL DE APERTURA */}
-            <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div>
-                <span className="font-black text-blue-950 uppercase block">
-                  Informativo: Fondos Iniciales de Caja en el Período ({turnosEnScope.length} turno/s)
+            {/* 5. BLOQUE INFORMATIVO: FLUJO DE CAJA Y TESORERÍA */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                <span className="font-black text-slate-800 uppercase tracking-wide text-[11px]">
+                  Flujo de Caja y Tesorería del Período (Informativo)
                 </span>
-                <span className="text-[11px] text-blue-800">
-                  Efectivo base entregado al abrir caja (no suma como ingreso de venta, pero respalda el efectivo en gaveta).
+                <span className={`font-mono font-black ${flujoNetoScope >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  Flujo Neto: C$ {flujoNetoScope.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
-              <span className="text-lg font-black font-mono text-blue-900 shrink-0">
-                C$ {totalFondosInicialesScope.toLocaleString('es-NI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="bg-white border border-slate-200 rounded-lg p-2">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Cobros CxC</span>
+                  <span className="font-mono font-black text-emerald-700">C$ {cobrosCxC.toFixed(2)}</span>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-lg p-2">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Compras / Pagos CxP</span>
+                  <span className="font-mono font-black text-rose-700">C$ {egrProveedores.toFixed(2)}</span>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-lg p-2">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Retiros a Gerencia</span>
+                  <span className="font-mono font-black text-indigo-700">C$ {egrRetirosGerencia.toFixed(2)}</span>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-lg p-2">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Fondos Iniciales ({turnosEnScope.length})</span>
+                  <span className="font-mono font-black text-blue-800">C$ {totalFondosInicialesScope.toFixed(2)}</span>
+                </div>
+              </div>
             </div>
           </div>
 
           {/* COMPARATIVO POR SUCURSAL EN CONTABILIDAD */}
           {filtroSucursal === 'Todas' && branchIdsRes.length > 0 && (
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden max-w-5xl mx-auto">
-              <div className="p-4 border-b border-gray-100 bg-gray-50/60 flex items-center justify-between">
-                <h3 className="font-black text-sm text-gray-800 flex items-center gap-2">
-                  <Building2 size={17} className="text-blue-600" />
-                  Desglose Comparativo por Sucursal ({filtroPeriodo === 'fecha' ? fechaEspecifica : filtroPeriodo})
+              <div className="p-3 border-b border-gray-100 bg-gray-50/60 flex items-center justify-between">
+                <h3 className="font-black text-xs sm:text-sm text-gray-800 flex items-center gap-2">
+                  <Building2 size={16} className="text-blue-600" />
+                  Desglose Comparativo por Sucursal ({periodLabelText})
                 </h3>
                 <span className="text-[11px] text-gray-500">Haz clic en una sede para filtrar</span>
               </div>
@@ -2735,6 +2784,7 @@ export default function Contabilidad() {
           cxpList={cxpList}
           cxcList={cxcList}
           productos={productos}
+          sucursalesList={sucursalesList}
           user={user}
         />
       )}
