@@ -11,7 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { logSystemAudit } from '../utils/integrityService';
 import { recalculateTurnoTotals, getSelectableTurnos, payCustomerCxC, payCustomerCxCGroup } from '../utils/cashTurnoService';
-import { round2, parseDecimalInput } from '../utils/numberUtils';
+import { round2, sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
 import { normPersonText } from '../utils/clientEmployeeMatch';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import {
@@ -1358,12 +1358,13 @@ export default function CxC() {
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Monto Original (C$) *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       value={manualForm.monto_total}
                       onChange={e => {
-                        const val = e.target.value;
+                        const val = sanitizeDecimalInput(e.target.value);
                         setManualForm(prev => ({
                           ...prev,
                           monto_total: val,
@@ -1371,24 +1372,24 @@ export default function CxC() {
                         }));
                       }}
                       placeholder="0.00"
-                      className="w-full border border-gray-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-amber-500 text-base font-bold"
+                      className="w-full border border-gray-200 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-amber-500 text-base font-bold font-mono"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Saldo Pendiente Actual (C$) *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max={manualForm.monto_total || undefined}
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       value={manualForm.saldo_pendiente}
                       onChange={e => {
                         setSaldoMirrorActive(false);
-                        setManualForm(prev => ({ ...prev, saldo_pendiente: e.target.value }));
+                        setManualForm(prev => ({ ...prev, saldo_pendiente: sanitizeDecimalInput(e.target.value) }));
                       }}
                       placeholder="Lo que debe hoy"
-                      className="w-full border border-amber-300 bg-amber-50/40 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-amber-500 text-base font-black text-amber-800"
+                      className="w-full border border-amber-300 bg-amber-50/40 p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-amber-500 text-base font-black text-amber-800 font-mono"
                     />
                     <p className="text-[10px] text-gray-400 mt-1">Si ya dio abonos en el cuaderno, pon aquí solo lo que falta por cobrar.</p>
                   </div>
@@ -1492,13 +1493,13 @@ export default function CxC() {
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Monto Total a Abonar (C$) *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      max={totalPend}
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       value={montoAbono}
-                      onChange={e => setMontoAbono(e.target.value)}
-                      className="w-full border-2 border-emerald-300 p-2.5 rounded-xl outline-none focus:border-emerald-500 text-lg font-black text-center text-emerald-800"
+                      onChange={e => setMontoAbono(sanitizeDecimalInput(e.target.value))}
+                      className="w-full border-2 border-emerald-300 p-2.5 rounded-xl outline-none focus:border-emerald-500 text-lg font-black text-center text-emerald-800 font-mono"
                       autoFocus
                     />
                   </div>
@@ -1629,13 +1630,13 @@ export default function CxC() {
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Monto a Abonar (C$)</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    max={abonoModal.saldo_pendiente}
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={montoAbono}
-                    onChange={e => setMontoAbono(e.target.value)}
-                    className="w-full border-2 border-gray-200 p-2.5 rounded-xl outline-none focus:border-blue-500 text-lg font-bold text-center"
+                    onChange={e => setMontoAbono(sanitizeDecimalInput(e.target.value))}
+                    className="w-full border-2 border-gray-200 p-2.5 rounded-xl outline-none focus:border-blue-500 text-lg font-bold text-center font-mono"
                     autoFocus
                   />
                 </div>

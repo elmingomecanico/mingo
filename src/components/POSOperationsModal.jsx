@@ -21,6 +21,7 @@ import {
 } from '../utils/cashTurnoService';
 import { normPersonText } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, formatSucursalShort, formatSucursalLabel, formatDateTimeNI, formatDateNI } from '../utils/dateUtils';
+import { sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
 import SupervisorAuthModal from './SupervisorAuthModal';
 
 export default function POSOperationsModal({
@@ -1153,14 +1154,14 @@ export default function POSOperationsModal({
                       <div>
                         <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Cobrar (C$) *</label>
                         <input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
-                          max={saldoActual}
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           required
                           value={abonoForm.monto}
-                          onChange={(e) => setAbonoForm((p) => ({ ...p, monto: e.target.value }))}
-                          className="w-full border border-emerald-300 bg-emerald-50/30 rounded-xl p-2.5 text-base font-black text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                          onChange={(e) => setAbonoForm((p) => ({ ...p, monto: sanitizeDecimalInput(e.target.value) }))}
+                          className="w-full border border-emerald-300 bg-emerald-50/30 rounded-xl p-2.5 text-base font-black text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
                         />
                       </div>
                       <div>
@@ -1558,14 +1559,14 @@ export default function POSOperationsModal({
                       <div>
                         <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Pagar (C$) *</label>
                         <input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
-                          max={saldoActual}
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           required
                           value={cxpForm.monto}
-                          onChange={(e) => setCxpForm((p) => ({ ...p, monto: e.target.value }))}
-                          className="w-full border border-sky-300 bg-sky-50/30 rounded-xl p-2.5 text-base font-black text-sky-900 outline-none focus:ring-2 focus:ring-sky-500"
+                          onChange={(e) => setCxpForm((p) => ({ ...p, monto: sanitizeDecimalInput(e.target.value) }))}
+                          className="w-full border border-sky-300 bg-sky-50/30 rounded-xl p-2.5 text-base font-black text-sky-900 outline-none focus:ring-2 focus:ring-sky-500 font-mono"
                         />
                       </div>
                       <div>
@@ -1793,17 +1794,26 @@ export default function POSOperationsModal({
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-bold text-gray-500">Devolver:</span>
                             <input
-                              type="number"
-                              min="0"
-                              max={avail}
-                              step="any"
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               disabled={avail === 0}
                               value={returnQuantities[idx] ?? 0}
                               onChange={(e) => {
-                                const val = Math.min(avail, Math.max(0, Number(e.target.value) || 0));
+                                const cleaned = sanitizeDecimalInput(e.target.value);
+                                const num = parseDecimalInput(cleaned);
+                                const val = cleaned === '' || cleaned.endsWith('.')
+                                  ? cleaned
+                                  : Math.min(avail, Math.max(0, Number.isFinite(num) ? num : 0));
                                 setReturnQuantities((prev) => ({ ...prev, [idx]: val }));
                               }}
-                              className="w-20 border border-gray-300 rounded-lg px-2 py-1.5 text-sm font-black text-center outline-none focus:ring-2 focus:ring-amber-500"
+                              onBlur={() => {
+                                const num = parseDecimalInput(returnQuantities[idx]);
+                                const clamped = Math.min(avail, Math.max(0, Number.isFinite(num) ? num : 0));
+                                setReturnQuantities((prev) => ({ ...prev, [idx]: clamped }));
+                              }}
+                              className="w-20 border border-gray-300 rounded-lg px-2 py-1.5 text-sm font-black text-center outline-none focus:ring-2 focus:ring-amber-500 font-mono"
                             />
                             {avail > 0 && (
                               <button
@@ -2090,26 +2100,28 @@ export default function POSOperationsModal({
                       <div>
                         <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto Total (C$) *</label>
                         <input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           required
                           value={empDeudaForm.monto_total}
-                          onChange={(e) => setEmpDeudaForm((p) => ({ ...p, monto_total: e.target.value }))}
+                          onChange={(e) => setEmpDeudaForm((p) => ({ ...p, monto_total: sanitizeDecimalInput(e.target.value) }))}
                           placeholder="0.00"
-                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm font-black outline-none focus:ring-2 focus:ring-purple-500"
+                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm font-black outline-none focus:ring-2 focus:ring-purple-500 font-mono"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Cuota por pago (opcional)</label>
                         <input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           value={empDeudaForm.cuota_por_pago}
-                          onChange={(e) => setEmpDeudaForm((p) => ({ ...p, cuota_por_pago: e.target.value }))}
+                          onChange={(e) => setEmpDeudaForm((p) => ({ ...p, cuota_por_pago: sanitizeDecimalInput(e.target.value) }))}
                           placeholder="Igual al total si se deja vacío"
-                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-purple-500"
+                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-purple-500 font-mono"
                         />
                       </div>
                     </div>
@@ -2177,14 +2189,15 @@ export default function POSOperationsModal({
                       <div>
                         <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto Total (C$) *</label>
                         <input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           required
                           value={cliDeudaForm.monto_total}
-                          onChange={(e) => setCliDeudaForm((p) => ({ ...p, monto_total: e.target.value }))}
+                          onChange={(e) => setCliDeudaForm((p) => ({ ...p, monto_total: sanitizeDecimalInput(e.target.value) }))}
                           placeholder="0.00"
-                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm font-black outline-none focus:ring-2 focus:ring-blue-500"
+                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm font-black outline-none focus:ring-2 focus:ring-blue-500 font-mono"
                         />
                       </div>
                       <div>

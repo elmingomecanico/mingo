@@ -7,7 +7,7 @@ import { useReactToPrint } from 'react-to-print';
 import CashTicketPrinter from './CashTicketPrinter';
 import { formatTimeNI } from '../utils/dateUtils';
 import { isCashInflowMovement, recalculateTurnoTotals } from '../utils/cashTurnoService';
-import { round2 } from '../utils/numberUtils';
+import { round2, sanitizeDecimalInput } from '../utils/numberUtils';
 import {
   getDefaultCategoriesState,
   subscribeAccountingCategories,
@@ -395,13 +395,14 @@ export default function CashMovementModal({
                         {moneda === 'NIO' ? 'C$' : '$'}
                       </span>
                       <input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        lang="en-US"
+                        autoComplete="off"
                         required
                         placeholder="0.00"
                         value={monto}
-                        onChange={e => setMonto(e.target.value)}
+                        onChange={e => setMonto(sanitizeDecimalInput(e.target.value, 2))}
                         className="w-full pl-10 pr-3 py-2 border rounded-xl font-black text-gray-800 text-lg focus:ring-2 focus:ring-rose-500 outline-none"
                       />
                     </div>
@@ -414,10 +415,12 @@ export default function CashMovementModal({
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-emerald-900">T/C (C$ x $1):</span>
                       <input
-                        type="number"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        lang="en-US"
+                        autoComplete="off"
                         value={tipoCambio}
-                        onChange={e => setTipoCambio(e.target.value)}
+                        onChange={e => setTipoCambio(sanitizeDecimalInput(e.target.value, 4))}
                         className="w-16 p-1 border rounded bg-white font-bold text-center"
                       />
                     </div>

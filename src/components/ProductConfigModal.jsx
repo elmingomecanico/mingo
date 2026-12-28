@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
 import { 
   X, 
   Plus, 
@@ -200,19 +201,23 @@ export default function ProductConfigModal({
   };
 
   const handleQtyInput = (e) => {
+    const clean = sanitizeDecimalInput(e.target.value, isGranel ? 3 : 0);
     if (isGranel) {
-      const val = e.target.value;
-      if (val === '' || val === '0' || val === '0.') {
-        setQty(val);
+      if (clean === '' || clean === '0' || clean === '0.' || clean.endsWith('.')) {
+        setQty(clean);
         return;
       }
-      const parsed = parseFloat(val);
-      if (isNaN(parsed) || parsed < 0) return;
+      const parsed = parseDecimalInput(clean);
+      if (!Number.isFinite(parsed) || parsed < 0) return;
       updateBulkQtyAndPrice(parsed);
       return;
     }
 
-    const parsed = parseInt(e.target.value, 10);
+    if (clean === '') {
+      setQty('');
+      return;
+    }
+    const parsed = parseInt(clean, 10);
     if (isNaN(parsed) || parsed < 1) {
       setQty(1);
     } else if (!isService && !allowNegative && parsed > stockInSelected) {
@@ -461,12 +466,17 @@ export default function ProductConfigModal({
                   </button>
 
                   <input
-                    type="number"
-                    min={isGranel ? '0.01' : '1'}
-                    step={isGranel ? 'any' : '1'}
-                    max={!isService && !allowNegative ? stockInSelected : undefined}
+                    type="text"
+                    inputMode={isGranel ? 'decimal' : 'numeric'}
+                    lang="en-US"
+                    autoComplete="off"
                     value={qty}
                     onChange={handleQtyInput}
+                    onBlur={() => {
+                      if (qty === '' || (parseDecimalInput(qty) || 0) <= 0) {
+                        setQty(isGranel ? 0.25 : 1);
+                      }
+                    }}
                     className="w-16 h-9 text-center text-lg font-black text-blue-950 bg-white border-2 border-blue-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none shadow-inner"
                   />
 
@@ -542,12 +552,13 @@ export default function ProductConfigModal({
                   <span className="absolute left-3.5 top-3 text-sm font-black text-slate-500">C$</span>
                   <input
                     ref={servicePriceInputRef}
-                    type="number"
-                    min="0"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     placeholder="0.00"
                     value={customServicePrice}
-                    onChange={(e) => setCustomServicePrice(e.target.value)}
+                    onChange={(e) => setCustomServicePrice(sanitizeDecimalInput(e.target.value, 2))}
                     onFocus={(e) => e.target.select()}
                     className="w-full pl-10 pr-3 py-2.5 text-xl font-black text-blue-950 bg-white border-2 border-blue-300 rounded-xl outline-none focus:border-blue-600 shadow-inner"
                   />
@@ -613,11 +624,12 @@ export default function ProductConfigModal({
                 <div className="relative">
                   <span className="absolute left-2.5 top-2.5 text-xs font-black text-indigo-500">C$</span>
                   <input
-                    type="number"
-                    min="0"
-                    step="0.5"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={bulkFinalPrice}
-                    onChange={(e) => setBulkFinalPrice(e.target.value)}
+                    onChange={(e) => setBulkFinalPrice(sanitizeDecimalInput(e.target.value, 2))}
                     className="w-28 pl-8 pr-2 py-2 text-center text-base font-black text-indigo-950 bg-white border-2 border-indigo-300 rounded-xl outline-none focus:border-indigo-600"
                   />
                 </div>
@@ -788,11 +800,12 @@ export default function ProductConfigModal({
                 <div className="flex items-center gap-2 bg-gray-50 p-2.5 rounded-2xl border border-gray-200">
                   <div className="flex-1 flex items-center bg-white border border-gray-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-blue-400">
                     <input
-                      type="number"
-                      min="0"
-                      step={discountMode === '%' ? '1' : '1'}
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       value={discountVal}
-                      onChange={(e) => setDiscountVal(e.target.value)}
+                      onChange={(e) => setDiscountVal(sanitizeDecimalInput(e.target.value, 2))}
                       placeholder="0"
                       className="w-full p-2 text-center text-sm font-bold text-red-600 outline-none"
                     />

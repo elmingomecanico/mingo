@@ -10,7 +10,7 @@ import { notifyMovementByEmail } from '../utils/emailNotificationService';
 import { getSaleBreakdown, formatTimeNI } from '../utils/dateUtils';
 import { normalizePaymentMethod, mergeTurnoMovements, recalculateTurnoTotals } from '../utils/cashTurnoService';
 import { useConfirm } from '../context/ConfirmContext';
-import { round2 } from '../utils/numberUtils';
+import { round2, sanitizeDecimalInput } from '../utils/numberUtils';
 import { logSystemAudit } from '../utils/integrityService';
 
 export default function CashCloseModal({
@@ -417,13 +417,14 @@ export default function CashCloseModal({
                   <div className="relative">
                     <span className="absolute left-3 top-2.5 font-bold text-gray-400 text-sm">C$</span>
                     <input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       required
                       placeholder="0.00"
                       value={montoContadoNio}
-                      onChange={e => setMontoContadoNio(e.target.value)}
+                      onChange={e => setMontoContadoNio(sanitizeDecimalInput(e.target.value, 2))}
                       className="w-full pl-9 pr-3 py-2 border rounded-xl font-black text-gray-800 text-base focus:ring-2 focus:ring-blue-500 outline-none"
                     />
                   </div>
@@ -436,12 +437,13 @@ export default function CashCloseModal({
                   <div className="relative">
                     <span className="absolute left-3 top-2.5 font-bold text-gray-400 text-sm">$</span>
                     <input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={montoContadoUsd}
-                      onChange={e => setMontoContadoUsd(e.target.value)}
+                      onChange={e => setMontoContadoUsd(sanitizeDecimalInput(e.target.value, 2))}
                       className="w-full pl-8 pr-3 py-2 border rounded-xl font-black text-gray-800 text-base focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                   </div>
@@ -452,11 +454,12 @@ export default function CashCloseModal({
                     T/C (Córdobas x $1)
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="1"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={tipoCambio}
-                    onChange={e => setTipoCambio(e.target.value)}
+                    onChange={e => setTipoCambio(sanitizeDecimalInput(e.target.value, 4))}
                     className="w-full px-3 py-2 border rounded-xl font-bold text-gray-800 text-base focus:ring-2 focus:ring-blue-500 outline-none"
                   />
                 </div>

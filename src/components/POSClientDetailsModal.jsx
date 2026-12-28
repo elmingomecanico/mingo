@@ -7,6 +7,7 @@ import {
 import toast from 'react-hot-toast';
 import { rtdb } from '../firebase';
 import { normPersonText } from '../utils/clientEmployeeMatch';
+import { sanitizeDecimalInput } from '../utils/numberUtils';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -349,11 +350,12 @@ export default function POSClientDetailsModal({
                           <Wallet size={11} /> Límite Crédito (C$)
                         </label>
                         <input
-                          type="number"
-                          step="0.01"
-                          min="0"
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           value={form.limite_credito}
-                          onChange={(e) => setForm((p) => ({ ...p, limite_credito: e.target.value }))}
+                          onChange={(e) => setForm((p) => ({ ...p, limite_credito: sanitizeDecimalInput(e.target.value, 2) }))}
                           className="w-full border border-gray-200 p-2 rounded-lg text-sm font-bold bg-white outline-none focus:ring-2 focus:ring-blue-500"
                         />
                       </div>
@@ -362,11 +364,12 @@ export default function POSClientDetailsModal({
                           <Percent size={11} /> Descuento VIP (%)
                         </label>
                         <input
-                          type="number"
-                          min="0"
-                          max="100"
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           value={form.descuento_fijo}
-                          onChange={(e) => setForm((p) => ({ ...p, descuento_fijo: e.target.value }))}
+                          onChange={(e) => setForm((p) => ({ ...p, descuento_fijo: sanitizeDecimalInput(e.target.value, 2) }))}
                           className="w-full border border-gray-200 p-2 rounded-lg text-sm font-bold bg-white outline-none focus:ring-2 focus:ring-blue-500"
                         />
                       </div>

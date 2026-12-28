@@ -15,7 +15,7 @@ import { exportToCSV } from '../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../context/ConfirmContext';
 import { reverseAndDeletePayroll, saveOrRectifyPayroll, reverseAndDeleteEmployeeDebt, logSystemAudit } from '../utils/integrityService';
-import { round2, parseDecimalInput } from '../utils/numberUtils';
+import { round2, parseDecimalInput, sanitizeDecimalInput } from '../utils/numberUtils';
 import TokenizedSearchSelect from '../components/TokenizedSearchSelect';
 import BitacoraAccesosSucursales from '../components/rrhh/BitacoraAccesosSucursales';
 import { formatSucursalLabel, getDocBranch, getLocalDateKey, formatDateNI, formatDateTimeNI } from '../utils/dateUtils';
@@ -2578,9 +2578,10 @@ export default function RRHH() {
 
                         <td className="px-2.5 py-2.5">
                           <input 
-                            type="number" 
-                            step="0.01"
-                            min="0"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             className="w-24 border border-gray-200 p-1.5 rounded-lg outline-none focus:border-blue-500 font-mono font-bold text-xs"
                             value={line.sueldo_base}
                             onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'sueldo_base', e.target.value)}
@@ -2589,9 +2590,10 @@ export default function RRHH() {
 
                         <td className="px-2.5 py-2.5">
                           <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             className="w-24 border border-green-200 bg-green-50/40 p-1.5 rounded-lg outline-none focus:border-green-500 font-mono font-bold text-xs text-green-800"
                             value={line.comisiones}
                             onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'comisiones', e.target.value)}
@@ -2600,9 +2602,10 @@ export default function RRHH() {
 
                         <td className="px-2.5 py-2.5">
                           <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             className="w-24 border border-emerald-300 bg-emerald-50/50 p-1.5 rounded-lg outline-none focus:border-emerald-500 font-mono font-bold text-xs text-emerald-900"
                             value={line.bonos_extra ?? 0}
                             onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'bonos_extra', e.target.value)}
@@ -2614,9 +2617,10 @@ export default function RRHH() {
                         <td className="px-2.5 py-2.5">
                           <div className="flex items-center gap-1">
                             <input
-                              type="number"
-                              step="0.01"
-                              min="0"
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               className="w-20 border border-purple-200 bg-purple-50/40 p-1.5 rounded-lg outline-none focus:border-purple-500 font-mono font-bold text-xs text-purple-900"
                               value={line.inss_laboral}
                               onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'inss_laboral', e.target.value)}
@@ -2649,9 +2653,10 @@ export default function RRHH() {
                         <td className="px-2.5 py-2.5">
                           <div className="flex items-center gap-1">
                             <input
-                              type="number"
-                              step="0.01"
-                              min="0"
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               className="w-20 border border-amber-200 bg-amber-50/40 p-1.5 rounded-lg outline-none focus:border-amber-500 font-mono font-bold text-xs text-amber-900"
                               value={line.ir}
                               onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'ir', e.target.value)}
@@ -2673,9 +2678,10 @@ export default function RRHH() {
                         {/* Deudas y préstamos (editable!) */}
                         <td className="px-2.5 py-2.5">
                           <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             className="w-22 border border-red-200 bg-red-50/40 p-1.5 rounded-lg outline-none focus:border-red-500 font-mono font-bold text-xs text-red-700"
                             value={line.deducciones_deudas ?? 0}
                             onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'deducciones_deudas', e.target.value)}
@@ -2691,9 +2697,10 @@ export default function RRHH() {
                         {/* Otros descuentos manuales */}
                         <td className="px-2.5 py-2.5">
                           <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             className="w-22 border border-rose-300 bg-rose-50/50 p-1.5 rounded-lg outline-none focus:border-rose-500 font-mono font-bold text-xs text-rose-800"
                             value={line.otros_descuentos ?? 0}
                             onChange={(e) => handleBorradorFieldChange(line.id_empleado, 'otros_descuentos', e.target.value)}
@@ -3207,9 +3214,12 @@ export default function RRHH() {
                       <div>
                         <label className="block text-xs font-bold text-gray-600 mb-1 uppercase">Salario Fijo (C$)</label>
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           value={formExpediente.salario_base}
-                          onChange={e => setFormExpediente({ ...formExpediente, salario_base: e.target.value })}
+                          onChange={e => setFormExpediente({ ...formExpediente, salario_base: sanitizeDecimalInput(e.target.value, 2) })}
                           className="w-full border p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 font-bold"
                           placeholder="0.00"
                         />
@@ -3220,9 +3230,12 @@ export default function RRHH() {
                       <div>
                         <label className="block text-xs font-bold text-gray-600 mb-1 uppercase">% Comisión</label>
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
+                          lang="en-US"
+                          autoComplete="off"
                           value={formExpediente.porcentaje_comision}
-                          onChange={e => setFormExpediente({ ...formExpediente, porcentaje_comision: e.target.value })}
+                          onChange={e => setFormExpediente({ ...formExpediente, porcentaje_comision: sanitizeDecimalInput(e.target.value, 2) })}
                           className="w-full border p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 font-bold"
                           placeholder="50"
                         />
@@ -3234,9 +3247,12 @@ export default function RRHH() {
                         <div>
                           <label className="block text-xs font-bold text-blue-700 mb-1 uppercase">Salario Base (C$)</label>
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             value={formExpediente.salario_base}
-                            onChange={e => setFormExpediente({ ...formExpediente, salario_base: e.target.value })}
+                            onChange={e => setFormExpediente({ ...formExpediente, salario_base: sanitizeDecimalInput(e.target.value, 2) })}
                             className="w-full border border-blue-300 p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 font-bold"
                             placeholder="0.00"
                           />
@@ -3244,9 +3260,12 @@ export default function RRHH() {
                         <div>
                           <label className="block text-xs font-bold text-blue-700 mb-1 uppercase">% Comisión</label>
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             value={formExpediente.porcentaje_comision}
-                            onChange={e => setFormExpediente({ ...formExpediente, porcentaje_comision: e.target.value })}
+                            onChange={e => setFormExpediente({ ...formExpediente, porcentaje_comision: sanitizeDecimalInput(e.target.value, 2) })}
                             className="w-full border border-blue-300 p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 font-bold"
                             placeholder="50"
                           />
@@ -3835,8 +3854,8 @@ export default function RRHH() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-gray-600 mb-1 uppercase">Monto Total (C$)</label>
-                    <input required type="number" step="0.01" value={deudaForm.monto_total} onChange={e => {
-                      const newMonto = e.target.value;
+                    <input required type="text" inputMode="decimal" lang="en-US" autoComplete="off" value={deudaForm.monto_total} onChange={e => {
+                      const newMonto = sanitizeDecimalInput(e.target.value, 2);
                       setDeudaForm({
                         ...deudaForm, 
                         monto_total: newMonto,
@@ -3846,7 +3865,7 @@ export default function RRHH() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-gray-600 mb-1 uppercase">Cuota x Pago (C$)</label>
-                    <input required type="number" step="0.01" value={deudaForm.cuota_por_pago} onChange={e => setDeudaForm({...deudaForm, cuota_por_pago: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-purple-500 text-sm font-bold" placeholder="Ej: 100.00" />
+                    <input required type="text" inputMode="decimal" lang="en-US" autoComplete="off" value={deudaForm.cuota_por_pago} onChange={e => setDeudaForm({...deudaForm, cuota_por_pago: sanitizeDecimalInput(e.target.value, 2)})} className="w-full border p-2.5 rounded-xl outline-none focus:ring-2 focus:ring-purple-500 text-sm font-bold" placeholder="Ej: 100.00" />
                   </div>
                 </div>
 
@@ -4353,9 +4372,12 @@ export default function RRHH() {
                         <div>
                           <label className="block text-xs font-bold text-blue-800 mb-1 uppercase">Salario Base Fijo (C$)</label>
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             value={nuevoUsuarioForm.salario_base}
-                            onChange={e => setNuevoUsuarioForm({ ...nuevoUsuarioForm, salario_base: e.target.value })}
+                            onChange={e => setNuevoUsuarioForm({ ...nuevoUsuarioForm, salario_base: sanitizeDecimalInput(e.target.value, 2) })}
                             className="w-full border border-blue-300 p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 font-bold"
                             placeholder="0.00"
                           />
@@ -4363,9 +4385,12 @@ export default function RRHH() {
                         <div>
                           <label className="block text-xs font-bold text-blue-800 mb-1 uppercase">% Comisión por Servicios</label>
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             value={nuevoUsuarioForm.porcentaje_comision}
-                            onChange={e => setNuevoUsuarioForm({ ...nuevoUsuarioForm, porcentaje_comision: e.target.value })}
+                            onChange={e => setNuevoUsuarioForm({ ...nuevoUsuarioForm, porcentaje_comision: sanitizeDecimalInput(e.target.value, 2) })}
                             className="w-full border border-blue-300 p-2 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 font-bold"
                             placeholder="50"
                           />
@@ -4845,12 +4870,12 @@ export default function RRHH() {
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Devolver / Abonar (C$) *</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    max={saldoActual}
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={abonoDeudaForm.monto}
-                    onChange={(e) => setAbonoDeudaForm(p => ({ ...p, monto: e.target.value }))}
+                    onChange={(e) => setAbonoDeudaForm(p => ({ ...p, monto: sanitizeDecimalInput(e.target.value, 2) }))}
                     className="w-full border border-emerald-300 bg-emerald-50/30 p-2.5 rounded-xl text-base font-black text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -5034,10 +5059,12 @@ export default function RRHH() {
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Original (C$)</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={editDeudaForm.monto_total}
-                    onChange={(e) => setEditDeudaForm(p => ({ ...p, monto_total: e.target.value }))}
+                    onChange={(e) => setEditDeudaForm(p => ({ ...p, monto_total: sanitizeDecimalInput(e.target.value, 2) }))}
                     className="w-full border border-gray-200 p-2 rounded-xl text-sm font-bold"
                   />
                 </div>
@@ -5045,10 +5072,12 @@ export default function RRHH() {
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Cuota (C$)</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={editDeudaForm.cuota_por_pago}
-                    onChange={(e) => setEditDeudaForm(p => ({ ...p, cuota_por_pago: e.target.value }))}
+                    onChange={(e) => setEditDeudaForm(p => ({ ...p, cuota_por_pago: sanitizeDecimalInput(e.target.value, 2) }))}
                     className="w-full border border-gray-200 p-2 rounded-xl text-sm font-bold"
                   />
                 </div>
@@ -5056,11 +5085,12 @@ export default function RRHH() {
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Pendiente (C$)</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={editDeudaForm.saldo_pendiente}
-                    onChange={(e) => setEditDeudaForm(p => ({ ...p, saldo_pendiente: e.target.value }))}
+                    onChange={(e) => setEditDeudaForm(p => ({ ...p, saldo_pendiente: sanitizeDecimalInput(e.target.value, 2) }))}
                     className="w-full border border-rose-300 bg-rose-50/40 p-2 rounded-xl text-sm font-black text-rose-700"
                   />
                 </div>

@@ -3665,11 +3665,12 @@ export default function POS() {
                   <div className="flex items-center gap-1">
                     <div className="flex-1 min-w-0 flex items-center bg-white border border-emerald-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-emerald-400">
                       <input
-                        type="number"
-                        min="0"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
+                        lang="en-US"
+                        autoComplete="off"
                         value={generalDiscVal}
-                        onChange={(e) => setGeneralDiscVal(e.target.value)}
+                        onChange={(e) => setGeneralDiscVal(sanitizeDecimalInput(e.target.value))}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();

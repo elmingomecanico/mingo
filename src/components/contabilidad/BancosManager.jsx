@@ -1125,12 +1125,13 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto en Efectivo a Depositar *</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
-                    min="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     placeholder="0.00"
                     value={remesaForm.monto}
-                    onChange={e => setRemesaForm({ ...remesaForm, monto: e.target.value })}
+                    onChange={e => setRemesaForm({ ...remesaForm, monto: sanitizeDecimalInput(e.target.value, 2) })}
                     className="w-full border p-2.5 rounded-xl text-xl font-black text-emerald-700 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
                   />
                 </div>
@@ -1262,12 +1263,13 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Transferir *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={transferForm.monto}
-                      onChange={e => setTransferForm({ ...transferForm, monto: e.target.value })}
+                      onChange={e => setTransferForm({ ...transferForm, monto: sanitizeDecimalInput(e.target.value, 2) })}
                       className="w-full border p-2.5 rounded-xl text-lg font-black text-purple-700 outline-none font-mono"
                     />
                   </div>
@@ -1362,12 +1364,13 @@ export default function BancosManager({ cuentasBancarias = [], movimientosBancar
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto de Comisión Deducido *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={comisionForm.monto}
-                      onChange={e => setComisionForm({ ...comisionForm, monto: e.target.value })}
+                      onChange={e => setComisionForm({ ...comisionForm, monto: sanitizeDecimalInput(e.target.value, 2) })}
                       className="w-full border p-2.5 rounded-xl text-lg font-black text-rose-600 outline-none font-mono"
                     />
                   </div>

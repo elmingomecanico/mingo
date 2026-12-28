@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { sanitizeDecimalInput } from '../utils/numberUtils';
 import { ref, onValue, set, update, push, remove } from 'firebase/database';
 import { useReactToPrint } from 'react-to-print';
 import { rtdb } from '../firebase';
@@ -1249,11 +1250,12 @@ export default function Clientes() {
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1">Descuento Preferencial (%)</label>
                       <input 
-                        type="number" 
-                        min="0" 
-                        max="100" 
+                        type="text"
+                        inputMode="decimal"
+                        lang="en-US"
+                        autoComplete="off"
                         value={formData.descuento_fijo} 
-                        onChange={e => setFormData({...formData, descuento_fijo: e.target.value})} 
+                        onChange={e => setFormData({...formData, descuento_fijo: sanitizeDecimalInput(e.target.value, 2)})} 
                         className="w-full border p-2 rounded-xl outline-none focus:border-blue-500 text-sm font-bold bg-white" 
                         placeholder="Ej: 5 para 5%" 
                       />
@@ -1261,11 +1263,12 @@ export default function Clientes() {
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1">Límite de Crédito (C$)</label>
                       <input 
-                        type="number" 
-                        step="0.01" 
-                        min="0" 
+                        type="text"
+                        inputMode="decimal"
+                        lang="en-US"
+                        autoComplete="off"
                         value={formData.limite_credito} 
-                        onChange={e => setFormData({...formData, limite_credito: e.target.value})} 
+                        onChange={e => setFormData({...formData, limite_credito: sanitizeDecimalInput(e.target.value, 2)})} 
                         className="w-full border p-2 rounded-xl outline-none focus:border-blue-500 text-sm font-bold bg-white" 
                         placeholder="0.00" 
                       />

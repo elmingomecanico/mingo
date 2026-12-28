@@ -9,7 +9,7 @@ import { exportToCSV } from '../../utils/exportUtils';
 import toast from 'react-hot-toast';
 import { useConfirm } from '../../context/ConfirmContext';
 import { reverseAndDeleteEmployeeDebt, logSystemAudit } from '../../utils/integrityService';
-import { round2, parseDecimalInput } from '../../utils/numberUtils';
+import { round2, sanitizeDecimalInput, parseDecimalInput } from '../../utils/numberUtils';
 import { payEmployeeDebt, getSelectableTurnos, normalizePaymentMethod } from '../../utils/cashTurnoService';
 import {
   getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, formatSucursalLabel, formatSucursalShort, formatDateNI
@@ -914,13 +914,13 @@ export default function ReporteEmpleadosDeudas({
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Devolver / Abonar (C$) *</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    max={saldoActual}
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={abonoForm.monto}
-                    onChange={(e) => setAbonoForm(p => ({ ...p, monto: e.target.value }))}
-                    className="w-full border border-emerald-300 bg-emerald-50/30 p-2.5 rounded-xl text-base font-black text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                    onChange={(e) => setAbonoForm(p => ({ ...p, monto: sanitizeDecimalInput(e.target.value) }))}
+                    className="w-full border border-emerald-300 bg-emerald-50/30 p-2.5 rounded-xl text-base font-black text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
                   />
                 </div>
 
@@ -1102,34 +1102,39 @@ export default function ReporteEmpleadosDeudas({
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Original (C$)</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={editForm.monto_total}
-                    onChange={(e) => setEditForm(p => ({ ...p, monto_total: e.target.value }))}
-                    className="w-full border border-gray-200 p-2 rounded-xl text-sm font-bold"
+                    onChange={(e) => setEditForm(p => ({ ...p, monto_total: sanitizeDecimalInput(e.target.value) }))}
+                    className="w-full border border-gray-200 p-2 rounded-xl text-sm font-bold font-mono"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Cuota (C$)</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={editForm.cuota_por_pago}
-                    onChange={(e) => setEditForm(p => ({ ...p, cuota_por_pago: e.target.value }))}
-                    className="w-full border border-gray-200 p-2 rounded-xl text-sm font-bold"
+                    onChange={(e) => setEditForm(p => ({ ...p, cuota_por_pago: sanitizeDecimalInput(e.target.value) }))}
+                    className="w-full border border-gray-200 p-2 rounded-xl text-sm font-bold font-mono"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">Pendiente (C$)</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={editForm.saldo_pendiente}
-                    onChange={(e) => setEditForm(p => ({ ...p, saldo_pendiente: e.target.value }))}
-                    className="w-full border border-rose-300 bg-rose-50/40 p-2 rounded-xl text-sm font-black text-rose-700"
+                    onChange={(e) => setEditForm(p => ({ ...p, saldo_pendiente: sanitizeDecimalInput(e.target.value) }))}
+                    className="w-full border border-rose-300 bg-rose-50/40 p-2 rounded-xl text-sm font-black text-rose-700 font-mono"
                   />
                 </div>
               </div>

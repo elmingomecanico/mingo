@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
 import { ref, onValue } from 'firebase/database';
 import { rtdb } from '../firebase';
 import { 
@@ -745,12 +746,17 @@ export default function PendientesEntrega() {
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             <input
-                              type="number"
-                              min="0"
-                              max={item.cantidad_pendiente}
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               value={despachoModal.itemsToDispatch[item.id_producto] ?? item.cantidad_pendiente}
                               onChange={(e) => {
-                                const val = Math.min(item.cantidad_pendiente, Math.max(0, Number(e.target.value)));
+                                const cleaned = sanitizeDecimalInput(e.target.value, 3);
+                                const parsed = parseDecimalInput(cleaned);
+                                const val = cleaned === '' || cleaned.endsWith('.')
+                                  ? cleaned
+                                  : Math.min(item.cantidad_pendiente, Math.max(0, Number.isFinite(parsed) ? parsed : 0));
                                 setDespachoModal(prev => ({
                                   ...prev,
                                   itemsToDispatch: {
@@ -942,10 +948,12 @@ export default function PendientesEntrega() {
                     ))}
                   </select>
                   <input
-                    type="number"
-                    min="1"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={cantToAdd}
-                    onChange={(e) => setCantToAdd(e.target.value)}
+                    onChange={(e) => setCantToAdd(sanitizeDecimalInput(e.target.value, 3))}
                     className="w-16 bg-white border border-slate-200 rounded-xl px-2 py-2 text-xs font-black text-center outline-none focus:border-blue-600"
                   />
                   <button

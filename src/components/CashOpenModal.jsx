@@ -4,7 +4,7 @@ import { ref, push, update, runTransaction, onValue, get } from 'firebase/databa
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
 import MoneyCounterModal from './MoneyCounterModal';
-import { round2 } from '../utils/numberUtils';
+import { round2, sanitizeDecimalInput } from '../utils/numberUtils';
 import { logSystemAudit } from '../utils/integrityService';
 
 export default function CashOpenModal({
@@ -275,12 +275,13 @@ export default function CashOpenModal({
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 font-black text-gray-400 text-sm">C$</span>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     placeholder="0.00"
                     value={montoCordobas}
-                    onChange={e => setMontoCordobas(e.target.value)}
+                    onChange={e => setMontoCordobas(sanitizeDecimalInput(e.target.value, 2))}
                     className="w-full pl-10 pr-3 py-2.5 border rounded-xl font-black text-gray-800 text-base focus:ring-2 focus:ring-emerald-500 outline-none"
                   />
                 </div>
@@ -294,12 +295,13 @@ export default function CashOpenModal({
                   <div className="relative">
                     <span className="absolute left-3 top-2.5 font-black text-gray-400 text-sm">$</span>
                     <input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={montoDolares}
-                      onChange={e => setMontoDolares(e.target.value)}
+                      onChange={e => setMontoDolares(sanitizeDecimalInput(e.target.value, 2))}
                       className="w-full pl-8 pr-3 py-2.5 border rounded-xl font-black text-gray-800 text-base focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                   </div>
@@ -310,11 +312,12 @@ export default function CashOpenModal({
                     T/C (Córdobas x $1)
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="1"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={tipoCambio}
-                    onChange={e => setTipoCambio(e.target.value)}
+                    onChange={e => setTipoCambio(sanitizeDecimalInput(e.target.value, 4))}
                     className="w-full px-3 py-2.5 border rounded-xl font-bold text-gray-800 text-base focus:ring-2 focus:ring-emerald-500 outline-none"
                   />
                 </div>

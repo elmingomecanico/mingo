@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { sanitizeDecimalInput } from '../../utils/numberUtils';
 import { ref, onValue, push, update, runTransaction } from 'firebase/database';
 import { rtdb } from '../../firebase';
 import { ArrowRight, RefreshCw, Search, ShieldCheck } from 'lucide-react';
@@ -254,11 +255,12 @@ export default function AjusteCruceManager({
           <div className="md:col-span-2 flex flex-col">
             <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Cantidad *</label>
             <input
-              type="number"
-              min="0.01"
-              step="any"
+              type="text"
+              inputMode="decimal"
+              lang="en-US"
+              autoComplete="off"
               value={cantidad}
-              onChange={(e) => setCantidad(e.target.value)}
+              onChange={(e) => setCantidad(sanitizeDecimalInput(e.target.value, 3))}
               className="w-full border border-purple-200 bg-purple-50/40 rounded-xl px-3 py-2 text-sm font-black text-center text-purple-800 outline-none focus:ring-2 focus:ring-purple-500"
               required
             />

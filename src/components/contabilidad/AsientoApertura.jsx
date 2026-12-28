@@ -11,7 +11,7 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { useReactToPrint } from 'react-to-print';
 import { getLocalDateKey } from '../../utils/dateUtils';
 import { logSystemAudit } from '../../utils/integrityService';
-import { round2 } from '../../utils/numberUtils';
+import { round2, sanitizeDecimalInput } from '../../utils/numberUtils';
 
 export default function AsientoApertura({ 
   asientoApertura = null, 
@@ -537,13 +537,14 @@ export default function AsientoApertura({
                     Efectivo en {suc.nombre || suc.id} (C$) {idx === 0 ? '*' : ''}
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     placeholder="0.00"
                     value={val}
                     onChange={e => {
-                      const v = e.target.value;
+                      const v = sanitizeDecimalInput(e.target.value);
                       setFormData(prev => ({
                         ...prev,
                         fondo_caja_principal: suc.id === 'SUC-01' ? v : prev.fondo_caja_principal,
@@ -592,13 +593,14 @@ export default function AsientoApertura({
                   <p className="text-[11px] text-gray-400 font-mono mb-2">{c.numero_cuenta}</p>
                   <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Saldo en Cuenta ({c.moneda}):</label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     placeholder="0.00"
                     value={formData.cuentas_bancarias_saldos[c.id] || ''}
                     onChange={e => {
-                      const val = e.target.value;
+                      const val = sanitizeDecimalInput(e.target.value);
                       setFormData(prev => ({
                         ...prev,
                         cuentas_bancarias_saldos: {
@@ -641,12 +643,13 @@ export default function AsientoApertura({
                 </button>
               </div>
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
+                lang="en-US"
+                autoComplete="off"
                 placeholder="0.00"
                 value={formData.inventario_inicial_valorizado}
-                onChange={e => setFormData({ ...formData, inventario_inicial_valorizado: e.target.value })}
+                onChange={e => setFormData({ ...formData, inventario_inicial_valorizado: sanitizeDecimalInput(e.target.value) })}
                 className="w-full border p-2.5 rounded-xl text-base font-black text-gray-800 outline-none font-mono"
               />
               <p className="text-[11px] text-gray-400 mt-1">Costo total de los repuestos en estantería.</p>
@@ -658,12 +661,13 @@ export default function AsientoApertura({
                 Clientes por Cobrar (CxC) (C$)
               </label>
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
+                lang="en-US"
+                autoComplete="off"
                 placeholder="0.00"
                 value={formData.cxc_inicial_clientes}
-                onChange={e => setFormData({ ...formData, cxc_inicial_clientes: e.target.value })}
+                onChange={e => setFormData({ ...formData, cxc_inicial_clientes: sanitizeDecimalInput(e.target.value) })}
                 className="w-full border p-2.5 rounded-xl text-base font-black text-gray-800 outline-none font-mono"
               />
               <p className="text-[11px] text-gray-400 mt-1">Deudas que los clientes tenían antes del sistema.</p>
@@ -675,12 +679,13 @@ export default function AsientoApertura({
                 Proveedores por Pagar (CxP) (C$)
               </label>
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
+                lang="en-US"
+                autoComplete="off"
                 placeholder="0.00"
                 value={formData.cxp_inicial_proveedores}
-                onChange={e => setFormData({ ...formData, cxp_inicial_proveedores: e.target.value })}
+                onChange={e => setFormData({ ...formData, cxp_inicial_proveedores: sanitizeDecimalInput(e.target.value) })}
                 className="w-full border p-2.5 rounded-xl text-base font-black text-rose-600 outline-none font-mono"
               />
               <p className="text-[11px] text-gray-400 mt-1">Facturas de compras que se debían antes del sistema.</p>

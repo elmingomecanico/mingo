@@ -596,27 +596,31 @@ export default function Compras() {
   const handleMargenChange = (id, nuevoMargen) => {
     const item = cart.find(i => i.id === id);
     if (!item) return;
+    const cleaned = sanitizeDecimalInput(nuevoMargen);
     const { costoRealUnitario } = calculateItemMetrics(item);
-    const m = Number(nuevoMargen) || 0;
-    let nuevoPrecio = 0;
-    if (m < 100 && costoRealUnitario > 0) {
+    const m = parseDecimalInput(cleaned) || 0;
+    let nuevoPrecio = item.nuevoPrecioVenta;
+    if (cleaned === '') {
+      nuevoPrecio = 0;
+    } else if (m < 100 && costoRealUnitario > 0) {
       // Precio = Costo / (1 - Margen/100)
       nuevoPrecio = Number((costoRealUnitario / (1 - (m / 100))).toFixed(2));
     }
-    updateCartItem(id, { margenSugerido: m, nuevoPrecioVenta: nuevoPrecio });
+    updateCartItem(id, { margenSugerido: cleaned, nuevoPrecioVenta: nuevoPrecio });
   };
 
   // Cambio interactivo de Precio de Venta -> Recalcula Margen %
   const handlePrecioVentaChange = (id, nuevoPrecio) => {
     const item = cart.find(i => i.id === id);
     if (!item) return;
+    const cleaned = sanitizeDecimalInput(nuevoPrecio);
     const { costoRealUnitario } = calculateItemMetrics(item);
-    const p = Number(nuevoPrecio) || 0;
+    const p = parseDecimalInput(cleaned) || 0;
     let nuevoMargen = 0;
     if (p > 0 && costoRealUnitario > 0) {
       nuevoMargen = Number((((p - costoRealUnitario) / p) * 100).toFixed(1));
     }
-    updateCartItem(id, { nuevoPrecioVenta: p, margenSugerido: nuevoMargen });
+    updateCartItem(id, { nuevoPrecioVenta: cleaned, margenSugerido: nuevoMargen });
   };
 
   // Lector de código de barras
@@ -900,7 +904,7 @@ export default function Compras() {
         dias_credito: metodoPago === 'Crédito' ? diasCredito : 0,
         regimen_iva: regimenIva,
         descuento_global_monto: montoDescuentoGlobal,
-        flete: Number(fleteTransporte) || 0,
+        flete: round2(Math.max(0, parseDecimalInput(fleteTransporte) || 0)),
         total: totalFacturaAPagar,
         total_unidades: totalUnidadesFisicasBodega,
         estado: 'Completado',
@@ -1562,12 +1566,13 @@ export default function Compras() {
                 <label className="block text-[10px] font-bold text-gray-600 uppercase mb-0.5">Desc. Global</label>
                 <div className="flex h-[36px] rounded-lg overflow-hidden border border-gray-200 bg-white focus-within:ring-2 focus-within:ring-emerald-400">
                   <input
-                    type="number"
-                    min="0"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     placeholder="0.00"
-                    value={descuentoGlobalValor === 0 ? '' : descuentoGlobalValor}
-                    onChange={e => setDescuentoGlobalValor(Math.max(0, parseFloat(e.target.value) || 0))}
+                    value={descuentoGlobalValor === 0 || descuentoGlobalValor === '0' ? '' : descuentoGlobalValor}
+                    onChange={e => setDescuentoGlobalValor(sanitizeDecimalInput(e.target.value))}
                     className="w-full min-w-0 text-right font-bold px-2 outline-none text-xs font-mono"
                   />
                   <button
@@ -1584,12 +1589,13 @@ export default function Compras() {
               <div className="lg:col-span-2 min-w-0">
                 <label className="block text-[10px] font-bold text-gray-600 uppercase mb-0.5">Flete / Transporte (C$)</label>
                 <input
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  lang="en-US"
+                  autoComplete="off"
                   placeholder="0.00"
-                  value={fleteTransporte === 0 ? '' : fleteTransporte}
-                  onChange={e => setFleteTransporte(Math.max(0, parseFloat(e.target.value) || 0))}
+                  value={fleteTransporte === 0 || fleteTransporte === '0' ? '' : fleteTransporte}
+                  onChange={e => setFleteTransporte(sanitizeDecimalInput(e.target.value))}
                   className="w-full h-[36px] text-right font-bold border border-gray-200 rounded-lg px-2 outline-none text-xs font-mono focus:ring-2 focus:ring-emerald-400"
                 />
               </div>
@@ -1917,34 +1923,38 @@ export default function Compras() {
                           </td>
                           <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
                             <input
-                              type="number"
-                              min="0"
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               placeholder="0"
-                              value={item.bonifQty === 0 ? '' : item.bonifQty}
-                              onChange={(e) => updateCartItem(item.id, { bonifQty: Math.max(0, parseInt(e.target.value) || 0) })}
+                              value={item.bonifQty === 0 || item.bonifQty === '0' ? '' : item.bonifQty}
+                              onChange={(e) => updateCartItem(item.id, { bonifQty: sanitizeDecimalInput(e.target.value) })}
                               title="Unidades regalía / bonificación"
-                              className="w-12 text-center font-bold text-purple-700 border border-purple-200 bg-purple-50/40 rounded py-1 px-1 outline-none focus:ring-1 focus:ring-purple-400"
+                              className="w-12 text-center font-bold text-purple-700 border border-purple-200 bg-purple-50/40 rounded py-1 px-1 outline-none focus:ring-1 focus:ring-purple-400 font-mono"
                             />
                           </td>
                           <td className="px-1.5 py-1.5 text-right whitespace-nowrap">
                             <input
-                              type="number"
-                              min="0"
-                              step="0.01"
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               value={item.costoLista}
-                              onChange={(e) => updateCartItem(item.id, { costoLista: Math.max(0, parseFloat(e.target.value) || 0) })}
+                              onChange={(e) => updateCartItem(item.id, { costoLista: sanitizeDecimalInput(e.target.value) })}
                               className="w-20 text-right font-mono font-bold border border-gray-200 rounded py-1 px-1.5 bg-white outline-none focus:ring-1 focus:ring-emerald-400"
                             />
                           </td>
                           <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
                             <div className="inline-flex items-center">
                               <input
-                                type="number"
-                                min="0"
-                                step="0.01"
+                                type="text"
+                                inputMode="decimal"
+                                lang="en-US"
+                                autoComplete="off"
                                 placeholder="0"
-                                value={item.descuentoValor === 0 ? '' : item.descuentoValor}
-                                onChange={(e) => updateCartItem(item.id, { descuentoValor: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                value={item.descuentoValor === 0 || item.descuentoValor === '0' ? '' : item.descuentoValor}
+                                onChange={(e) => updateCartItem(item.id, { descuentoValor: sanitizeDecimalInput(e.target.value) })}
                                 className="w-14 text-right font-mono font-bold border-y border-l border-gray-200 rounded-l py-1 px-1 bg-white outline-none focus:ring-1 focus:ring-emerald-400"
                               />
                               <button
@@ -1979,17 +1989,21 @@ export default function Compras() {
                           </td>
                           <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
                             <input
-                              type="number"
-                              step="0.5"
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               value={item.margenSugerido}
                               onChange={(e) => handleMargenChange(item.id, e.target.value)}
-                              className="w-16 text-center font-bold text-blue-900 border border-blue-200 rounded py-1 px-1 bg-white outline-none focus:ring-1 focus:ring-blue-400"
+                              className="w-16 text-center font-bold text-blue-900 border border-blue-200 rounded py-1 px-1 bg-white outline-none focus:ring-1 focus:ring-blue-400 font-mono"
                             />
                           </td>
                           <td className="px-1.5 py-1.5 text-right whitespace-nowrap">
                             <input
-                              type="number"
-                              step="0.01"
+                              type="text"
+                              inputMode="decimal"
+                              lang="en-US"
+                              autoComplete="off"
                               value={item.nuevoPrecioVenta}
                               onChange={(e) => handlePrecioVentaChange(item.id, e.target.value)}
                               className="w-20 text-right font-mono font-black text-emerald-800 border border-emerald-300 rounded py-1 px-1.5 bg-white outline-none focus:ring-1 focus:ring-emerald-500"
@@ -2582,26 +2596,28 @@ export default function Compras() {
                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Costo de Compra (C$) *</label>
                     <input 
                       required
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={newProductForm.cost}
-                      onChange={e => setNewProductForm({ ...newProductForm, cost: e.target.value })}
-                      className="w-full border border-gray-200 p-2.5 rounded-xl text-base font-black text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500"
+                      onChange={e => setNewProductForm({ ...newProductForm, cost: sanitizeDecimalInput(e.target.value) })}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-base font-black text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Precio Venta Sugerido (C$)</label>
                     <input 
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={newProductForm.price}
-                      onChange={e => setNewProductForm({ ...newProductForm, price: e.target.value })}
-                      className="w-full border border-gray-200 p-2.5 rounded-xl text-base font-black text-emerald-700 outline-none focus:ring-2 focus:ring-emerald-500"
+                      onChange={e => setNewProductForm({ ...newProductForm, price: sanitizeDecimalInput(e.target.value) })}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-base font-black text-emerald-700 outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
                     />
                   </div>
                 </div>

@@ -1860,9 +1860,10 @@ export default function Inventario() {
                         <div className="flex items-center gap-1.5">
                           <label className="text-[10px] font-bold text-gray-600 uppercase">Tope:</label>
                           <input
-                            type="number"
-                            min="0"
-                            max="100"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             value={politicas.descuento_maximo_global ?? 15}
                             onChange={(e) => {
                               const raw = e.target.value;
@@ -1886,9 +1887,10 @@ export default function Inventario() {
                           <label className="text-[10px] font-bold text-gray-600 uppercase">Tope:</label>
                           <span className="text-xs font-bold text-gray-500">C$</span>
                           <input
-                            type="number"
-                            min="0"
-                            step="0.5"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             value={politicas.descuento_maximo_cordobas_global ?? 50}
                             onChange={(e) => {
                               const raw = e.target.value;
@@ -2186,9 +2188,10 @@ export default function Inventario() {
                             ) : storedDisc.regla === 'porcentaje' ? (
                               <div className="inline-flex items-center gap-1">
                                 <input
-                                  type="number"
-                                  min="0"
-                                  max="100"
+                                  type="text"
+                                  inputMode="decimal"
+                                  lang="en-US"
+                                  autoComplete="off"
                                   value={p.descuento_maximo ?? storedDisc.maxPct}
                                   onChange={(e) => {
                                     const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
@@ -2202,9 +2205,10 @@ export default function Inventario() {
                               <div className="inline-flex items-center gap-1">
                                 <span className="text-xs font-bold text-gray-500">C$</span>
                                 <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
+                                  type="text"
+                                  inputMode="decimal"
+                                  lang="en-US"
+                                  autoComplete="off"
                                   value={p.descuento_maximo_cordobas ?? storedDisc.maxCordobas}
                                   onChange={(e) => {
                                     const val = Math.max(0, Number(e.target.value) || 0);
@@ -2400,9 +2404,10 @@ export default function Inventario() {
                         <div className="min-w-0">
                           <label className="block text-[10px] font-bold text-gray-700 mb-0.5 uppercase">Costo (C$)</label>
                           <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             value={formData.cost}
                             onChange={e => setFormData({...formData, cost: e.target.value})}
                             className="w-full border border-gray-200 py-1.5 px-2.5 rounded-lg outline-none focus:border-blue-500 text-xs font-bold font-mono text-right h-[38px]"
@@ -2414,9 +2419,10 @@ export default function Inventario() {
                           <label className="block text-[10px] font-bold text-emerald-800 mb-0.5 uppercase">Precio Venta *</label>
                           <input
                             required
-                            type="number"
-                            step="0.01"
-                            min="0"
+                            type="text"
+                            inputMode="decimal"
+                            lang="en-US"
+                            autoComplete="off"
                             value={formData.price}
                             onChange={e => setFormData({...formData, price: e.target.value})}
                             className="w-full border border-emerald-300 bg-emerald-50/40 py-1.5 px-2.5 rounded-lg outline-none focus:border-emerald-600 text-xs font-black font-mono text-emerald-800 text-right h-[38px]"
@@ -2584,9 +2590,10 @@ export default function Inventario() {
                           {(formData.regla_descuento || 'heredar') === 'porcentaje' ? (
                             <div className="flex items-center gap-1">
                               <input
-                                type="number"
-                                min="0"
-                                max="100"
+                                type="text"
+                                inputMode="decimal"
+                                lang="en-US"
+                                autoComplete="off"
                                 value={formData.descuento_maximo ?? 15}
                                 onChange={e => setFormData({ ...formData, descuento_maximo: e.target.value === '' ? '' : Math.min(100, Math.max(0, Number(e.target.value))) })}
                                 className="w-full border border-blue-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-blue-500 text-xs font-bold text-center h-[36px]"
@@ -2598,9 +2605,10 @@ export default function Inventario() {
                             <div className="flex items-center gap-1">
                               <span className="text-[11px] font-black text-indigo-800">C$</span>
                               <input
-                                type="number"
-                                min="0"
-                                step="0.5"
+                                type="text"
+                                inputMode="decimal"
+                                lang="en-US"
+                                autoComplete="off"
                                 value={formData.descuento_maximo_cordobas ?? 50}
                                 onChange={e => setFormData({ ...formData, descuento_maximo_cordobas: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)) })}
                                 className="w-full border border-indigo-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-indigo-500 text-xs font-bold text-center h-[36px]"
@@ -2794,9 +2802,10 @@ export default function Inventario() {
                             <div className="sm:col-span-4">
                               <label className="block text-[10px] font-bold text-blue-950 mb-0.5 uppercase">Tarifa (C$) *</label>
                               <input
-                                type="number"
-                                step="0.01"
-                                min="0"
+                                type="text"
+                                inputMode="decimal"
+                                lang="en-US"
+                                autoComplete="off"
                                 required={formData.aplica_mano_obra}
                                 value={formData.precio_mano_obra}
                                 onChange={(e) => setFormData(prev => ({ ...prev, precio_mano_obra: e.target.value }))}
@@ -3136,8 +3145,10 @@ export default function Inventario() {
                       <label className="block text-[10px] font-bold text-gray-700 mb-1 uppercase">Nuevo Stock</label>
                       <input 
                         required 
-                        type="number" 
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
+                        lang="en-US"
+                        autoComplete="off"
                         value={ajusteForm.nuevo_stock} 
                         onChange={e => setAjusteForm({...ajusteForm, nuevo_stock: e.target.value})} 
                         className="w-full h-11 border p-2 rounded-xl outline-none focus:border-orange-500 font-bold text-center text-xl text-orange-600 bg-white" 

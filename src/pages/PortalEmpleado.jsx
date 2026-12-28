@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getLocalDateKey, formatDateNI, formatTimeNI } from '../utils/dateUtils';
+import { sanitizeDecimalInput } from '../utils/numberUtils';
 
 export default function PortalEmpleado() {
   const { user } = useAuth();
@@ -806,13 +807,15 @@ export default function PortalEmpleado() {
                   <div>
                     <label className="block text-[11px] font-bold text-gray-600 mb-1 uppercase">Monto Solicitado (C$)</label>
                     <input
-                      type="number"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       required
-                      placeholder="Ej: 1,500.00"
+                      placeholder="Ej: 1500.00"
                       value={formSol.monto}
-                      onChange={e => setFormSol({ ...formSol, monto: e.target.value })}
-                      className="w-full border p-2.5 rounded-lg text-sm bg-white font-bold text-gray-800 outline-none focus:ring-2 focus:ring-orange-500"
+                      onChange={e => setFormSol({ ...formSol, monto: sanitizeDecimalInput(e.target.value) })}
+                      className="w-full border p-2.5 rounded-lg text-sm bg-white font-bold text-gray-800 outline-none focus:ring-2 focus:ring-orange-500 font-mono"
                     />
                   </div>
                 </div>
@@ -827,13 +830,15 @@ export default function PortalEmpleado() {
                     <div>
                       <label className="block text-[11px] font-bold text-gray-600 mb-1 uppercase">Monto Total (C$)</label>
                       <input
-                        type="number"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        lang="en-US"
+                        autoComplete="off"
                         required
-                        placeholder="Ej: 5,000.00"
+                        placeholder="Ej: 5000.00"
                         value={formSol.monto}
-                        onChange={e => setFormSol({ ...formSol, monto: e.target.value })}
-                        className="w-full border p-2 rounded-lg text-sm bg-white font-bold text-gray-800 outline-none focus:ring-2 focus:ring-purple-500"
+                        onChange={e => setFormSol({ ...formSol, monto: sanitizeDecimalInput(e.target.value) })}
+                        className="w-full border p-2 rounded-lg text-sm bg-white font-bold text-gray-800 outline-none focus:ring-2 focus:ring-purple-500 font-mono"
                       />
                     </div>
                     <div>
@@ -888,13 +893,15 @@ export default function PortalEmpleado() {
                     <div>
                       <label className="block text-[11px] font-bold text-gray-600 mb-1 uppercase">Monto Estimado (C$)</label>
                       <input
-                        type="number"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        lang="en-US"
+                        autoComplete="off"
                         required
                         placeholder="Ej: 800.00"
                         value={formSol.monto}
-                        onChange={e => setFormSol({ ...formSol, monto: e.target.value })}
-                        className="w-full border p-2 rounded-lg text-sm bg-white font-bold outline-none focus:ring-2 focus:ring-blue-500"
+                        onChange={e => setFormSol({ ...formSol, monto: sanitizeDecimalInput(e.target.value) })}
+                        className="w-full border p-2 rounded-lg text-sm bg-white font-bold outline-none focus:ring-2 focus:ring-blue-500 font-mono"
                       />
                     </div>
                     <div>

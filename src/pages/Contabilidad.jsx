@@ -22,7 +22,7 @@ import { reverseAndDeleteSale, reverseAndDeletePurchase, reverseAndDeleteContabl
 import { findMatchingEmployeeForClient } from '../utils/clientEmployeeMatch';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, toNicaraguaDateTimeInput } from '../utils/dateUtils';
 import { isCashInflowMovement, recalculateTurnoTotals, getSelectableTurnos, paySupplierCxP } from '../utils/cashTurnoService';
-import { round2, parseDecimalInput } from '../utils/numberUtils';
+import { round2, sanitizeDecimalInput, parseDecimalInput } from '../utils/numberUtils';
 import {
   getDefaultCategoriesState,
   subscribeAccountingCategories,
@@ -3104,13 +3104,14 @@ export default function Contabilidad() {
                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Monto (C$) *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={movForm.monto}
-                      onChange={e => setMovForm({ ...movForm, monto: e.target.value })}
-                      className="w-full border border-gray-200 p-2.5 rounded-xl text-lg font-black text-gray-900 outline-none focus:ring-2 focus:ring-blue-500"
+                      onChange={e => setMovForm({ ...movForm, monto: sanitizeDecimalInput(e.target.value) })}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-lg font-black text-gray-900 outline-none focus:ring-2 focus:ring-blue-500 font-mono"
                     />
                   </div>
 
@@ -3318,13 +3319,13 @@ export default function Contabilidad() {
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto a Pagar (C$) *</label>
                   <input
                     required
-                    type="number"
-                    step="0.01"
-                    max={abonoModal.saldo_pendiente}
-                    min="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    lang="en-US"
+                    autoComplete="off"
                     value={abonoForm.monto}
-                    onChange={e => setAbonoForm({ ...abonoForm, monto: e.target.value })}
-                    className="w-full border p-2.5 rounded-xl font-black text-xl text-gray-800 outline-none focus:ring-2 focus:ring-rose-500"
+                    onChange={e => setAbonoForm({ ...abonoForm, monto: sanitizeDecimalInput(e.target.value) })}
+                    className="w-full border p-2.5 rounded-xl font-black text-xl text-gray-800 outline-none focus:ring-2 focus:ring-rose-500 font-mono"
                   />
                 </div>
 
@@ -3585,13 +3586,14 @@ export default function Contabilidad() {
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto Original (C$) *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="0.00"
                       value={newCxpForm.monto_total}
                       onChange={e => {
-                        const val = e.target.value;
+                        const val = sanitizeDecimalInput(e.target.value);
                         setNewCxpForm(prev => ({
                           ...prev,
                           monto_total: val,
@@ -3605,15 +3607,15 @@ export default function Contabilidad() {
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Saldo Pendiente Actual (C$) *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max={newCxpForm.monto_total || undefined}
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       placeholder="Lo que se debe hoy"
                       value={newCxpForm.saldo_pendiente}
                       onChange={e => {
                         setCxpSaldoMirror(false);
-                        setNewCxpForm(prev => ({ ...prev, saldo_pendiente: e.target.value }));
+                        setNewCxpForm(prev => ({ ...prev, saldo_pendiente: sanitizeDecimalInput(e.target.value) }));
                       }}
                       className="w-full border border-rose-300 bg-rose-50/40 p-2.5 rounded-xl font-black text-lg text-rose-700 outline-none focus:ring-2 focus:ring-rose-500 font-mono"
                     />
@@ -3711,12 +3713,13 @@ export default function Contabilidad() {
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Monto (C$) *</label>
                     <input
                       required
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                      type="text"
+                      inputMode="decimal"
+                      lang="en-US"
+                      autoComplete="off"
                       value={editMovForm.monto}
-                      onChange={e => setEditMovForm(p => ({ ...p, monto: e.target.value }))}
-                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-black"
+                      onChange={e => setEditMovForm(p => ({ ...p, monto: sanitizeDecimalInput(e.target.value) }))}
+                      className="w-full border border-gray-200 p-2.5 rounded-xl text-sm font-black font-mono"
                     />
                   </div>
                 </div>

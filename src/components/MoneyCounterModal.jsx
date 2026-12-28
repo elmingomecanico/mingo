@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { sanitizeDecimalInput } from '../utils/numberUtils';
 import { Calculator, RotateCcw, Check, X, DollarSign, Coins } from 'lucide-react';
 
 const NIO_DENOMINATIONS = [
@@ -155,11 +156,12 @@ export default function MoneyCounterModal({
               <DollarSign size={16} className="text-emerald-600" />
               <label className="text-xs font-bold text-gray-600">T/C Oficial (C$ x $1):</label>
               <input
-                type="number"
-                step="0.01"
-                min="1"
+                type="text"
+                inputMode="decimal"
+                lang="en-US"
+                autoComplete="off"
                 value={tipoCambio}
-                onChange={e => setTipoCambio(e.target.value)}
+                onChange={e => setTipoCambio(sanitizeDecimalInput(e.target.value, 4))}
                 className="w-20 font-black text-right text-sm text-gray-800 bg-transparent outline-none focus:text-blue-600"
               />
             </div>
