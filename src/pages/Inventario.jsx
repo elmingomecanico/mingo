@@ -8,7 +8,7 @@ import {
   Sliders, ShieldCheck, AlertTriangle, CheckCircle2, Percent, 
   RotateCcw, Sparkles, AlertCircle, Building2, Layers, Check, X,
   Hash, Lock, ArrowRightLeft, Star, UploadCloud, Image as ImageIcon, Wrench,
-  Globe, Store, MapPin, Loader2
+  Globe, Store, MapPin, Loader2, Columns3, ChevronDown
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Select from 'react-select';
@@ -57,6 +57,26 @@ export const getMaxAllowedDiscount = (product, globalPoliticas) => {
 
 const VALID_INVENTARIO_TABS = ['catalogo', 'traspasos', 'ajustes', 'politicas', 'tablas_catalogos'];
 
+const CATALOG_COLUMNS = [
+  { key: 'imagen', label: 'Foto', defaultVisible: true },
+  { key: 'codigo', label: 'Código / SKU', defaultVisible: true },
+  { key: 'categoria', label: 'Categoría', defaultVisible: true },
+  { key: 'unidad', label: 'Unidad de Medida', defaultVisible: true },
+  { key: 'costo', label: 'Costo (Compra)', defaultVisible: false },
+  { key: 'precio', label: 'Precio Venta', defaultVisible: true },
+  { key: 'disponibilidad', label: 'Existencia / Custodia', defaultVisible: true },
+  { key: 'ubicacion', label: 'Ubicación / Estante', defaultVisible: true },
+  { key: 'compatibilidad', label: 'Compatibilidad', defaultVisible: false },
+  { key: 'politicas', label: 'Políticas (Neg. / Desc.)', defaultVisible: false },
+  { key: 'mano_obra', label: 'Mano de Obra', defaultVisible: false },
+  { key: 'granel', label: 'Venta a Granel', defaultVisible: false }
+];
+
+const DEFAULT_VISIBLE_COLS = CATALOG_COLUMNS.reduce((acc, col) => {
+  acc[col.key] = col.defaultVisible;
+  return acc;
+}, {});
+
 export default function Inventario() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
@@ -85,6 +105,43 @@ export default function Inventario() {
   const [ajustes, setAjustes] = useState([]);
   const [pendientesEntrega, setPendientesEntrega] = useState([]);
   const [search, setSearch] = useState('');
+  const [visibleCols, setVisibleCols] = useState(() => {
+    try {
+      const saved = localStorage.getItem('erp_catalogo_visible_columns');
+      if (saved) return { ...DEFAULT_VISIBLE_COLS, ...JSON.parse(saved) };
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_VISIBLE_COLS;
+  });
+  const [isColMenuOpen, setIsColMenuOpen] = useState(false);
+
+  const toggleCatalogCol = (key) => {
+    setVisibleCols((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem('erp_catalogo_visible_columns', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const setAllCatalogCols = (showAll) => {
+    const next = showAll
+      ? CATALOG_COLUMNS.reduce((acc, c) => ({ ...acc, [c.key]: true }), {})
+      : { ...DEFAULT_VISIBLE_COLS };
+    setVisibleCols(next);
+    try {
+      localStorage.setItem('erp_catalogo_visible_columns', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const activeConfigurableColCount = CATALOG_COLUMNS.filter(c => visibleCols[c.key]).length;
+  const visibleColCount = 2 + activeConfigurableColCount;
   const { user, sucursalActiva } = useAuth();
   const isAdminOrSuper = user?.rol === 'SuperAdmin' || user?.rol === 'Administrador';
   const [showInactivos, setShowInactivos] = useState(false);
@@ -1040,10 +1097,10 @@ export default function Inventario() {
       {activeTab === 'catalogo' && (
         <div className="flex-1 min-h-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
           
-          {/* Barra compacta de búsqueda y acciones */}
-          <div className="shrink-0 p-2.5 sm:p-3 border-b border-gray-100 bg-gray-50/60 flex flex-col sm:flex-row justify-between gap-2.5">
-            <div className="flex gap-2 flex-1 max-w-2xl min-w-0">
-              <div className="relative flex-1 min-w-0">
+          {/* Barra compacta de búsqueda, columnas configurables y acciones */}
+          <div className="shrink-0 p-2 sm:p-2.5 border-b border-gray-100 bg-gray-50/60 flex flex-col sm:flex-row justify-between gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap gap-1.5 flex-1 max-w-2xl min-w-0">
+              <div className="relative flex-1 min-w-[160px]">
                 <input 
                   type="text" 
                   autoComplete="off"
@@ -1059,13 +1116,13 @@ export default function Inventario() {
                       if (cleaned) handleBarcodeInput(cleaned);
                     }
                   }}
-                  className="w-full pl-9 pr-8 py-1.5 border border-gray-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+                  className="w-full pl-8 pr-7 py-1.5 border border-gray-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-xs bg-white"
                 />
-                <Search size={16} className="absolute left-2.5 top-2 text-gray-400" />
+                <Search size={15} className="absolute left-2.5 top-2 text-gray-400" />
                 {search && (
                   <button 
                     onClick={() => setSearch('')} 
-                    className="absolute right-2.5 top-1.5 text-gray-400 hover:text-gray-600 text-sm font-bold cursor-pointer"
+                    className="absolute right-2 top-1.5 text-gray-400 hover:text-gray-600 text-sm font-bold cursor-pointer"
                   >
                     &times;
                   </button>
@@ -1074,14 +1131,14 @@ export default function Inventario() {
               <button 
                 type="button"
                 onClick={() => setIsScannerOpen(true)}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 shadow-xs transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
                 title="Escanear código de barras con la cámara"
               >
-                <ScanBarcode size={15} />
+                <ScanBarcode size={14} />
                 <span className="hidden sm:inline">Cámara</span>
               </button>
               {inactivosCount > 0 && (
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-lg cursor-pointer select-none whitespace-nowrap shrink-0">
+                <label className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-1.5 rounded-lg cursor-pointer select-none whitespace-nowrap shrink-0">
                   <input
                     type="checkbox"
                     checked={showInactivos}
@@ -1092,219 +1149,316 @@ export default function Inventario() {
                 </label>
               )}
             </div>
-            <button 
-              onClick={() => handleOpenModal()}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus size={16} /> Nuevo Producto
-            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0 justify-end">
+              {/* Selector de Columnas Configurables */}
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsColMenuOpen(prev => !prev)}
+                  className="bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 px-2.5 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                  title="Mostrar u ocultar columnas de la tabla"
+                  aria-expanded={isColMenuOpen}
+                >
+                  <Columns3 size={14} className="text-blue-600" />
+                  <span>Columnas ({activeConfigurableColCount}/{CATALOG_COLUMNS.length})</span>
+                  <ChevronDown size={13} className={`transition-transform ${isColMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isColMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setIsColMenuOpen(false)} />
+                    <div className="absolute right-0 top-full mt-1.5 w-60 bg-white border border-gray-200 rounded-xl shadow-2xl p-2 z-40">
+                      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-gray-100 px-1">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">Columnas visibles</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setAllCatalogCols(true)}
+                            className="text-[10px] font-bold text-blue-600 hover:bg-blue-50 px-1.5 py-0.5 rounded cursor-pointer"
+                          >
+                            Todas
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAllCatalogCols(false)}
+                            className="text-[10px] font-bold text-gray-600 hover:bg-gray-100 px-1.5 py-0.5 rounded cursor-pointer"
+                          >
+                            Defecto
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-0.5 max-h-72 overflow-y-auto">
+                        {CATALOG_COLUMNS.map(col => (
+                          <label
+                            key={col.key}
+                            className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-50 text-xs font-medium text-gray-700 cursor-pointer select-none"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(visibleCols[col.key])}
+                              onChange={() => toggleCatalogCol(col.key)}
+                              className="rounded accent-blue-600 cursor-pointer"
+                            />
+                            <span className="truncate">{col.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                      <p className="text-[10px] text-gray-400 pt-1.5 mt-1 border-t border-gray-100 px-1">
+                        <strong>Producto</strong> y <strong>Acciones</strong> permanecen siempre visibles.
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <button 
+                onClick={() => handleOpenModal()}
+                className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus size={15} /> Nuevo Producto
+              </button>
+            </div>
           </div>
 
           {/* ÚNICA ÁREA CON SCROLL (vertical y horizontal gruesos) */}
           <div className="flex-1 min-h-0 erp-grid-scroll relative" data-no-table-dock="true">
-            <table className="w-full min-w-[980px] text-left text-xs sm:text-sm border-collapse">
-              <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 sticky top-0 z-10 text-xs">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-800 text-white font-bold sticky top-0 z-10 text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-2.5 py-3 sm:px-3">Img / Cód</th>
-                  <th className="px-2.5 py-3 sm:px-3">Producto y Compatibilidad</th>
-                  <th className="px-2.5 py-3 sm:px-3">Categoría</th>
-                  <th className="px-2.5 py-3 sm:px-3 text-right">Precio Venta</th>
-                  <th className="px-2.5 py-3 sm:px-3 text-center">Disponibilidad & Custodia</th>
-                  <th className="px-2.5 py-3 sm:px-3">Ubicación</th>
-                  <th className="px-2.5 py-3 sm:px-3 text-center sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">Acciones</th>
+                  {visibleCols.imagen && <th className="px-2 py-2.5 text-center whitespace-nowrap w-12">Foto</th>}
+                  {visibleCols.codigo && <th className="px-2 py-2.5 whitespace-nowrap">Código</th>}
+                  <th className="px-2.5 py-2.5 whitespace-nowrap">Producto</th>
+                  {visibleCols.categoria && <th className="px-2 py-2.5 whitespace-nowrap">Categoría</th>}
+                  {visibleCols.unidad && <th className="px-2 py-2.5 whitespace-nowrap">Unidad</th>}
+                  {visibleCols.costo && <th className="px-2 py-2.5 text-right whitespace-nowrap">Costo</th>}
+                  {visibleCols.precio && <th className="px-2 py-2.5 text-right whitespace-nowrap">Precio</th>}
+                  {visibleCols.disponibilidad && <th className="px-2 py-2.5 text-center whitespace-nowrap">Existencia</th>}
+                  {visibleCols.ubicacion && <th className="px-2 py-2.5 whitespace-nowrap">Ubicación</th>}
+                  {visibleCols.compatibilidad && <th className="px-2 py-2.5 whitespace-nowrap">Compatibilidad</th>}
+                  {visibleCols.politicas && <th className="px-2 py-2.5 whitespace-nowrap">Políticas</th>}
+                  {visibleCols.mano_obra && <th className="px-2 py-2.5 whitespace-nowrap">Mano de Obra</th>}
+                  {visibleCols.granel && <th className="px-2 py-2.5 whitespace-nowrap">Granel</th>}
+                  <th className="px-2 py-2.5 text-center sticky right-0 bg-slate-800 z-20 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.2)] whitespace-nowrap">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {loading ? (
-                  <tr><td colSpan="7" className="p-8 text-center text-gray-400">Cargando inventario...</td></tr>
+                  <tr><td colSpan={visibleColCount} className="p-8 text-center text-gray-400">Cargando inventario...</td></tr>
                 ) : filtered.length === 0 ? (
-                  <tr><td colSpan="7" className="p-8 text-center text-gray-400">No se encontraron productos.</td></tr>
+                  <tr><td colSpan={visibleColCount} className="p-8 text-center text-gray-400">No se encontraron productos.</td></tr>
                 ) : (
                   filtered.map(prod => {
                     const inv = inventory[prod.id] || { stock_actual: 0 };
                     const stockNeto = Math.round((Number(inv.stock_actual) || 0) * 1000) / 1000;
                     const enCustodia = Math.round((Number(custodiaPorProducto[prod.id]) || 0) * 1000) / 1000;
-                    // Stock físico estimado en bodega:
-                    // Si stockNeto >= 0: las unidades en custodia están en bodega + las unidades disponibles
-                    // Si stockNeto < 0: hay déficit por compras aún no recibidas
                     const stockFisico = Math.round((stockNeto >= 0 ? (stockNeto + enCustodia) : Math.max(0, enCustodia + stockNeto)) * 1000) / 1000;
                     const deficitPendiente = stockNeto < 0 ? Math.abs(stockNeto) : 0;
+                    const discRule = visibleCols.politicas ? resolveProductDiscountRule(prod, politicas) : null;
                     
                     return (
-                      <tr key={prod.id} className="group hover:bg-gray-50 transition-colors">
-                        <td className="px-2.5 py-2.5 sm:px-3 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
+                      <tr
+                        key={prod.id}
+                        onDoubleClick={() => handleOpenModal(prod)}
+                        title="Doble clic para editar producto"
+                        className="group hover:bg-blue-50/40 transition-colors"
+                      >
+                        {visibleCols.imagen && (
+                          <td className="px-2 py-1.5 text-center whitespace-nowrap" onDoubleClick={(e) => e.stopPropagation()}>
                             {prod.image ? (
-                              <div className="relative group/img cursor-pointer shrink-0" onClick={() => setSelectedPreviewProduct(prod)} title="Ver fotos en grande">
-                                <img src={prod.image} alt={prod.name} className="w-9 h-9 rounded-lg object-cover border border-gray-200 shadow-sm transition-opacity group-hover/img:opacity-80" />
-                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/img:opacity-100 bg-black/20 rounded-lg transition-opacity">
-                                  <Maximize2 size={14} className="text-white drop-shadow" />
+                              <div className="relative group/img cursor-pointer inline-block" onClick={() => setSelectedPreviewProduct(prod)} title="Ver fotos en grande">
+                                <img src={prod.image} alt={prod.name} className="w-8 h-8 rounded-md object-cover border border-gray-200 shadow-xs transition-opacity group-hover/img:opacity-80" />
+                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/img:opacity-100 bg-black/20 rounded-md transition-opacity">
+                                  <Maximize2 size={12} className="text-white drop-shadow" />
                                 </div>
                                 {(prod.total_fotos > 1 || prod.bundle_url) && (
-                                  <span className="absolute -bottom-1 -right-1 bg-blue-600 text-white text-[9px] font-bold px-1 rounded-full shadow flex items-center gap-0.5">
-                                    <Layers size={8} /> {prod.total_fotos || 4}
+                                  <span className="absolute -bottom-1 -right-1 bg-blue-600 text-white text-[8px] font-bold px-1 rounded-full shadow flex items-center gap-0.5 leading-tight">
+                                    {prod.total_fotos || 4}
                                   </span>
                                 )}
                               </div>
                             ) : (
-                              <div className="w-9 h-9 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-300 shrink-0">
-                                <Package size={18} />
+                              <div className="w-8 h-8 rounded-md bg-gray-100 border border-gray-200 inline-flex items-center justify-center text-gray-300">
+                                <Package size={15} />
                               </div>
                             )}
-                            <div className="flex flex-col">
-                              <span className="font-mono font-bold text-xs text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                                {prod.codigo_visible || prod.id}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-2.5 py-2.5 sm:px-3 min-w-[200px] max-w-[340px] whitespace-normal break-words">
-                          <p className={`font-bold leading-snug ${prod.estado === 'Inactivo' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>
-                            {prod.name}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                          </td>
+                        )}
+                        {visibleCols.codigo && (
+                          <td className="px-2 py-1.5 whitespace-nowrap">
+                            <span className="font-mono font-bold text-[11px] text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                              {prod.codigo_visible || prod.id}
+                            </span>
+                          </td>
+                        )}
+                        <td className="px-2.5 py-1.5 min-w-[180px] max-w-[320px]">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`font-bold leading-snug truncate ${prod.estado === 'Inactivo' ? 'text-gray-400 line-through' : 'text-gray-800'}`} title={prod.name}>
+                              {prod.name}
+                            </span>
                             {prod.estado === 'Inactivo' && (
-                              <span className="bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-black px-1.5 py-0.5 rounded">
-                                ARCHIVADO / INACTIVO
-                              </span>
-                            )}
-                            {prod.unidad_medida && (
-                              <span className="bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Unidad de medida / presentación">
-                                📏 {prod.unidad_medida}
-                              </span>
-                            )}
-                            {prod.venta_granel && (
-                              <span className="bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Habilitado para venta fraccionada/granel">
-                                🧪 Granel ({prod.unidad_granel || 'Litro'})
-                              </span>
-                            )}
-                            {canSellNegative(prod, politicas) ? (
-                              <span className="bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1" title="Venta en negativo permitida por gerencia">
-                                ⚡ Venta Negativa Autorizada
-                              </span>
-                            ) : (
-                              <span className="bg-gray-50 border border-gray-200 text-gray-600 text-[10px] font-medium px-1.5 py-0.5 rounded" title="Bloqueado en POS si no hay existencias">
-                                🔒 Requiere Stock
-                              </span>
-                            )}
-                            {(() => {
-                              const discRule = resolveProductDiscountRule(prod, politicas);
-                              if (!discRule.allowed) {
-                                return (
-                                  <span className="bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold px-1.5 py-0.5 rounded" title={discRule.label}>
-                                    Sin Descuento
-                                  </span>
-                                );
-                              }
-                              if (discRule.mode === 'libre') {
-                                return (
-                                  <span className="bg-purple-50 border border-purple-200 text-purple-700 text-[10px] font-bold px-1.5 py-0.5 rounded" title={discRule.label}>
-                                    Desc. Libre
-                                  </span>
-                                );
-                              }
-                              if (discRule.mode === 'cordobas') {
-                                return (
-                                  <span
-                                    className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded"
-                                    title={discRule.isInherited ? 'Hereda política global' : 'Regla personalizada del producto'}
-                                  >
-                                    Desc. Máx: C$ {Number(discRule.maxCordobas).toFixed(2)}/ud
-                                  </span>
-                                );
-                              }
-                              return (
-                                <span
-                                  className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded"
-                                  title={discRule.isInherited ? 'Hereda política global' : 'Regla personalizada del producto'}
-                                >
-                                  Desc. Máx: {discRule.maxPct}%
-                                </span>
-                              );
-                            })()}
-                            {prod.aplica_mano_obra && (
-                              <span className="bg-blue-50 border border-blue-200 text-blue-800 text-[10px] font-black px-1.5 py-0.5 rounded flex items-center gap-1" title={prod.nombre_mano_obra || 'Instalación en taller disponible'}>
-                                <Wrench size={10} className="text-blue-600" />
-                                Mano de Obra (+ C$ {Number(prod.precio_mano_obra || 0).toFixed(2)})
+                              <span className="bg-rose-100 border border-rose-200 text-rose-700 text-[9px] font-black px-1 py-0 rounded shrink-0">
+                                INACTIVO
                               </span>
                             )}
                           </div>
-                          {prod.compatibilidad && prod.compatibilidad.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {prod.compatibilidad.map((m, idx) => (
-                                <span key={idx} className="bg-blue-50 border border-blue-100 text-blue-700 text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  {m}
-                                </span>
-                              ))}
-                            </div>
-                          )}
                         </td>
-                        <td className="px-2.5 py-2.5 sm:px-3 text-gray-600 whitespace-nowrap">
-                          <span className="bg-gray-100 px-2 py-1 rounded text-xs">{prod.cat || 'N/A'}</span>
-                        </td>
-                        <td className="px-2.5 py-2.5 sm:px-3 text-right font-bold text-emerald-600 whitespace-nowrap">
-                          <span>C$ {prod.price}</span>
-                          {prod.unidad_medida && (
-                            <span className="block text-[10px] font-medium text-gray-400">
-                              / {prod.unidad_medida}
+                        {visibleCols.categoria && (
+                          <td className="px-2 py-1.5 text-gray-600 whitespace-nowrap">
+                            <span className="bg-gray-100 px-2 py-0.5 rounded text-[11px]">{prod.cat || '—'}</span>
+                          </td>
+                        )}
+                        {visibleCols.unidad && (
+                          <td className="px-2 py-1.5 whitespace-nowrap">
+                            <span className="bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                              {prod.unidad_medida || 'Unidad'}
                             </span>
-                          )}
-                        </td>
-                        <td className="px-2.5 py-2.5 sm:px-3 text-center whitespace-nowrap">
-                          <div className="flex flex-col items-center gap-1">
-                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black shadow-sm ${
-                              stockNeto > (inv.stock_minimo || 0)
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                : stockNeto > 0
-                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                                : 'bg-red-100 text-red-800 border border-red-200'
-                            }`}>
-                              {stockNeto > 0 ? `${stockNeto} disp.` : stockNeto === 0 ? '0 disp.' : `${stockNeto} déficit`}
-                            </span>
-
-                            <div className="flex items-center gap-1.5 text-[10px]">
-                              <span className="text-gray-500 font-medium" title="Unidades contadas físicamente en bodega">
-                                Físico: <strong className="text-gray-800">{stockFisico}</strong>
+                          </td>
+                        )}
+                        {visibleCols.costo && (
+                          <td className="px-2 py-1.5 text-right font-mono font-semibold text-gray-600 whitespace-nowrap">
+                            C$ {Number(prod.cost || 0).toFixed(2)}
+                          </td>
+                        )}
+                        {visibleCols.precio && (
+                          <td className="px-2 py-1.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                            C$ {Number(prod.price || 0).toFixed(2)}
+                          </td>
+                        )}
+                        {visibleCols.disponibilidad && (
+                          <td className="px-2 py-1.5 text-center whitespace-nowrap">
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-black ${
+                                stockNeto > (inv.stock_minimo || 0)
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : stockNeto > 0
+                                  ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  : 'bg-red-100 text-red-800 border border-red-200'
+                              }`}>
+                                {stockNeto > 0 ? `${stockNeto} disp.` : stockNeto === 0 ? '0 disp.' : `${stockNeto} déficit`}
                               </span>
-                              {enCustodia > 0 && (
-                                <span 
-                                  className="bg-purple-100 text-purple-800 font-bold px-1.5 py-0.5 rounded border border-purple-200 flex items-center gap-0.5" 
-                                  title={`Mercancía en custodia para clientes. ${deficitPendiente > 0 ? `(${deficitPendiente} unid. esperando compra/proveedor)` : '(Listas para entrega)'}`}
-                                >
-                                  📦 Custodia: {enCustodia}
+                              <div className="flex items-center gap-1 text-[10px]">
+                                <span className="text-gray-500 font-medium" title="Unidades contadas físicamente en bodega">
+                                  Fís: <strong className="text-gray-800">{stockFisico}</strong>
+                                </span>
+                                {enCustodia > 0 && (
+                                  <span
+                                    className="bg-purple-100 text-purple-800 font-bold px-1 py-0 rounded border border-purple-200"
+                                    title={`Mercancía en custodia para clientes. ${deficitPendiente > 0 ? `(${deficitPendiente} unid. esperando compra/proveedor)` : '(Listas para entrega)'}`}
+                                  >
+                                    Cust: {enCustodia}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        )}
+                        {visibleCols.ubicacion && (
+                          <td className="px-2 py-1.5 text-gray-500 max-w-[130px] truncate" title={inv.ubicacion || '—'}>
+                            {inv.ubicacion || '—'}
+                          </td>
+                        )}
+                        {visibleCols.compatibilidad && (
+                          <td className="px-2 py-1.5 max-w-[180px]">
+                            {prod.compatibilidad && prod.compatibilidad.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {prod.compatibilidad.map((m, idx) => (
+                                  <span key={idx} className="bg-blue-50 border border-blue-100 text-blue-700 text-[10px] font-bold px-1.5 py-0 rounded">
+                                    {m}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.politicas && (
+                          <td className="px-2 py-1.5 whitespace-nowrap">
+                            <div className="flex items-center gap-1">
+                              {canSellNegative(prod, politicas) ? (
+                                <span className="bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Venta en negativo autorizada">
+                                  ⚡ Neg. OK
+                                </span>
+                              ) : (
+                                <span className="bg-gray-50 border border-gray-200 text-gray-600 text-[10px] font-medium px-1.5 py-0.5 rounded" title="Requiere stock disponible">
+                                  🔒 Stock
                                 </span>
                               )}
+                              {discRule && !discRule.allowed ? (
+                                <span className="bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold px-1.5 py-0.5 rounded" title={discRule.label}>
+                                  Sin Desc.
+                                </span>
+                              ) : discRule?.mode === 'libre' ? (
+                                <span className="bg-purple-50 border border-purple-200 text-purple-700 text-[10px] font-bold px-1.5 py-0.5 rounded" title={discRule.label}>
+                                  Libre
+                                </span>
+                              ) : discRule?.mode === 'cordobas' ? (
+                                <span className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded" title={discRule.isInherited ? 'Hereda política global' : 'Regla personalizada'}>
+                                  Máx C$ {Number(discRule.maxCordobas).toFixed(2)}
+                                </span>
+                              ) : discRule ? (
+                                <span className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded" title={discRule.isInherited ? 'Hereda política global' : 'Regla personalizada'}>
+                                  Máx {discRule.maxPct}%
+                                </span>
+                              ) : null}
                             </div>
-                          </div>
-                        </td>
-                        <td className="px-2.5 py-2.5 sm:px-3 text-gray-500 max-w-[120px] truncate" title={inv.ubicacion || '-'}>
-                          {inv.ubicacion || '-'}
-                        </td>
-                        <td className="px-2.5 py-2.5 sm:px-3 text-center sticky right-0 bg-white group-hover:bg-gray-50 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1">
+                          </td>
+                        )}
+                        {visibleCols.mano_obra && (
+                          <td className="px-2 py-1.5 whitespace-nowrap">
+                            {prod.aplica_mano_obra ? (
+                              <span
+                                className="bg-blue-50 border border-blue-200 text-blue-800 text-[10px] font-bold px-1.5 py-0.5 rounded inline-flex items-center gap-1"
+                                title={prod.nombre_mano_obra || 'Instalación en taller disponible'}
+                              >
+                                <Wrench size={10} className="text-blue-600" />
+                                + C$ {Number(prod.precio_mano_obra || 0).toFixed(2)}
+                              </span>
+                            ) : (
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.granel && (
+                          <td className="px-2 py-1.5 whitespace-nowrap">
+                            {prod.venta_granel ? (
+                              <span className="bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                🧪 {prod.unidad_granel || 'Litro'}
+                              </span>
+                            ) : (
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                        )}
+                        <td
+                          className="px-2 py-1.5 text-center sticky right-0 bg-white group-hover:bg-blue-50/40 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap"
+                          onDoubleClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-center gap-0.5">
                             <button 
                               onClick={() => handleOpenModal(prod)}
-                              className="text-blue-500 hover:text-blue-700 hover:bg-blue-50 p-1.5 rounded transition-colors cursor-pointer"
+                              className="text-blue-600 hover:text-blue-800 hover:bg-blue-100 p-1 rounded transition-colors cursor-pointer"
                               title="Editar Producto"
                             >
-                              <Edit2 size={17} />
+                              <Edit2 size={15} />
                             </button>
                             {isAdminOrSuper && (
                               prod.estado === 'Inactivo' ? (
                                 <button
                                   onClick={() => handleReactivarProduct(prod)}
-                                  className="text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 p-1.5 rounded transition-colors cursor-pointer"
+                                  className="text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 p-1 rounded transition-colors cursor-pointer"
                                   title="Reactivar Producto"
                                 >
-                                  <RotateCcw size={17} />
+                                  <RotateCcw size={15} />
                                 </button>
                               ) : (
                                 <button
                                   onClick={() => handleDeleteProduct(prod)}
-                                  className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1.5 rounded transition-colors cursor-pointer"
+                                  className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1 rounded transition-colors cursor-pointer"
                                   title="Desactivar / Eliminar Producto (Admin/SuperAdmin)"
                                 >
-                                  <Trash2 size={17} />
+                                  <Trash2 size={15} />
                                 </button>
                               )
                             )}
@@ -1978,712 +2132,668 @@ export default function Inventario() {
         <ProductCatalogsManager />
       )}
 
-      {/* Modal Formulario Producto */}
+      {/* Modal Formulario Producto (Responsivo y Amplio en 2 Columnas) */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm animate-in fade-in overflow-hidden">
-          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-            <div className="p-4 sm:p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50/80 shrink-0">
-              <div className="flex flex-col">
-                <h2 className="text-base sm:text-lg font-black text-gray-800">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-3 backdrop-blur-sm animate-in fade-in overflow-hidden">
+          <div className="bg-white rounded-2xl w-full max-w-[95vw] xl:max-w-6xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+            {/* Header compacto */}
+            <div className="px-4 py-2.5 bg-slate-900 text-white flex justify-between items-center gap-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <Package size={17} className="text-sky-400 shrink-0" />
+                <h2 className="text-sm sm:text-base font-black whitespace-nowrap">
                   {editingId ? 'Editar Producto' : 'Nuevo Producto'}
                 </h2>
                 {editingId && (
-                  <p className="text-xs text-blue-700 font-bold truncate max-w-sm sm:max-w-md mt-0.5">
-                    {formData.name || 'Sin nombre'} {formData.codigo_visible ? `(${formData.codigo_visible})` : ''}
-                  </p>
+                  <span className="text-xs text-sky-300 font-mono truncate max-w-[320px]">
+                    {formData.codigo_visible ? `[${formData.codigo_visible}] ` : ''}{formData.name || 'Sin nombre'}
+                  </span>
                 )}
+                <span className="hidden sm:inline-flex items-center gap-1 bg-blue-600/80 text-white text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap">
+                  <Globe size={11} /> Multisucursal ({sucursalesList.length} sedes)
+                </span>
               </div>
               <button 
                 type="button" 
                 onClick={() => setIsModalOpen(false)} 
-                className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors font-bold text-xl cursor-pointer"
+                className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                aria-label="Cerrar"
               >
-                &times;
+                <X size={18} />
               </button>
             </div>
             
             <form onSubmit={handleSave} noValidate className="flex flex-col flex-1 min-h-0 overflow-hidden">
-              <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
-                
-                {/* Banner Catálogo Maestro Centralizado */}
-                <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/90 rounded-2xl p-3 sm:p-3.5 flex items-start gap-3 text-xs text-blue-900 shadow-xs">
-                  <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
-                    <Globe size={18} />
-                  </div>
-                  <div className="flex-1">
-                    <div className="font-bold uppercase tracking-wider text-[11px] text-blue-900 flex items-center gap-2">
-                      <span>Catálogo Maestro Centralizado</span>
-                      <span className="bg-blue-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">Multisucursal</span>
-                    </div>
-                    <p className="text-slate-600 text-[11px] mt-1 leading-relaxed">
-                      El código visible, nombre, categoría, unidad de medida, fotos HD en Cloudflare R2, precio de venta, costo y mano de obra aplican de forma automática y unificada en <strong>todas las sucursales</strong> ({sucursalesList.length} activas).
-                    </p>
-                  </div>
-                </div>
+              <div className="p-3 sm:p-4 overflow-y-auto flex-1 bg-gray-50/50">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
 
-                <div className="space-y-4">
-                  <h3 className="font-bold text-blue-900 border-b pb-2 text-xs sm:text-sm uppercase tracking-wider flex items-center justify-between">
-                    <span>Identificación Comercial y Códigos</span>
-                    <span className="text-[11px] font-semibold bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
-                      <ShieldCheck size={12} /> Registro Protegido
-                    </span>
-                  </h3>
+                  {/* ================= COLUMNA IZQUIERDA (7 cols): DATOS, BODEGA Y POLÍTICAS ================= */}
+                  <div className="lg:col-span-7 space-y-3 min-w-0">
 
-                  {/* Campo de Código Visible / SKU Comercial */}
-                  <div className="bg-blue-50/60 p-3.5 rounded-2xl border border-blue-200 space-y-2">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                      <label className="text-xs font-bold text-blue-950 uppercase flex items-center gap-1.5">
-                        <Hash size={14} className="text-blue-700" />
-                        Código Visible / SKU Comercial *
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleRegenerateProductCode}
-                        className="text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 self-start sm:self-auto bg-white px-2.5 py-1 rounded-lg border border-blue-200 shadow-2xs hover:bg-blue-50 transition-colors"
-                        title="Regenerar sugerencia según regla de correlativos configurada por el SuperAdmin"
-                      >
-                        <Sparkles size={13} /> Sugerir Consecutivo
-                      </button>
-                    </div>
-
-                    <input
-                      type="text"
-                      required
-                      value={formData.codigo_visible}
-                      onChange={e => setFormData({ ...formData, codigo_visible: e.target.value })}
-                      placeholder="Ej: #REP-001, 10W40*, MOT-YMH-01, etc."
-                      className="w-full border-2 border-blue-300 p-2.5 rounded-xl outline-none focus:border-blue-600 font-mono font-bold text-sm text-blue-900 bg-white"
-                    />
-                    <p className="text-[11px] text-blue-800 leading-tight flex items-center gap-1">
-                      <Sparkles size={12} className="text-blue-600 shrink-0" />
-                      <span><strong>Libertad de formato:</strong> Puede contener letras, números y guiones. Puedes editarlo libremente en cualquier momento sin alterar ventas ni existencias.</span>
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Nombre del Producto *</label>
-                      <input required type="text" value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:border-blue-500 text-sm" placeholder="Ej: Llanta Delantera 2.75-18" />
-                    </div>
-                    <div>
-                      <div className="flex justify-between items-center mb-1">
-                        <label className="block text-xs font-bold text-gray-700 uppercase">Categoría</label>
-                        <button
-                          type="button"
-                          onClick={() => setQuickAddModal({ isOpen: true, type: 'categoria', value: '', desc: '' })}
-                          className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded transition-colors"
-                          title="Crear nueva categoría sin salir del formulario"
-                        >
-                          <Plus size={12} /> Nueva
-                        </button>
-                      </div>
-                      <Select
-                        options={categorias.map(c => ({ value: c, label: c }))}
-                        value={formData.cat ? { value: formData.cat, label: formData.cat } : null}
-                        onChange={(selected) => setFormData({ ...formData, cat: selected ? selected.value : '' })}
-                        placeholder="Buscar categoría..."
-                        isClearable
-                        className="react-select-container text-sm"
-                        classNamePrefix="react-select"
-                      />
-                    </div>
-                    <div>
-                      <div className="flex justify-between items-center mb-1">
-                        <label className="block text-xs font-bold text-gray-700 uppercase">Unidad de Medida</label>
-                        <button
-                          type="button"
-                          onClick={() => setQuickAddModal({ isOpen: true, type: 'unidad_medida', value: '', desc: '' })}
-                          className="text-[11px] font-bold text-teal-700 hover:text-teal-900 flex items-center gap-1 bg-teal-50 hover:bg-teal-100 px-2 py-0.5 rounded transition-colors cursor-pointer"
-                          title="Crear nueva unidad de medida sin salir del formulario"
-                        >
-                          <Plus size={12} /> Nueva
-                        </button>
-                      </div>
-                      <Select
-                        options={unidadesMedida.map(u => ({ value: u, label: u }))}
-                        value={formData.unidad_medida ? { value: formData.unidad_medida, label: formData.unidad_medida } : null}
-                        onChange={(selected) => {
-                          const val = selected ? selected.value : '';
-                          setFormData(prev => ({
-                            ...prev,
-                            unidad_medida: val,
-                            unidad_granel: val || prev.unidad_granel
-                          }));
-                        }}
-                        placeholder="Ej: Unidad, Litro, Galón..."
-                        isClearable
-                        className="react-select-container text-sm"
-                        classNamePrefix="react-select"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Costo (Compra)</label>
-                      <input type="number" step="0.01" min="0" value={formData.cost} onChange={e => setFormData({...formData, cost: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:border-blue-500 text-sm font-bold" placeholder="0.00" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Precio (Venta) *</label>
-                      <input required type="number" step="0.01" min="0" value={formData.price} onChange={e => setFormData({...formData, price: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:border-blue-500 text-sm font-bold text-emerald-700" placeholder="0.00" />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="block text-xs font-bold text-gray-700 uppercase">Compatibilidad (Modelos de Moto)</label>
-                      <button
-                        type="button"
-                        onClick={() => setQuickAddModal({ isOpen: true, type: 'modelo', value: '', desc: '' })}
-                        className="text-[11px] font-bold text-purple-600 hover:text-purple-800 flex items-center gap-1 bg-purple-50 hover:bg-purple-100 px-2 py-0.5 rounded transition-colors"
-                        title="Crear nuevo modelo de moto sin salir del formulario"
-                      >
-                        <Plus size={12} /> Nuevo Modelo
-                      </button>
-                    </div>
-                    <Select
-                      isMulti
-                      options={modelosMoto.map(m => ({ value: m, label: m }))}
-                      value={(formData.compatibilidad || []).map(m => ({ value: m, label: m }))}
-                      onChange={(selected) => setFormData({ ...formData, compatibilidad: selected.map(s => s.value) })}
-                      placeholder="Seleccione los modelos compatibles..."
-                      className="react-select-container text-xs sm:text-sm"
-                      classNamePrefix="react-select"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <label className="block text-xs font-bold text-gray-700 uppercase flex items-center gap-1.5">
-                        <ImageIcon size={15} className="text-blue-600" />
-                        Fotos del Producto (Hasta 4 fotos en Cloudflare R2)
-                      </label>
-                      <span className="text-[11px] font-mono font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
-                        {(formData.images || (formData.image ? [formData.image] : [])).length} / 4 fotos
-                      </span>
-                    </div>
-
-                    {/* Explicación de 1 sola lectura Tipo B */}
-                    <div className="mb-3 p-2.5 bg-blue-50/70 border border-blue-200/60 rounded-xl text-[11px] text-blue-900 flex items-start gap-2">
-                      <Sparkles size={14} className="text-blue-600 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold">Paquete Inteligente Cloudflare R2:</span> Las fotos se comprimen en WebP y se agrupan en un solo paquete. Al abrir el producto, Cloudflare cuenta <span className="font-bold underline">1 sola lectura Tipo B</span> para ver las 4 fotos.
-                      </div>
-                    </div>
-
-                    {/* Grid de hasta 4 fotos */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      {(formData.images || (formData.image ? [formData.image] : [])).map((imgSrc, idx) => (
-                        <div 
-                          key={idx} 
-                          className="relative group rounded-xl border-2 overflow-hidden bg-gray-900 border-gray-200 aspect-square flex items-center justify-center shadow-xs"
-                        >
-                          <img 
-                            src={imgSrc} 
-                            alt={`Foto ${idx + 1}`} 
-                            className="w-full h-full object-cover transition-transform group-hover:scale-105" 
-                          />
-
-                          {/* Badge de Portada / Posición */}
-                          <div className="absolute top-1.5 left-1.5 pointer-events-none">
-                            {idx === 0 ? (
-                              <span className="bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-0.5 shadow">
-                                <Star size={9} fill="currentColor" /> Portada
-                              </span>
-                            ) : (
-                              <span className="bg-black/60 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md shadow">
-                                #{idx + 1}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Acciones flotantes */}
-                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-1.5">
-                            <div className="flex justify-end gap-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleRemoveImage(idx);
-                                }}
-                                className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 transition-colors shadow cursor-pointer"
-                                title="Eliminar foto"
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
-
-                            <div className="flex justify-between items-center gap-1">
-                              {idx > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleSetCoverImage(idx);
-                                  }}
-                                  className="text-[9px] font-bold bg-amber-500 hover:bg-amber-600 text-white px-1.5 py-1 rounded-md transition-colors shadow flex items-center gap-0.5 cursor-pointer"
-                                  title="Establecer como foto principal"
-                                >
-                                  <Star size={9} /> Portada
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedPreviewProduct({ 
-                                  name: formData.name || 'Vista previa', 
-                                  images: formData.images || [imgSrc],
-                                  image: imgSrc 
-                                })}
-                                className="ml-auto w-6 h-6 rounded-full bg-white/80 hover:bg-white text-gray-800 flex items-center justify-center shadow transition-colors cursor-pointer"
-                                title="Ampliar imagen"
-                              >
-                                <Maximize2 size={12} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-
-                      {/* Botón de subida si aún quedan espacios (< 4) */}
-                      {(formData.images || (formData.image ? [formData.image] : [])).length < 4 && (
-                        <label className="border-2 border-dashed border-blue-300 hover:border-blue-500 bg-blue-50/40 hover:bg-blue-50/80 rounded-xl aspect-square flex flex-col items-center justify-center p-2 text-center cursor-pointer transition-all group">
-                          <input 
-                            type="file" 
-                            accept="image/*" 
-                            multiple 
-                            onChange={handleImageUpload} 
-                            className="hidden" 
-                          />
-                          <div className="w-8 h-8 rounded-full bg-blue-100 group-hover:bg-blue-200 text-blue-600 flex items-center justify-center mb-1 transition-colors">
-                            <UploadCloud size={18} />
-                          </div>
-                          <span className="text-[11px] font-bold text-blue-700 leading-tight">
-                            {(formData.images || []).length === 0 ? 'Agregar Fotos' : 'Añadir Foto'}
-                          </span>
-                          <span className="text-[9px] text-gray-400 mt-0.5">
-                            Quedan {4 - (formData.images || (formData.image ? [formData.image] : [])).length} de 4
-                          </span>
-                        </label>
-                      )}
-                    </div>
-                  </div>
-
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between border-b pb-2">
-                    <h3 className="font-bold text-blue-900 text-xs sm:text-sm uppercase tracking-wider flex items-center gap-2">
-                      <Store size={15} className="text-blue-700" />
-                      <span>Inventario de Bodega</span>
-                    </h3>
-                    <span className="text-blue-700 bg-blue-100 px-2.5 py-0.5 rounded-full text-xs font-mono font-bold border border-blue-200">
-                      Sede Activa: {sucursalesList.find(s => s.id === sucursal)?.codigo_visible || sucursal}
-                    </span>
-                  </div>
-
-                  {/* Checkbox para guardar en varias sucursales */}
-                  <div className="bg-blue-50/70 p-3.5 rounded-2xl border border-blue-200/90 space-y-2">
-                    <div className="flex items-start gap-3">
-                      <input
-                        type="checkbox"
-                        id="check_multi_sucursal"
-                        checked={Boolean(formData.guardar_en_varias_sucursales)}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setFormData(prev => ({
-                            ...prev,
-                            guardar_en_varias_sucursales: checked,
-                            sucursales_destino: checked ? sucursalesList.map(s => s.id) : [sucursal]
-                          }));
-                        }}
-                        className="w-4 h-4 mt-0.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer accent-blue-600"
-                      />
-                      <label htmlFor="check_multi_sucursal" className="flex-1 cursor-pointer select-none">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-xs sm:text-sm text-blue-950 flex items-center gap-1.5 uppercase tracking-wide">
-                            <Store size={15} className="text-blue-700" />
-                            Guardar / Sincronizar en varias sucursales
-                          </span>
-                          <span className="text-[10px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full border border-blue-200">
-                            {sucursalesList.length} sucursales disponibles
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-blue-800/80 mt-0.5 leading-relaxed">
-                          {formData.guardar_en_varias_sucursales 
-                            ? `Activado: Al presionar "Guardar Producto", se abrirá una ventana para elegir exactamente en qué sucursales sincronizar las existencias y estante (${formData.sucursales_destino?.length || sucursalesList.length} seleccionadas).` 
-                            : `Desactivado: Se guardará únicamente en la sede de trabajo actual (${sucursalesList.find(s => s.id === sucursal)?.codigo_visible || sucursal}).`}
-                        </p>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Stock Actual</label>
-                      <input 
-                        type="number" 
-                        step="any"
-                        required 
-                        value={formData.stock_actual} 
-                        onChange={e => setFormData({...formData, stock_actual: e.target.value})} 
-                        disabled={!!editingId}
-                        title={editingId ? "El stock solo se puede modificar desde la pestaña 'Ajustes de Inventario' o mediante Compras/Ventas." : "Stock inicial del nuevo producto"}
-                        className={`w-full border p-2.5 rounded-xl outline-none text-center ${editingId ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : 'focus:border-blue-500 font-bold'}`} 
-                      />
-                      {editingId && <span className="text-[10px] text-red-500 mt-1 block leading-tight">Para modificar el stock, use la pestaña "Ajustes".</span>}
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Stock Mínimo (Alerta)</label>
-                      <input type="number" step="any" value={formData.stock_minimo} onChange={e => setFormData({...formData, stock_minimo: e.target.value})} className="w-full border p-2.5 rounded-xl outline-none focus:border-blue-500 text-center" />
-                    </div>
-                    <div>
-                      <div className="flex justify-between items-center mb-1">
-                        <label className="block text-xs font-bold text-gray-700 uppercase">Ubicación / Estante</label>
-                        <button
-                          type="button"
-                          onClick={() => setQuickAddModal({ isOpen: true, type: 'ubicacion', value: '', desc: '' })}
-                          className="text-[11px] font-bold text-emerald-600 hover:text-emerald-800 flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded transition-colors"
-                          title="Crear nueva ubicación en bodega sin salir del formulario"
-                        >
-                          <Plus size={12} /> Nueva
-                        </button>
-                      </div>
-                      <Select
-                        options={ubicaciones.map(u => ({ value: u, label: u }))}
-                        value={formData.ubicacion ? { value: formData.ubicacion, label: formData.ubicacion } : null}
-                        onChange={(selected) => setFormData({ ...formData, ubicacion: selected ? selected.value : '' })}
-                        placeholder="Buscar ubicación..."
-                        isClearable
-                        className="react-select-container text-xs sm:text-sm"
-                        classNamePrefix="react-select"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* POLÍTICAS Y CONDICIONES (DECISIÓN DE GERENCIA) */}
-                <div className="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 space-y-3">
-                  <div className="flex items-center justify-between border-b border-amber-200 pb-2">
-                    <h3 className="font-bold text-amber-950 text-xs sm:text-sm flex items-center gap-1.5 uppercase tracking-wider">
-                      <ShieldCheck size={16} className="text-amber-700" />
-                      Políticas y Condiciones del Producto
-                    </h3>
-                    <span className="text-[10px] uppercase font-black tracking-wider bg-amber-200 text-amber-800 px-2 py-0.5 rounded">
-                      Gerencia
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-amber-900 mb-1 uppercase">
-                        Venta en Negativo
-                      </label>
-                      <select 
-                        value={formData.permitir_negativo} 
-                        onChange={e => setFormData({ ...formData, permitir_negativo: e.target.value })}
-                        className="w-full border border-amber-300 bg-white p-2.5 rounded-xl outline-none focus:border-amber-500 text-xs sm:text-sm font-medium"
-                      >
-                        <option value="heredar">🌐 Heredar Global ({politicas.permitir_venta_negativa_global ? 'Permitido' : 'Bloqueado'})</option>
-                        <option value="si">✅ Permitir Venta en Negativo</option>
-                        <option value="no">🚫 Bloquear (Exigir Stock)</option>
-                      </select>
-                      <span className="text-[10px] text-amber-800 mt-1 block leading-tight">
-                        Venta urgente si está en físico pero no registrado en sistema. Se compensa al cargar la compra.
-                      </span>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-amber-900 mb-1 uppercase">
-                        Política de Descuento
-                      </label>
-                      <select 
-                        value={formData.regla_descuento || 'heredar'} 
-                        onChange={e => {
-                          const val = e.target.value;
-                          setFormData({
-                            ...formData,
-                            regla_descuento: val,
-                            permite_descuento: val !== 'bloqueado'
-                          });
-                        }}
-                        className="w-full border border-amber-300 bg-white p-2.5 rounded-xl outline-none focus:border-amber-500 text-xs sm:text-sm font-medium"
-                      >
-                        <option value="heredar">🌐 Heredar Global ({getGlobalDiscountRule(politicas).shortLabel})</option>
-                        <option value="libre">✨ Descuento Libre (Sin tope)</option>
-                        <option value="porcentaje">% Máximo en Porcentaje</option>
-                        <option value="cordobas">💵 Máximo en Córdobas (C$/ud)</option>
-                        <option value="bloqueado">🚫 Bloqueado (Sin descuento)</option>
-                      </select>
-                      <span className="text-[10px] text-amber-800 mt-1 block leading-tight">
-                        Define si el cajero puede dar rebaja libre, con tope en %, en C$/unidad o ninguno.
-                      </span>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-amber-900 mb-1 uppercase">
-                        Tope Máximo de Descuento
-                      </label>
-                      {(formData.regla_descuento || 'heredar') === 'porcentaje' ? (
-                        <div className="flex items-center gap-1.5">
-                          <input 
-                            type="number" 
-                            min="0" 
-                            max="100"
-                            value={formData.descuento_maximo ?? 15} 
-                            onChange={e => setFormData({ ...formData, descuento_maximo: e.target.value === '' ? '' : Math.min(100, Math.max(0, Number(e.target.value))) })}
-                            className="w-full border border-blue-300 bg-white p-2.5 rounded-xl outline-none focus:border-blue-500 text-xs sm:text-sm font-bold text-center" 
-                            placeholder="15" 
-                          />
-                          <span className="text-sm font-black text-blue-800">%</span>
-                        </div>
-                      ) : (formData.regla_descuento || 'heredar') === 'cordobas' ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-black text-indigo-800">C$</span>
-                          <input 
-                            type="number" 
-                            min="0" 
-                            step="0.5"
-                            value={formData.descuento_maximo_cordobas ?? 50} 
-                            onChange={e => setFormData({ ...formData, descuento_maximo_cordobas: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)) })}
-                            className="w-full border border-indigo-300 bg-white p-2.5 rounded-xl outline-none focus:border-indigo-500 text-xs sm:text-sm font-bold text-center" 
-                            placeholder="50" 
-                          />
-                          <span className="text-[11px] font-bold text-indigo-700 shrink-0">/ ud</span>
-                        </div>
-                      ) : (formData.regla_descuento || 'heredar') === 'libre' ? (
-                        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 text-center">
-                          ✨ Libre: sin límite fijo (C$ o %)
-                        </div>
-                      ) : (formData.regla_descuento || 'heredar') === 'bloqueado' ? (
-                        <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 text-center">
-                          🚫 Descuentos deshabilitados
-                        </div>
-                      ) : (
-                        <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-bold text-gray-600 text-center">
-                          Usa regla global: {getGlobalDiscountRule(politicas).label}
-                        </div>
-                      )}
-                      <span className="text-[10px] text-amber-800 mt-1 block leading-tight">
-                        {(formData.regla_descuento || 'heredar') === 'cordobas'
-                          ? 'Monto máximo en córdobas que se puede rebajar por cada unidad.'
-                          : (formData.regla_descuento || 'heredar') === 'porcentaje'
-                            ? 'Porcentaje máximo permitido para rebajar en mostrador.'
-                            : 'Hereda o aplica el modo elegido sin necesidad de tope manual.'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* MANO DE OBRA & INSTALACIÓN EN TALLER (OPCIONAL) */}
-                <div className={`p-4 rounded-2xl border transition-all ${
-                  formData.aplica_mano_obra 
-                    ? 'bg-blue-50/70 border-blue-300 shadow-xs' 
-                    : 'bg-slate-50/70 border-slate-200'
-                }`}>
-                  <div className="flex items-center justify-between border-b pb-2 mb-3 border-blue-200/60">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold ${
-                        formData.aplica_mano_obra ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'
-                      }`}>
-                        <Wrench size={15} />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-slate-900 text-xs sm:text-sm uppercase tracking-wider flex items-center gap-1.5">
-                          Mano de Obra & Instalación en Taller
+                    {/* 1. Identificación, Precios y Compatibilidad */}
+                    <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-2.5 shadow-2xs">
+                      <div className="flex items-center justify-between border-b border-gray-100 pb-1.5">
+                        <h3 className="font-bold text-blue-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                          <Hash size={13} className="text-blue-600" />
+                          Identificación Comercial y Precios
                         </h3>
-                        <p className="text-[11px] text-slate-500">
-                          Permite al cliente cotizar la pieza instalada en moto y al cajero facturar el servicio en un clic.
-                        </p>
+                        <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
+                          <ShieldCheck size={11} /> Protegido
+                        </span>
                       </div>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={formData.aplica_mano_obra}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setFormData(prev => ({
-                            ...prev,
-                            aplica_mano_obra: checked,
-                            precio_mano_obra: checked ? (prev.precio_mano_obra || '') : ''
-                          }));
-                        }}
-                        className="sr-only peer"
-                      />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                    </label>
-                  </div>
 
-                  {formData.aplica_mano_obra ? (
-                    <div className="space-y-3 animate-in fade-in duration-150">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-blue-950 mb-1 uppercase">
-                            Servicio Vinculado (Catálogo de Taller)
-                          </label>
-                          <select
-                            value={formData.id_servicio_asociado}
-                            onChange={(e) => {
-                              const srvId = e.target.value;
-                              const selectedSrv = serviciosList.find(s => s.id === srvId);
+                      {/* Fila 1: Código + Nombre */}
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                        <div className="sm:col-span-4 min-w-0">
+                          <div className="flex items-center justify-between mb-0.5">
+                            <label className="text-[10px] font-bold text-blue-950 uppercase">Código / SKU *</label>
+                            <button
+                              type="button"
+                              onClick={handleRegenerateProductCode}
+                              className="text-[10px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-0.5 bg-blue-50 hover:bg-blue-100 px-1.5 py-0.5 rounded cursor-pointer"
+                              title="Sugerir consecutivo automático"
+                            >
+                              <Sparkles size={10} /> Sugerir
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            required
+                            value={formData.codigo_visible}
+                            onChange={e => setFormData({ ...formData, codigo_visible: e.target.value })}
+                            placeholder="Ej: P-0001"
+                            className="w-full border border-blue-300 py-1.5 px-2.5 rounded-lg outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-500 font-mono font-bold text-xs text-blue-900 bg-blue-50/40"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-8 min-w-0">
+                          <label className="block text-[10px] font-bold text-gray-700 mb-0.5 uppercase">Nombre del Producto *</label>
+                          <input
+                            required
+                            type="text"
+                            value={formData.name}
+                            onChange={e => setFormData({...formData, name: e.target.value})}
+                            className="w-full border border-gray-200 py-1.5 px-2.5 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-xs sm:text-sm font-semibold"
+                            placeholder="Ej: Llanta Delantera 2.75-18"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Fila 2: Categoría, Unidad, Costo, Precio */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+                        <div className="min-w-0">
+                          <div className="flex justify-between items-center mb-0.5">
+                            <label className="text-[10px] font-bold text-gray-700 uppercase">Categoría</label>
+                            <button
+                              type="button"
+                              onClick={() => setQuickAddModal({ isOpen: true, type: 'categoria', value: '', desc: '' })}
+                              className="text-[10px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-0.5 bg-blue-50 hover:bg-blue-100 px-1.5 py-0.5 rounded cursor-pointer"
+                              title="Nueva categoría"
+                            >
+                              <Plus size={10} /> Nueva
+                            </button>
+                          </div>
+                          <Select
+                            options={categorias.map(c => ({ value: c, label: c }))}
+                            value={formData.cat ? { value: formData.cat, label: formData.cat } : null}
+                            onChange={(selected) => setFormData({ ...formData, cat: selected ? selected.value : '' })}
+                            placeholder="Buscar..."
+                            isClearable
+                            className="react-select-container text-xs"
+                            classNamePrefix="react-select"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex justify-between items-center mb-0.5">
+                            <label className="text-[10px] font-bold text-gray-700 uppercase">Unidad</label>
+                            <button
+                              type="button"
+                              onClick={() => setQuickAddModal({ isOpen: true, type: 'unidad_medida', value: '', desc: '' })}
+                              className="text-[10px] font-bold text-teal-700 hover:text-teal-900 flex items-center gap-0.5 bg-teal-50 hover:bg-teal-100 px-1.5 py-0.5 rounded cursor-pointer"
+                              title="Nueva unidad de medida"
+                            >
+                              <Plus size={10} /> Nueva
+                            </button>
+                          </div>
+                          <Select
+                            options={unidadesMedida.map(u => ({ value: u, label: u }))}
+                            value={formData.unidad_medida ? { value: formData.unidad_medida, label: formData.unidad_medida } : null}
+                            onChange={(selected) => {
+                              const val = selected ? selected.value : '';
                               setFormData(prev => ({
                                 ...prev,
-                                id_servicio_asociado: srvId,
-                                nombre_mano_obra: selectedSrv ? selectedSrv.nombre : prev.nombre_mano_obra,
-                                precio_mano_obra: selectedSrv && selectedSrv.precio !== undefined ? selectedSrv.precio : prev.precio_mano_obra
+                                unidad_medida: val,
+                                unidad_granel: val || prev.unidad_granel
                               }));
                             }}
-                            className="w-full border border-blue-300 bg-white p-2.5 rounded-xl outline-none focus:border-blue-500 text-xs sm:text-sm font-medium"
-                          >
-                            <option value="">-- Seleccionar o personalizar --</option>
-                            {serviciosList.map(srv => (
-                              <option key={srv.id} value={srv.id}>
-                                {srv.codigo_visible ? `[${srv.codigo_visible}] ` : ''}{srv.nombre} (C$ {Number(srv.precio || 0).toFixed(2)})
-                              </option>
-                            ))}
-                          </select>
-                          <span className="text-[10px] text-blue-800 mt-1 block leading-tight">
-                            Vínculo con el catálogo maestro de servicios de taller.
-                          </span>
+                            placeholder="Unidad..."
+                            isClearable
+                            className="react-select-container text-xs"
+                            classNamePrefix="react-select"
+                          />
                         </div>
 
-                        <div>
-                          <label className="block text-xs font-bold text-blue-950 mb-1 uppercase">
-                            Tarifa de Mano de Obra (C$) *
-                          </label>
+                        <div className="min-w-0">
+                          <label className="block text-[10px] font-bold text-gray-700 mb-0.5 uppercase">Costo (C$)</label>
                           <input
                             type="number"
                             step="0.01"
                             min="0"
-                            required={formData.aplica_mano_obra}
-                            value={formData.precio_mano_obra}
-                            onChange={(e) => setFormData(prev => ({ ...prev, precio_mano_obra: e.target.value }))}
-                            placeholder="Ej. 150.00"
-                            className="w-full border border-blue-300 bg-white p-2.5 rounded-xl outline-none focus:border-blue-500 text-xs sm:text-sm font-bold text-blue-950 text-right"
+                            value={formData.cost}
+                            onChange={e => setFormData({...formData, cost: e.target.value})}
+                            className="w-full border border-gray-200 py-1.5 px-2.5 rounded-lg outline-none focus:border-blue-500 text-xs font-bold font-mono text-right h-[38px]"
+                            placeholder="0.00"
                           />
-                          <span className="text-[10px] text-blue-800 mt-1 block leading-tight">
-                            Monto exacto a cobrar al cliente por instalar esta pieza.
-                          </span>
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="block text-[10px] font-bold text-emerald-800 mb-0.5 uppercase">Precio Venta *</label>
+                          <input
+                            required
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={formData.price}
+                            onChange={e => setFormData({...formData, price: e.target.value})}
+                            className="w-full border border-emerald-300 bg-emerald-50/40 py-1.5 px-2.5 rounded-lg outline-none focus:border-emerald-600 text-xs font-black font-mono text-emerald-800 text-right h-[38px]"
+                            placeholder="0.00"
+                          />
                         </div>
                       </div>
 
+                      {/* Fila 3: Compatibilidad */}
                       <div>
-                        <label className="block text-xs font-bold text-blue-950 mb-1 uppercase">
-                          Descripción de la Mano de Obra para el Cliente
-                        </label>
-                        <input
-                          type="text"
-                          value={formData.nombre_mano_obra}
-                          onChange={(e) => setFormData(prev => ({ ...prev, nombre_mano_obra: e.target.value }))}
-                          placeholder="Ej. Desmontaje, montaje y calibración técnica en taller"
-                          className="w-full border border-blue-300 bg-white p-2 rounded-xl outline-none focus:border-blue-500 text-xs sm:text-sm font-medium"
+                        <div className="flex justify-between items-center mb-0.5">
+                          <label className="text-[10px] font-bold text-gray-700 uppercase">Compatibilidad (Modelos de Moto)</label>
+                          <button
+                            type="button"
+                            onClick={() => setQuickAddModal({ isOpen: true, type: 'modelo', value: '', desc: '' })}
+                            className="text-[10px] font-bold text-purple-600 hover:text-purple-800 flex items-center gap-0.5 bg-purple-50 hover:bg-purple-100 px-1.5 py-0.5 rounded cursor-pointer"
+                            title="Crear nuevo modelo de moto"
+                          >
+                            <Plus size={10} /> Nuevo Modelo
+                          </button>
+                        </div>
+                        <Select
+                          isMulti
+                          options={modelosMoto.map(m => ({ value: m, label: m }))}
+                          value={(formData.compatibilidad || []).map(m => ({ value: m, label: m }))}
+                          onChange={(selected) => setFormData({ ...formData, compatibilidad: selected.map(s => s.value) })}
+                          placeholder="Seleccione los modelos compatibles..."
+                          className="react-select-container text-xs"
+                          classNamePrefix="react-select"
                         />
                       </div>
                     </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-400 italic">
-                      Este producto se comercializa únicamente como pieza física sin opción de mano de obra vinculada.
-                    </p>
-                  )}
-                </div>
 
-                {/* VENTA A GRANEL / FRACCIONADA (OPCIONAL) */}
-                <div className={`p-4 rounded-2xl border transition-all ${
-                  formData.venta_granel 
-                    ? 'bg-indigo-50/70 border-indigo-300 shadow-xs' 
-                    : 'bg-slate-50/70 border-slate-200'
-                }`}>
-                  <div className="flex items-center justify-between border-b pb-2 mb-3 border-indigo-200/60">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-sm ${
-                        formData.venta_granel ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'
-                      }`}>
-                        🧪
+                    {/* 2. Inventario de Bodega */}
+                    <div className="bg-gray-50/90 rounded-xl border border-gray-200 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap border-b border-gray-200 pb-1.5">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-blue-900 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                            <Store size={13} className="text-blue-700" />
+                            Inventario de Bodega
+                          </h3>
+                          <span className="text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold">
+                            {sucursalesList.find(s => s.id === sucursal)?.codigo_visible || sucursal}
+                          </span>
+                        </div>
+                        <label htmlFor="check_multi_sucursal" className="inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-bold text-blue-900 bg-white border border-blue-200 px-2 py-0.5 rounded-lg">
+                          <input
+                            type="checkbox"
+                            id="check_multi_sucursal"
+                            checked={Boolean(formData.guardar_en_varias_sucursales)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setFormData(prev => ({
+                                ...prev,
+                                guardar_en_varias_sucursales: checked,
+                                sucursales_destino: checked ? sucursalesList.map(s => s.id) : [sucursal]
+                              }));
+                            }}
+                            className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer"
+                          />
+                          <span>Sincronizar en varias ({sucursalesList.length})</span>
+                        </label>
                       </div>
-                      <div>
-                        <h3 className="font-bold text-slate-900 text-xs sm:text-sm uppercase tracking-wider">
-                          Venta a Granel / Fraccionada
-                        </h3>
-                        <p className="text-[11px] text-slate-500">
-                          Ideal para aceites o líquidos vendidos por fracción (1/4, 1/2, 0.75, etc.) con precio proporcional y ajuste +/- en caja.
-                        </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-700 mb-0.5 uppercase">Stock Actual</label>
+                          <input
+                            type="number"
+                            step="any"
+                            required
+                            value={formData.stock_actual}
+                            onChange={e => setFormData({...formData, stock_actual: e.target.value})}
+                            disabled={!!editingId}
+                            title={editingId ? "El stock solo se modifica desde Ajustes o mediante Compras/Ventas." : "Stock inicial del nuevo producto"}
+                            className={`w-full border border-gray-200 py-1.5 px-2 rounded-lg outline-none text-center text-xs h-[38px] ${editingId ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : 'bg-white focus:border-blue-500 font-bold'}`}
+                          />
+                          {editingId && <span className="text-[9px] text-rose-500 mt-0.5 block leading-tight">Use "Ajustes" para cambiar stock.</span>}
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-700 mb-0.5 uppercase">Stock Mínimo</label>
+                          <input
+                            type="number"
+                            step="any"
+                            value={formData.stock_minimo}
+                            onChange={e => setFormData({...formData, stock_minimo: e.target.value})}
+                            className="w-full border border-gray-200 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-blue-500 text-center text-xs font-bold h-[38px]"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between items-center mb-0.5">
+                            <label className="text-[10px] font-bold text-gray-700 uppercase">Ubicación</label>
+                            <button
+                              type="button"
+                              onClick={() => setQuickAddModal({ isOpen: true, type: 'ubicacion', value: '', desc: '' })}
+                              className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-0.5 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded cursor-pointer"
+                              title="Nueva ubicación en bodega"
+                            >
+                              <Plus size={10} /> Nueva
+                            </button>
+                          </div>
+                          <Select
+                            options={ubicaciones.map(u => ({ value: u, label: u }))}
+                            value={formData.ubicacion ? { value: formData.ubicacion, label: formData.ubicacion } : null}
+                            onChange={(selected) => setFormData({ ...formData, ubicacion: selected ? selected.value : '' })}
+                            placeholder="Estante..."
+                            isClearable
+                            className="react-select-container text-xs"
+                            classNamePrefix="react-select"
+                          />
+                        </div>
                       </div>
                     </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(formData.venta_granel)}
-                        onChange={(e) => setFormData(prev => ({
-                          ...prev,
-                          venta_granel: e.target.checked,
-                          unidad_granel: prev.unidad_medida || prev.unidad_granel || 'Litro'
-                        }))}
-                        className="sr-only peer"
-                      />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-                    </label>
+
+                    {/* 3. Políticas del Producto */}
+                    <div className="bg-amber-50/60 p-3 rounded-xl border border-amber-200 space-y-2">
+                      <div className="flex items-center justify-between border-b border-amber-200/80 pb-1.5">
+                        <h3 className="font-bold text-amber-950 text-[11px] flex items-center gap-1.5 uppercase tracking-wider">
+                          <ShieldCheck size={14} className="text-amber-700" />
+                          Políticas del Producto
+                        </h3>
+                        <span className="text-[9px] uppercase font-black tracking-wider bg-amber-200 text-amber-800 px-1.5 py-0.5 rounded">
+                          Gerencia
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5 uppercase">Venta en Negativo</label>
+                          <select
+                            value={formData.permitir_negativo}
+                            onChange={e => setFormData({ ...formData, permitir_negativo: e.target.value })}
+                            className="w-full border border-amber-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-amber-500 text-xs font-medium h-[36px]"
+                          >
+                            <option value="heredar">🌐 Heredar ({politicas.permitir_venta_negativa_global ? 'Permitido' : 'Bloqueado'})</option>
+                            <option value="si">✅ Permitir</option>
+                            <option value="no">🚫 Bloquear</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5 uppercase">Política Descuento</label>
+                          <select
+                            value={formData.regla_descuento || 'heredar'}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setFormData({
+                                ...formData,
+                                regla_descuento: val,
+                                permite_descuento: val !== 'bloqueado'
+                              });
+                            }}
+                            className="w-full border border-amber-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-amber-500 text-xs font-medium h-[36px]"
+                          >
+                            <option value="heredar">🌐 Heredar ({getGlobalDiscountRule(politicas).shortLabel})</option>
+                            <option value="libre">✨ Libre</option>
+                            <option value="porcentaje">% Porcentaje</option>
+                            <option value="cordobas">💵 Córdobas (C$/ud)</option>
+                            <option value="bloqueado">🚫 Bloqueado</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5 uppercase">Tope Máximo</label>
+                          {(formData.regla_descuento || 'heredar') === 'porcentaje' ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                value={formData.descuento_maximo ?? 15}
+                                onChange={e => setFormData({ ...formData, descuento_maximo: e.target.value === '' ? '' : Math.min(100, Math.max(0, Number(e.target.value))) })}
+                                className="w-full border border-blue-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-blue-500 text-xs font-bold text-center h-[36px]"
+                                placeholder="15"
+                              />
+                              <span className="text-xs font-black text-blue-800">%</span>
+                            </div>
+                          ) : (formData.regla_descuento || 'heredar') === 'cordobas' ? (
+                            <div className="flex items-center gap-1">
+                              <span className="text-[11px] font-black text-indigo-800">C$</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={formData.descuento_maximo_cordobas ?? 50}
+                                onChange={e => setFormData({ ...formData, descuento_maximo_cordobas: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)) })}
+                                className="w-full border border-indigo-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-indigo-500 text-xs font-bold text-center h-[36px]"
+                                placeholder="50"
+                              />
+                              <span className="text-[10px] font-bold text-indigo-700 shrink-0">/ud</span>
+                            </div>
+                          ) : (formData.regla_descuento || 'heredar') === 'libre' ? (
+                            <div className="h-[36px] px-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 flex items-center justify-center">
+                              ✨ Sin límite fijo
+                            </div>
+                          ) : (formData.regla_descuento || 'heredar') === 'bloqueado' ? (
+                            <div className="h-[36px] px-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700 flex items-center justify-center">
+                              🚫 Deshabilitado
+                            </div>
+                          ) : (
+                            <div className="h-[36px] px-2 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-600 flex items-center justify-center truncate" title={getGlobalDiscountRule(politicas).label}>
+                              {getGlobalDiscountRule(politicas).shortLabel}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
-                  {formData.venta_granel ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in duration-150">
-                      <div>
-                        <div className="flex justify-between items-center mb-1">
-                          <label className="block text-xs font-bold text-indigo-950 uppercase">
-                            Unidad de Medida Base
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setQuickAddModal({ isOpen: true, type: 'unidad_medida', value: '', desc: '' })}
-                            className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-1 bg-white hover:bg-indigo-100 border border-indigo-200 px-2 py-0.5 rounded transition-colors cursor-pointer"
-                            title="Crear nueva unidad de medida sin salir del formulario"
-                          >
-                            <Plus size={12} /> Nueva
-                          </button>
-                        </div>
-                        <select
-                          value={formData.unidad_granel || formData.unidad_medida || 'Litro'}
-                          onChange={(e) => setFormData(prev => ({ ...prev, unidad_granel: e.target.value }))}
-                          className="w-full border border-indigo-300 bg-white p-2.5 rounded-xl outline-none focus:border-indigo-500 text-xs sm:text-sm font-bold text-indigo-950"
-                        >
-                          {unidadesMedida.map(u => (
-                            <option key={u} value={u}>
-                              {u}{u === 'Litro' ? ' (1 L = precio catálogo)' : ''}
-                            </option>
-                          ))}
-                        </select>
+                  {/* ================= COLUMNA DERECHA (5 cols): FOTOS, MANO DE OBRA Y GRANEL ================= */}
+                  <div className="lg:col-span-5 space-y-3 min-w-0">
+
+                    {/* 4. Fotos del Producto (Hasta 4 en R2) */}
+                    <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-2 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-gray-800 uppercase flex items-center gap-1.5">
+                          <ImageIcon size={14} className="text-blue-600" />
+                          Fotos del Producto (R2)
+                        </label>
+                        <span className="text-[10px] font-mono font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+                          {(formData.images || (formData.image ? [formData.image] : [])).length} / 4
+                        </span>
                       </div>
-                      <div className="bg-white/80 border border-indigo-200 rounded-xl p-2.5 text-[11px] text-indigo-900 flex items-center leading-snug">
-                        En Caja POS el cajero podrá ingresar fracciones (ej. 0.25, 0.5) y sumar o restar córdobas al precio calculado antes de cobrar.
+
+                      <div className="grid grid-cols-4 gap-2">
+                        {(formData.images || (formData.image ? [formData.image] : [])).map((imgSrc, idx) => (
+                          <div
+                            key={idx}
+                            className="relative group rounded-xl border-2 overflow-hidden bg-gray-900 border-gray-200 aspect-square flex items-center justify-center shadow-xs"
+                          >
+                            <img
+                              src={imgSrc}
+                              alt={`Foto ${idx + 1}`}
+                              className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                            />
+
+                            <div className="absolute top-1 left-1 pointer-events-none">
+                              {idx === 0 ? (
+                                <span className="bg-amber-500 text-white text-[8px] font-bold px-1 py-0.5 rounded flex items-center gap-0.5 shadow">
+                                  <Star size={8} fill="currentColor" /> Portada
+                                </span>
+                              ) : (
+                                <span className="bg-black/60 text-white text-[8px] font-bold px-1 py-0.5 rounded shadow">
+                                  #{idx + 1}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-1">
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveImage(idx);
+                                  }}
+                                  className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 shadow cursor-pointer"
+                                  title="Eliminar foto"
+                                >
+                                  <X size={11} />
+                                </button>
+                              </div>
+                              <div className="flex justify-between items-center gap-1">
+                                {idx > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleSetCoverImage(idx);
+                                    }}
+                                    className="text-[8px] font-bold bg-amber-500 hover:bg-amber-600 text-white px-1 py-0.5 rounded shadow cursor-pointer"
+                                    title="Establecer como portada"
+                                  >
+                                    <Star size={8} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedPreviewProduct({
+                                    name: formData.name || 'Vista previa',
+                                    images: formData.images || [imgSrc],
+                                    image: imgSrc
+                                  })}
+                                  className="ml-auto w-5 h-5 rounded-full bg-white/85 hover:bg-white text-gray-800 flex items-center justify-center shadow cursor-pointer"
+                                  title="Ampliar imagen"
+                                >
+                                  <Maximize2 size={10} />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        {(formData.images || (formData.image ? [formData.image] : [])).length < 4 && (
+                          <label className="border-2 border-dashed border-blue-300 hover:border-blue-500 bg-blue-50/40 hover:bg-blue-50/80 rounded-xl aspect-square flex flex-col items-center justify-center p-1 text-center cursor-pointer transition-all group">
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              onChange={handleImageUpload}
+                              className="hidden"
+                            />
+                            <UploadCloud size={18} className="text-blue-600 mb-0.5" />
+                            <span className="text-[10px] font-bold text-blue-700 leading-tight">Subir</span>
+                          </label>
+                        )}
                       </div>
                     </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-400 italic">
-                      Producto configurado para venta únicamente en unidades enteras (1, 2, 3...).
-                    </p>
-                  )}
-                </div>
 
+                    {/* 5. Mano de Obra & Instalación en Taller */}
+                    <div className={`p-3 rounded-xl border transition-all ${
+                      formData.aplica_mano_obra
+                        ? 'bg-blue-50/60 border-blue-300 shadow-2xs'
+                        : 'bg-white border-gray-200'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
+                            formData.aplica_mano_obra ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'
+                          }`}>
+                            <Wrench size={13} />
+                          </div>
+                          <h3 className="font-bold text-slate-900 text-[11px] uppercase tracking-wider truncate">
+                            Mano de Obra & Instalación
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const checked = !formData.aplica_mano_obra;
+                            setFormData(prev => ({
+                              ...prev,
+                              aplica_mano_obra: checked,
+                              precio_mano_obra: checked ? (prev.precio_mano_obra || '') : ''
+                            }));
+                          }}
+                          aria-label="Alternar mano de obra"
+                          className={`w-10 h-5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors shrink-0 ${
+                            formData.aplica_mano_obra ? 'bg-blue-600' : 'bg-gray-300'
+                          }`}
+                        >
+                          <div className={`bg-white w-4 h-4 rounded-full shadow-xs transform transition-transform ${
+                            formData.aplica_mano_obra ? 'translate-x-5' : 'translate-x-0'
+                          }`} />
+                        </button>
+                      </div>
+
+                      {formData.aplica_mano_obra ? (
+                        <div className="space-y-2 mt-2.5 pt-2 border-t border-blue-200/70">
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <div className="sm:col-span-8">
+                              <label className="block text-[10px] font-bold text-blue-950 mb-0.5 uppercase">Servicio Vinculado</label>
+                              <select
+                                value={formData.id_servicio_asociado}
+                                onChange={(e) => {
+                                  const srvId = e.target.value;
+                                  const selectedSrv = serviciosList.find(s => s.id === srvId);
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    id_servicio_asociado: srvId,
+                                    nombre_mano_obra: selectedSrv ? selectedSrv.nombre : prev.nombre_mano_obra,
+                                    precio_mano_obra: selectedSrv && selectedSrv.precio !== undefined ? selectedSrv.precio : prev.precio_mano_obra
+                                  }));
+                                }}
+                                className="w-full border border-blue-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-blue-500 text-xs font-medium"
+                              >
+                                <option value="">-- Personalizado --</option>
+                                {serviciosList.map(srv => (
+                                  <option key={srv.id} value={srv.id}>
+                                    {srv.codigo_visible ? `[${srv.codigo_visible}] ` : ''}{srv.nombre} (C$ {Number(srv.precio || 0).toFixed(2)})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[10px] font-bold text-blue-950 mb-0.5 uppercase">Tarifa (C$) *</label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                required={formData.aplica_mano_obra}
+                                value={formData.precio_mano_obra}
+                                onChange={(e) => setFormData(prev => ({ ...prev, precio_mano_obra: e.target.value }))}
+                                placeholder="0.00"
+                                className="w-full border border-blue-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-blue-500 text-xs font-bold font-mono text-blue-950 text-right"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-blue-950 mb-0.5 uppercase">Descripción para el cliente</label>
+                            <input
+                              type="text"
+                              value={formData.nombre_mano_obra}
+                              onChange={(e) => setFormData(prev => ({ ...prev, nombre_mano_obra: e.target.value }))}
+                              placeholder="Ej. Desmontaje, montaje y calibración"
+                              className="w-full border border-blue-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-blue-500 text-xs"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-slate-400 italic mt-1">
+                          Solo se comercializa como pieza física.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* 6. Venta a Granel / Fraccionada */}
+                    <div className={`p-3 rounded-xl border transition-all ${
+                      formData.venta_granel
+                        ? 'bg-indigo-50/60 border-indigo-300 shadow-2xs'
+                        : 'bg-white border-gray-200'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className={`w-6 h-6 rounded-md flex items-center justify-center text-xs shrink-0 ${
+                            formData.venta_granel ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'
+                          }`}>
+                            🧪
+                          </div>
+                          <h3 className="font-bold text-slate-900 text-[11px] uppercase tracking-wider truncate">
+                            Venta a Granel / Fraccionada
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setFormData(prev => ({
+                            ...prev,
+                            venta_granel: !prev.venta_granel,
+                            unidad_granel: prev.unidad_medida || prev.unidad_granel || 'Litro'
+                          }))}
+                          aria-label="Alternar venta a granel"
+                          className={`w-10 h-5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors shrink-0 ${
+                            formData.venta_granel ? 'bg-indigo-600' : 'bg-gray-300'
+                          }`}
+                        >
+                          <div className={`bg-white w-4 h-4 rounded-full shadow-xs transform transition-transform ${
+                            formData.venta_granel ? 'translate-x-5' : 'translate-x-0'
+                          }`} />
+                        </button>
+                      </div>
+
+                      {formData.venta_granel ? (
+                        <div className="mt-2.5 pt-2 border-t border-indigo-200/70 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[10px] font-bold text-indigo-950 uppercase">Unidad Base</label>
+                            <button
+                              type="button"
+                              onClick={() => setQuickAddModal({ isOpen: true, type: 'unidad_medida', value: '', desc: '' })}
+                              className="text-[10px] font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-0.5 bg-white border border-indigo-200 px-1.5 py-0.5 rounded cursor-pointer"
+                            >
+                              <Plus size={10} /> Nueva
+                            </button>
+                          </div>
+                          <select
+                            value={formData.unidad_granel || formData.unidad_medida || 'Litro'}
+                            onChange={(e) => setFormData(prev => ({ ...prev, unidad_granel: e.target.value }))}
+                            className="w-full border border-indigo-300 bg-white py-1.5 px-2 rounded-lg outline-none focus:border-indigo-500 text-xs font-bold text-indigo-950"
+                          >
+                            {unidadesMedida.map(u => (
+                              <option key={u} value={u}>
+                                {u}{u === 'Litro' ? ' (1 L = precio catálogo)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-[10px] text-indigo-800 leading-snug">
+                            Permite fracciones (0.25, 0.5) y ajuste +/- en C$ desde Caja POS.
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-slate-400 italic mt-1">
+                          Solo unidades enteras (1, 2, 3...).
+                        </p>
+                      )}
+                    </div>
+
+                  </div>
+                </div>
               </div>
 
-              <div className="p-3 sm:p-4 border-t border-gray-100 bg-gray-50 flex justify-end gap-3 shrink-0">
+              <div className="px-4 py-2.5 border-t border-gray-200 bg-gray-50 flex justify-end gap-2 shrink-0">
                 <button 
                   type="button" 
                   onClick={() => setIsModalOpen(false)} 
                   disabled={isSubmitting}
-                  className="px-4 py-2.5 rounded-xl text-gray-600 font-bold hover:bg-gray-100 text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg text-gray-600 font-bold hover:bg-gray-200/70 text-xs transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button 
                   type="submit" 
                   disabled={isSubmitting}
-                  className={`px-5 sm:px-6 py-2.5 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-2 text-xs sm:text-sm ${
+                  className={`px-5 py-2 rounded-lg font-bold shadow-sm transition-all flex items-center justify-center gap-1.5 text-xs ${
                     isSubmitting 
                       ? 'bg-blue-400 cursor-not-allowed text-white shadow-none' 
-                      : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-200 active:scale-95 cursor-pointer'
+                      : 'bg-blue-600 hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
                   }`}
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 size={16} className="animate-spin text-white" />
-                      <span>Guardando Producto...</span>
+                      <Loader2 size={14} className="animate-spin text-white" />
+                      <span>Guardando...</span>
                     </>
                   ) : (
                     <span>Guardar Producto</span>
