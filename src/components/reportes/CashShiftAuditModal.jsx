@@ -1,8 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import {
-  X, Printer, ArrowDownRight, ArrowUpRight, Banknote, CreditCard, Receipt,
-  CheckCircle2, AlertTriangle, Wallet
+  X, Printer, ArrowDownRight, ArrowUpRight, Banknote, Receipt,
+  CheckCircle2, AlertTriangle, Wallet, ChevronDown, ChevronRight, Wrench, Package
 } from 'lucide-react';
 import { mergeTurnoMovements, normalizePaymentMethod } from '../../utils/cashTurnoService';
 import {
@@ -28,6 +28,7 @@ export default function CashShiftAuditModal({
 }) {
   const [filterMode, setFilterMode] = useState('todos'); // 'todos' | 'entradas' | 'salidas' | 'efectivo'
   const [showAnuladas, setShowAnuladas] = useState(false);
+  const [expandedSaleId, setExpandedSaleId] = useState(null);
   const printRef = useRef();
 
   const handlePrint = useReactToPrint({
@@ -300,9 +301,10 @@ export default function CashShiftAuditModal({
                 {/* 1A: Ventas / Facturas del turno */}
                 <div className="bg-white rounded-2xl border border-emerald-200 overflow-hidden shadow-xs">
                   <div className="px-4 py-2.5 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between">
-                    <h3 className="font-black text-xs sm:text-sm text-emerald-900 flex items-center gap-1.5">
+                    <h3 className="font-black text-xs sm:text-sm text-emerald-900 flex items-center gap-1.5 flex-wrap">
                       <ArrowDownRight size={16} className="text-emerald-600" />
                       1A. Entradas — Ventas / Facturas del Turno ({visibleSales.length})
+                      <span className="text-[10px] font-semibold text-emerald-700/80 no-print">· Clic en una factura para desglosar</span>
                     </h3>
                     <span className="font-mono font-black text-xs text-emerald-800">
                       Efectivo: C$ {auditData.ventasEfectivo.toFixed(2)}
@@ -329,32 +331,190 @@ export default function CashShiftAuditModal({
                             const mp = normalizePaymentMethod(v.metodo_pago);
                             const isEf = mp === 'Efectivo';
                             const total = Number(v.total || 0);
+                            const isExpanded = expandedSaleId === v.id;
+                            const items = Array.isArray(v.items) ? v.items : [];
+                            const subtotalBruto = v.subtotal_bruto !== undefined
+                              ? Number(v.subtotal_bruto)
+                              : items.reduce((s, it) => {
+                                  const q = Number(it.cantidad ?? it.qty ?? 1);
+                                  const u = Number(it.precio_unitario ?? it.price ?? 0);
+                                  return s + (it.subtotal_bruto !== undefined ? Number(it.subtotal_bruto) : q * u);
+                                }, 0);
+                            const descTotal = v.descuento_total !== undefined
+                              ? Number(v.descuento_total)
+                              : items.reduce((s, it) => s + Number(it.descuento ?? it.discount ?? 0), 0);
+
                             return (
-                              <tr key={v.id} className="hover:bg-gray-50">
-                                <td className="px-3 py-2 font-mono text-gray-600 whitespace-nowrap">
-                                  {v.fecha ? formatTimeNI(v.fecha) : '-'}
-                                </td>
-                                <td className="px-3 py-2 font-mono font-black text-blue-700 whitespace-nowrap">
-                                  {v.numero_factura || v.id}
-                                </td>
-                                <td className="px-3 py-2 font-bold text-gray-800 whitespace-normal max-w-[160px]">
-                                  {v.nombre_empleado_deudor || v.nombre_cliente || 'Mostrador'}
-                                </td>
-                                <td className="px-3 py-2 text-gray-600 whitespace-normal min-w-[180px] max-w-[300px] leading-snug">
-                                  {getSaleItemsText(v)}
-                                </td>
-                                <td className="px-3 py-2 text-center whitespace-nowrap">
-                                  <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${methodBadgeClass(mp)}`}>
-                                    {mp}
-                                  </span>
-                                </td>
-                                <td className="px-3 py-2 text-right font-mono font-bold whitespace-nowrap">
-                                  {isEf ? <span className="text-emerald-700">+ C$ {total.toFixed(2)}</span> : <span className="text-gray-400">—</span>}
-                                </td>
-                                <td className="px-3 py-2 text-right font-mono font-black text-gray-900 whitespace-nowrap">
-                                  C$ {total.toFixed(2)}
-                                </td>
-                              </tr>
+                              <React.Fragment key={v.id}>
+                                <tr
+                                  onClick={() => setExpandedSaleId((prev) => (prev === v.id ? null : v.id))}
+                                  className={`cursor-pointer transition-colors ${
+                                    isExpanded
+                                      ? 'bg-blue-50/90 border-l-4 border-l-blue-600 font-semibold'
+                                      : 'hover:bg-gray-50'
+                                  }`}
+                                >
+                                  <td className="px-3 py-2 font-mono text-gray-600 whitespace-nowrap">
+                                    {v.fecha ? formatTimeNI(v.fecha) : '-'}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono font-black text-blue-700 whitespace-nowrap">
+                                    <span className="inline-flex items-center gap-1">
+                                      {isExpanded
+                                        ? <ChevronDown size={13} className="text-blue-600 shrink-0" />
+                                        : <ChevronRight size={13} className="text-gray-400 shrink-0" />}
+                                      {v.numero_factura || v.id}
+                                    </span>
+                                  </td>
+                                  <td className="px-3 py-2 font-bold text-gray-800 whitespace-normal max-w-[160px]">
+                                    {v.nombre_empleado_deudor || v.nombre_cliente || 'Mostrador'}
+                                  </td>
+                                  <td className="px-3 py-2 text-gray-600 whitespace-normal min-w-[180px] max-w-[300px] leading-snug">
+                                    {getSaleItemsText(v)}
+                                  </td>
+                                  <td className="px-3 py-2 text-center whitespace-nowrap">
+                                    <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${methodBadgeClass(mp)}`}>
+                                      {mp}
+                                    </span>
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono font-bold whitespace-nowrap">
+                                    {isEf ? <span className="text-emerald-700">+ C$ {total.toFixed(2)}</span> : <span className="text-gray-400">—</span>}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono font-black text-gray-900 whitespace-nowrap">
+                                    C$ {total.toFixed(2)}
+                                  </td>
+                                </tr>
+
+                                {isExpanded && (
+                                  <tr className="bg-blue-50/40">
+                                    <td colSpan="7" className="px-3 sm:px-4 py-3">
+                                      <div className="bg-white rounded-xl border border-blue-200 shadow-xs overflow-hidden">
+                                        {/* Cabecera del desglose */}
+                                        <div className="px-3.5 py-2 bg-blue-50/80 border-b border-blue-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                          <div className="flex flex-wrap items-center gap-2 text-blue-950">
+                                            <span className="font-mono font-black text-blue-700 bg-white border border-blue-200 px-2 py-0.5 rounded">
+                                              {v.numero_factura || v.id}
+                                            </span>
+                                            <span><strong>Cliente:</strong> {v.nombre_empleado_deudor || v.nombre_cliente || 'CLIENTE DE MOSTRADOR'}</span>
+                                            {v.nombre_mecanico && (
+                                              <span className="inline-flex items-center gap-1 bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full font-bold">
+                                                <Wrench size={11} /> {v.nombre_mecanico}
+                                              </span>
+                                            )}
+                                            {v.nombre_cuenta_bancaria && (
+                                              <span className="text-blue-800 font-semibold">
+                                                · Banco: {v.nombre_cuenta_bancaria}{v.referencia_bancaria ? ` (Ref: ${v.referencia_bancaria})` : ''}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="text-gray-600">
+                                            Cajero: <strong>{v.cajero || 'POS'}</strong>
+                                          </div>
+                                        </div>
+
+                                        {/* Tabla de líneas / artículos */}
+                                        <div className="overflow-x-auto">
+                                          <table className="w-full text-left text-xs border-collapse">
+                                            <thead className="bg-gray-50 text-gray-500 font-bold uppercase text-[10px] border-b border-gray-100">
+                                              <tr>
+                                                <th className="px-3 py-2">Tipo</th>
+                                                <th className="px-3 py-2">Descripción / Detalle</th>
+                                                <th className="px-3 py-2 text-center">Cant.</th>
+                                                <th className="px-3 py-2 text-right">P. Unitario</th>
+                                                <th className="px-3 py-2 text-right">Desc.</th>
+                                                <th className="px-3 py-2 text-right">Subtotal</th>
+                                              </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-gray-100">
+                                              {items.length === 0 ? (
+                                                <tr>
+                                                  <td colSpan="6" className="p-3 text-center text-gray-400">
+                                                    Esta factura no tiene detalle de artículos guardado.
+                                                  </td>
+                                                </tr>
+                                              ) : (
+                                                items.map((it, idx) => {
+                                                  const isService = it.type === 'servicio' || it.tipo === 'servicio';
+                                                  const qty = Number(it.cantidad ?? it.qty ?? 1);
+                                                  const desc = Number(it.descuento ?? it.discount ?? 0);
+                                                  const rawSub = it.subtotal !== undefined && it.subtotal !== null ? Number(it.subtotal) : null;
+                                                  const unitPrice = it.precio_unitario !== undefined && it.precio_unitario !== null
+                                                    ? Number(it.precio_unitario)
+                                                    : (it.price !== undefined && it.price !== null
+                                                        ? Number(it.price)
+                                                        : (qty > 0 && rawSub !== null ? (rawSub + desc) / qty : 0));
+                                                  const lineSub = rawSub !== null
+                                                    ? rawSub
+                                                    : Math.max(0, round2(qty * unitPrice - desc));
+                                                  const code = it.codigo || it.code || '';
+
+                                                  return (
+                                                    <tr key={idx} className="hover:bg-slate-50">
+                                                      <td className="px-3 py-2 whitespace-nowrap">
+                                                        {isService ? (
+                                                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">
+                                                            <Wrench size={10} /> Servicio
+                                                          </span>
+                                                        ) : (
+                                                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded">
+                                                            <Package size={10} /> Producto
+                                                          </span>
+                                                        )}
+                                                      </td>
+                                                      <td className="px-3 py-2 whitespace-normal min-w-[200px]">
+                                                        <div className="font-bold text-gray-800">
+                                                          {it.name || it.nombre || 'Artículo'}
+                                                          {code && (
+                                                            <span className="ml-1.5 font-mono text-[10px] font-normal text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
+                                                              {code}
+                                                            </span>
+                                                          )}
+                                                        </div>
+                                                        {it.detalle_servicio && (
+                                                          <div className="text-[11px] text-indigo-700 font-medium mt-0.5">
+                                                            Detalle: {it.detalle_servicio}
+                                                          </div>
+                                                        )}
+                                                      </td>
+                                                      <td className="px-3 py-2 text-center font-mono font-bold text-gray-800 whitespace-nowrap">
+                                                        {qty}{it.unidad_medida ? ` ${it.unidad_medida}` : ''}
+                                                      </td>
+                                                      <td className="px-3 py-2 text-right font-mono text-gray-700 whitespace-nowrap">
+                                                        C$ {round2(unitPrice).toFixed(2)}
+                                                      </td>
+                                                      <td className="px-3 py-2 text-right font-mono whitespace-nowrap">
+                                                        {desc > 0
+                                                          ? <span className="text-amber-700 font-bold">- C$ {round2(desc).toFixed(2)}</span>
+                                                          : <span className="text-gray-400">—</span>}
+                                                      </td>
+                                                      <td className="px-3 py-2 text-right font-mono font-black text-gray-900 whitespace-nowrap">
+                                                        C$ {round2(lineSub).toFixed(2)}
+                                                      </td>
+                                                    </tr>
+                                                  );
+                                                })
+                                              )}
+                                            </tbody>
+                                            <tfoot className="bg-slate-50 border-t border-gray-200 text-xs">
+                                              <tr>
+                                                <td colSpan="5" className="px-3 py-2 text-right text-gray-600 font-semibold">
+                                                  <span>Subtotal bruto: <strong className="font-mono text-gray-800">C$ {round2(subtotalBruto).toFixed(2)}</strong></span>
+                                                  {descTotal > 0 && (
+                                                    <span className="ml-3 text-amber-700">Descuento: <strong className="font-mono">- C$ {round2(descTotal).toFixed(2)}</strong></span>
+                                                  )}
+                                                  <span className="ml-3 uppercase text-[10px] font-black text-gray-700">Total Factura:</span>
+                                                </td>
+                                                <td className="px-3 py-2 text-right font-mono font-black text-sm text-blue-900 whitespace-nowrap">
+                                                  C$ {total.toFixed(2)}
+                                                </td>
+                                              </tr>
+                                            </tfoot>
+                                          </table>
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </React.Fragment>
                             );
                           })
                         )}

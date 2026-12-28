@@ -2522,18 +2522,24 @@ export default function POS() {
                       setEditingTabId(t.id);
                     }}
                     title={tooltipParts}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs cursor-pointer transition-all max-w-[190px] ${
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs cursor-pointer transition-all max-w-[205px] ${
                       isActive
-                        ? 'bg-blue-600 text-white shadow-xs font-bold ring-1 ring-blue-700/20'
-                        : 'bg-gray-100 hover:bg-gray-200/80 text-gray-700 border border-gray-200 font-semibold'
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/35 font-black ring-2 ring-orange-400 ring-offset-1 scale-[1.03]'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 font-semibold opacity-85 hover:opacity-100'
                     }`}
                   >
+                    {isActive && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0"
+                        title="Factura activa"
+                      />
+                    )}
                     {isCredit && (
                       <span
                         className={`w-2 h-2 rounded-full shrink-0 ${
                           isEmpCredit
-                            ? (isActive ? 'bg-purple-200' : 'bg-purple-500')
-                            : (isActive ? 'bg-amber-300' : 'bg-amber-500')
+                            ? (isActive ? 'bg-purple-200 ring-1 ring-white/70' : 'bg-purple-500')
+                            : (isActive ? 'bg-yellow-200 ring-1 ring-white/70' : 'bg-amber-500')
                         }`}
                         title={t.metodoPago}
                       />
@@ -2541,7 +2547,7 @@ export default function POS() {
                     {mechLabel && (
                       <Wrench
                         size={11}
-                        className={`shrink-0 ${isActive ? 'text-blue-200' : 'text-indigo-600'}`}
+                        className={`shrink-0 ${isActive ? 'text-white' : 'text-indigo-600'}`}
                       />
                     )}
                     {editingTabId === t.id ? (
@@ -2561,11 +2567,7 @@ export default function POS() {
                             setEditingTabId(null);
                           }
                         }}
-                        className={`border rounded px-1 py-0 text-xs outline-none w-24 ${
-                          isActive
-                            ? 'bg-white text-gray-900 border-blue-200'
-                            : 'bg-white text-gray-900 border-gray-300'
-                        }`}
+                        className="border rounded px-1 py-0 text-xs outline-none w-24 bg-white text-gray-900 border-orange-200"
                         placeholder="Nombre..."
                       />
                     ) : (
@@ -2574,7 +2576,7 @@ export default function POS() {
                     {itemCount > 0 && (
                       <span
                         className={`px-1 py-0 rounded-full text-[10px] font-black leading-4 shrink-0 ${
-                          isActive ? 'bg-white/25 text-white' : 'bg-blue-100 text-blue-700'
+                          isActive ? 'bg-white/30 text-white' : 'bg-blue-100 text-blue-700'
                         }`}
                       >
                         {itemCount}
@@ -2587,7 +2589,7 @@ export default function POS() {
                           e.stopPropagation();
                           setEditingTabId(t.id);
                         }}
-                        className="p-0.5 rounded hover:bg-white/20 text-blue-100 hover:text-white transition-colors shrink-0 cursor-pointer"
+                        className="p-0.5 rounded hover:bg-white/25 text-orange-100 hover:text-white transition-colors shrink-0 cursor-pointer"
                         title="Renombrar pestaña (o doble clic)"
                       >
                         <Edit3 size={10} />
@@ -2599,7 +2601,7 @@ export default function POS() {
                         onClick={(e) => closeTab(t.id, e)}
                         className={`p-0.5 rounded-full transition-colors shrink-0 cursor-pointer ${
                           isActive
-                            ? 'hover:bg-white/20 text-blue-100 hover:text-white'
+                            ? 'hover:bg-white/25 text-orange-100 hover:text-white'
                             : 'hover:bg-red-100 text-gray-400 hover:text-red-500'
                         }`}
                         title="Cerrar pestaña"
@@ -2704,12 +2706,12 @@ export default function POS() {
                                   setIsTabsDropdownOpen(false);
                                 }}
                                 className={`px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                                  isActive ? 'bg-blue-50/90' : 'hover:bg-gray-50'
+                                  isActive ? 'bg-orange-50 border-l-4 border-l-orange-500' : 'hover:bg-gray-50'
                                 }`}
                               >
                                 <div className="min-w-0 flex-1 space-y-0.5">
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className={`text-xs font-black truncate ${isActive ? 'text-blue-700' : 'text-gray-800'}`}>
+                                    <span className={`text-xs font-black truncate ${isActive ? 'text-orange-700' : 'text-gray-800'}`}>
                                       {t.name}
                                     </span>
                                     <span
@@ -2776,7 +2778,16 @@ export default function POS() {
             <div className="lg:col-span-2 space-y-3 min-w-0">
 
               {/* DATOS DE LA VENTA (CLIENTE, PAGO, BUSCADOR) */}
-              <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-gray-100 space-y-4">
+              <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-orange-500 space-y-4">
+                <div className="flex items-center justify-between gap-2 -mt-1 pb-2 border-b border-orange-100 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-200 text-[11px] font-black">
+                    <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+                    Factura activa: {activeTab.name}
+                  </span>
+                  <span className="text-[11px] font-semibold text-gray-500">
+                    {activeTab.selectedCliente?.label || 'CLIENTE DE MOSTRADOR'} · {activeTab.metodoPago || 'Efectivo'}
+                  </span>
+                </div>
             
             {/* Cliente y Método de Pago */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
