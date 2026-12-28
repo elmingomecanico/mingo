@@ -345,7 +345,7 @@ export default function ProductConfigModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* ENCABEZADO */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex justify-between items-center shrink-0">
+        <div className="p-3.5 sm:p-4 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex justify-between items-center shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-white/10 backdrop-blur-md flex items-center justify-center">
               {isService ? <Wrench size={20} className="text-purple-300" /> : <Package size={20} className="text-blue-300" />}
@@ -372,67 +372,163 @@ export default function ProductConfigModal({
         </div>
 
         {/* CONTENIDO CON SCROLL */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1">
           
-          {/* TARJETA DEL PRODUCTO */}
-          <div className="bg-gray-50 p-3.5 sm:p-4 rounded-2xl border border-gray-200/80 flex items-start gap-3 sm:gap-4">
-            {product.image ? (
-              <img 
-                src={product.image} 
-                alt={product.name} 
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border border-gray-200 shadow-xs shrink-0" 
-              />
-            ) : (
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white border border-gray-200 flex items-center justify-center text-gray-400 shrink-0">
-                {isService ? <Wrench size={28} className="text-purple-400" /> : <Package size={28} className="text-gray-400" />}
-              </div>
-            )}
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-mono text-xs font-bold text-gray-500 bg-white border border-gray-200 px-2 py-0.5 rounded-lg">
-                  {product.codigo_visible || product.id}
-                </span>
-                {isService ? (
-                  isNoMechanicService ? (
-                    <span className="text-[11px] font-bold text-sky-700 bg-sky-100 px-2 py-0.5 rounded-lg">
-                      ⚡ Servicio (Sin Mecánico)
-                    </span>
-                  ) : (
-                    <span className="text-[11px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-lg">
-                      Servicio
-                    </span>
-                  )
+          {/* TARJETA DEL PRODUCTO + CANTIDAD INTEGRADA */}
+          <div className="bg-gray-50 p-3.5 sm:p-4 rounded-2xl border border-gray-200/80 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                {product.image ? (
+                  <img 
+                    src={product.image} 
+                    alt={product.name} 
+                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover border border-gray-200 shadow-xs shrink-0" 
+                  />
                 ) : (
-                  <span className="text-[11px] font-bold text-gray-600 bg-gray-200/70 px-2 py-0.5 rounded-lg">
-                    {product.cat || 'Repuesto'}
-                  </span>
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-white border border-gray-200 flex items-center justify-center text-gray-400 shrink-0">
+                    {isService ? <Wrench size={24} className="text-purple-400" /> : <Package size={24} className="text-gray-400" />}
+                  </div>
                 )}
-                {!isService && unidadBase && (
-                  <span className="text-[11px] font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded-lg">
-                    📏 {unidadBase}
-                  </span>
-                )}
-                {isGranel && (
-                  <span className="text-[11px] font-bold text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded-lg">
-                    🧪 Venta a Granel ({unidadGranel})
-                  </span>
-                )}
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono text-[11px] font-bold text-gray-500 bg-white border border-gray-200 px-1.5 py-0.5 rounded-md">
+                      {product.codigo_visible || product.id}
+                    </span>
+                    {isService ? (
+                      isNoMechanicService ? (
+                        <span className="text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded-md">
+                          ⚡ Sin Mecánico
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded-md">
+                          Servicio
+                        </span>
+                      )
+                    ) : (
+                      <span className="text-[10px] font-bold text-gray-600 bg-gray-200/70 px-1.5 py-0.5 rounded-md">
+                        {product.cat || 'Repuesto'}
+                      </span>
+                    )}
+                    {!isService && unidadBase && (
+                      <span className="text-[10px] font-bold text-teal-800 bg-teal-100 px-1.5 py-0.5 rounded-md">
+                        {unidadBase}
+                      </span>
+                    )}
+                    {isGranel && (
+                      <span className="text-[10px] font-bold text-indigo-800 bg-indigo-100 px-1.5 py-0.5 rounded-md">
+                        Granel ({unidadGranel})
+                      </span>
+                    )}
+                  </div>
+
+                  <h4 className="font-black text-gray-900 text-sm sm:text-base mt-1 leading-snug">
+                    {product.name}
+                  </h4>
+
+                  {product.compatibilidad && product.compatibilidad.length > 0 && (
+                    <p className="text-[11px] text-blue-600 font-semibold truncate mt-0.5">
+                      Compat: {product.compatibilidad.join(', ')}
+                    </p>
+                  )}
+
+                  <div className="mt-1 text-blue-900 font-black text-base sm:text-lg">
+                    C$ {unitPrice.toFixed(2)} <span className="text-xs text-gray-400 font-semibold">/ {isService ? 'servicio' : (isGranel ? unidadGranel : (unidadBase || 'unidad'))}</span>
+                  </div>
+                </div>
               </div>
 
-              <h4 className="font-black text-gray-900 text-sm sm:text-base mt-1 leading-snug">
-                {product.name}
-              </h4>
+              {/* CANTIDAD INTEGRADA A LA PAR DEL PRODUCTO */}
+              <div className="shrink-0 flex flex-row sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 bg-blue-50/70 sm:bg-transparent p-2 sm:p-0 rounded-xl border border-blue-100 sm:border-0">
+                <label className="text-[10px] font-black uppercase text-blue-900 tracking-wider">
+                  {isGranel ? `Cant. (${unidadGranel})` : 'Cantidad'}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleDecrement}
+                    disabled={isGranel ? numericQty <= 0.05 : qty <= 1}
+                    className="w-9 h-9 rounded-xl bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-white flex items-center justify-center shadow-xs transition-all active:scale-95 cursor-pointer"
+                  >
+                    <Minus size={16} />
+                  </button>
 
-              {product.compatibilidad && product.compatibilidad.length > 0 && (
-                <p className="text-xs text-blue-600 font-semibold truncate mt-1">
-                  Compat: {product.compatibilidad.join(', ')}
-                </p>
+                  <input
+                    type="number"
+                    min={isGranel ? '0.01' : '1'}
+                    step={isGranel ? 'any' : '1'}
+                    max={!isService && !allowNegative ? stockInSelected : undefined}
+                    value={qty}
+                    onChange={handleQtyInput}
+                    className="w-16 h-9 text-center text-lg font-black text-blue-950 bg-white border-2 border-blue-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none shadow-inner"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={handleIncrement}
+                    disabled={!isService && !allowNegative && numericQty >= stockInSelected}
+                    className="w-9 h-9 rounded-xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:hover:bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-200 transition-all active:scale-95 cursor-pointer"
+                  >
+                    <Plus size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* BOTONES RÁPIDOS DE CANTIDAD */}
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-200/70 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(isGranel
+                  ? [
+                      { label: '1/4', val: 0.25 },
+                      { label: '1/2', val: 0.5 },
+                      { label: '3/4', val: 0.75 },
+                      { label: '1', val: 1 },
+                      { label: '1.5', val: 1.5 },
+                      { label: '2', val: 2 }
+                    ]
+                  : [
+                      { label: '1', val: 1 },
+                      { label: '2', val: 2 },
+                      { label: '5', val: 5 },
+                      { label: '10', val: 10 }
+                    ]
+                ).map(({ label, val }) => {
+                  if (!isService && !allowNegative && val > stockInSelected) return null;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => updateBulkQtyAndPrice(val)}
+                      className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        Number(qty) === val
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+                      }`}
+                    >
+                      {label}{isGranel ? ` ${unidadGranel[0]}` : ''}
+                    </button>
+                  );
+                })}
+                {!isService && stockInSelected > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => updateBulkQtyAndPrice(stockInSelected)}
+                    className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      Number(qty) === stockInSelected
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                    }`}
+                  >
+                    Todo ({stockInSelected})
+                  </button>
+                )}
+              </div>
+              {!isService && !allowNegative && stockInSelected > 0 && (
+                <span className="text-[11px] font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-full">
+                  Máx: {stockInSelected} {isGranel ? unidadGranel : 'uds.'}
+                </span>
               )}
-
-              <div className="mt-2 text-blue-900 font-black text-lg">
-                C$ {unitPrice.toFixed(2)} <span className="text-xs text-gray-400 font-semibold">/ {isService ? 'servicio' : (isGranel ? unidadGranel : (unidadBase || 'unidad'))}</span>
-              </div>
             </div>
           </div>
 
@@ -574,127 +670,15 @@ export default function ProductConfigModal({
                 })}
               </div>
 
-              {/* ALERTA DE STOCK */}
-              {isStockDeficient && (
-                allowNegative ? (
-                  <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-300 rounded-2xl text-amber-900 text-xs shadow-xs">
-                    <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold block">⚡ Venta en Negativo Autorizada por Gerencia</span>
-                      <span className="text-[11px] text-amber-800 leading-snug block mt-0.5">
-                        Existencia en sistema ({stockInSelected} disp.) insuficiente para las {qty} requeridas. Quedará registrado en negativo y se compensará automáticamente al ingresar la factura o entrada física.
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 p-2 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs">
-                    <AlertCircle size={14} className="shrink-0" />
-                    <span>Sin existencias en esta sucursal. La venta en negativo está bloqueada para este artículo.</span>
-                  </div>
-                )
+              {/* ALERTA DE STOCK SOLO SI ESTÁ BLOQUEADA LA VENTA EN NEGATIVO */}
+              {isStockDeficient && !allowNegative && (
+                <div className="flex items-center gap-1.5 p-2 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>Sin existencias en esta sucursal. La venta en negativo está bloqueada para este artículo.</span>
+                </div>
               )}
             </div>
           )}
-
-          {/* SELECTOR ERGONÓMICO DE CANTIDAD */}
-          <div className="space-y-2 bg-blue-50/50 p-4 rounded-2xl border border-blue-100">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-black uppercase text-blue-900 tracking-wider">
-                {isGranel ? `Cantidad a Granel (${unidadGranel})` : 'Cantidad a Facturar'}
-              </label>
-              {!isService && (
-                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                  allowNegative && stockInSelected <= 0
-                    ? 'text-amber-800 bg-amber-100/90'
-                    : 'text-blue-700 bg-blue-100/80'
-                }`}>
-                  {allowNegative ? `Sistema: ${stockInSelected} (Permite negativo)` : `Máx: ${stockInSelected} ${isGranel ? unidadGranel : 'uds.'}`}
-                </span>
-              )}
-            </div>
-
-            {/* CONTROL TOUCH DE CANTIDAD */}
-            <div className="flex items-center justify-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={handleDecrement}
-                disabled={isGranel ? numericQty <= 0.05 : qty <= 1}
-                className="w-12 h-12 rounded-2xl bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:hover:bg-white flex items-center justify-center shadow-xs transition-all active:scale-95"
-              >
-                <Minus size={20} />
-              </button>
-
-              <div className="relative">
-                <input
-                  type="number"
-                  min={isGranel ? '0.01' : '1'}
-                  step={isGranel ? 'any' : '1'}
-                  max={!isService && !allowNegative ? stockInSelected : undefined}
-                  value={qty}
-                  onChange={handleQtyInput}
-                  className="w-28 h-12 text-center text-2xl font-black text-blue-950 bg-white border-2 border-blue-300 rounded-2xl focus:ring-2 focus:ring-blue-500 outline-none shadow-inner"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={handleIncrement}
-                disabled={!isService && !allowNegative && numericQty >= stockInSelected}
-                className="w-12 h-12 rounded-2xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:hover:bg-blue-600 flex items-center justify-center shadow-md shadow-blue-200 transition-all active:scale-95"
-              >
-                <Plus size={20} />
-              </button>
-            </div>
-
-            {/* BOTONES RÁPIDOS DE CANTIDAD */}
-            <div className="flex items-center justify-center gap-2 pt-2 flex-wrap">
-              {(isGranel
-                ? [
-                    { label: '1/4', val: 0.25 },
-                    { label: '1/2', val: 0.5 },
-                    { label: '3/4', val: 0.75 },
-                    { label: '1', val: 1 },
-                    { label: '1.5', val: 1.5 },
-                    { label: '2', val: 2 }
-                  ]
-                : [
-                    { label: '1', val: 1 },
-                    { label: '2', val: 2 },
-                    { label: '5', val: 5 },
-                    { label: '10', val: 10 }
-                  ]
-              ).map(({ label, val }) => {
-                if (!isService && !allowNegative && val > stockInSelected) return null;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => updateBulkQtyAndPrice(val)}
-                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      Number(qty) === val 
-                        ? 'bg-blue-600 text-white shadow-xs' 
-                        : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    {label}{isGranel ? ` ${unidadGranel[0]}` : ''}
-                  </button>
-                );
-              })}
-              {!isService && stockInSelected > 1 && (
-                <button
-                  type="button"
-                  onClick={() => updateBulkQtyAndPrice(stockInSelected)}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    Number(qty) === stockInSelected 
-                      ? 'bg-amber-600 text-white shadow-xs' 
-                      : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-                  }`}
-                >
-                  Todo ({stockInSelected})
-                </button>
-              )}
-            </div>
-          </div>
 
           {/* PRECIO AJUSTABLE PARA VENTA A GRANEL (+/-) */}
           {isGranel && (
