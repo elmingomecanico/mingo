@@ -341,7 +341,7 @@ export default function ProductConfigModal({
       onClick={onClose}
     >
       <div 
-        className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col my-auto border border-gray-100 animate-in zoom-in-95 duration-200 max-h-[94vh]"
+        className="bg-white rounded-3xl w-full max-w-xl md:max-w-2xl lg:max-w-3xl shadow-2xl overflow-hidden flex flex-col my-auto border border-gray-100 animate-in zoom-in-95 duration-200 max-h-[94vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* ENCABEZADO */}
@@ -440,9 +440,16 @@ export default function ProductConfigModal({
 
               {/* CANTIDAD INTEGRADA A LA PAR DEL PRODUCTO */}
               <div className="shrink-0 flex flex-row sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 bg-blue-50/70 sm:bg-transparent p-2 sm:p-0 rounded-xl border border-blue-100 sm:border-0">
-                <label className="text-[10px] font-black uppercase text-blue-900 tracking-wider">
-                  {isGranel ? `Cant. (${unidadGranel})` : 'Cantidad'}
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[10px] font-black uppercase text-blue-900 tracking-wider">
+                    {isGranel ? `Cant. (${unidadGranel})` : 'Cantidad'}
+                  </label>
+                  {!isService && !allowNegative && stockInSelected > 0 && (
+                    <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-full">
+                      Máx: {stockInSelected}
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -475,61 +482,37 @@ export default function ProductConfigModal({
               </div>
             </div>
 
-            {/* BOTONES RÁPIDOS DE CANTIDAD */}
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-200/70 flex-wrap">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {(isGranel
-                  ? [
-                      { label: '1/4', val: 0.25 },
-                      { label: '1/2', val: 0.5 },
-                      { label: '3/4', val: 0.75 },
-                      { label: '1', val: 1 },
-                      { label: '1.5', val: 1.5 },
-                      { label: '2', val: 2 }
-                    ]
-                  : [
-                      { label: '1', val: 1 },
-                      { label: '2', val: 2 },
-                      { label: '5', val: 5 },
-                      { label: '10', val: 10 }
-                    ]
-                ).map(({ label, val }) => {
-                  if (!isService && !allowNegative && val > stockInSelected) return null;
-                  return (
-                    <button
-                      key={label}
-                      type="button"
-                      onClick={() => updateBulkQtyAndPrice(val)}
-                      className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                        Number(qty) === val
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
-                      }`}
-                    >
-                      {label}{isGranel ? ` ${unidadGranel[0]}` : ''}
-                    </button>
-                  );
-                })}
-                {!isService && stockInSelected > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => updateBulkQtyAndPrice(stockInSelected)}
-                    className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                      Number(qty) === stockInSelected
-                        ? 'bg-amber-600 text-white shadow-xs'
-                        : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-                    }`}
-                  >
-                    Todo ({stockInSelected})
-                  </button>
-                )}
+            {/* FRACCIONES RÁPIDAS SOLO PARA VENTA A GRANEL */}
+            {isGranel && (
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-200/70 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {[
+                    { label: '1/4', val: 0.25 },
+                    { label: '1/2', val: 0.5 },
+                    { label: '3/4', val: 0.75 },
+                    { label: '1', val: 1 },
+                    { label: '1.5', val: 1.5 },
+                    { label: '2', val: 2 }
+                  ].map(({ label, val }) => {
+                    if (!allowNegative && val > stockInSelected) return null;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => updateBulkQtyAndPrice(val)}
+                        className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          Number(qty) === val
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        {label} {unidadGranel[0]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              {!isService && !allowNegative && stockInSelected > 0 && (
-                <span className="text-[11px] font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-full">
-                  Máx: {stockInSelected} {isGranel ? unidadGranel : 'uds.'}
-                </span>
-              )}
-            </div>
+            )}
           </div>
 
           {/* PRECIO EDITABLE PARA SERVICIOS (SUGERIDO O VARIABLE/ABIERTO) */}
@@ -602,87 +585,9 @@ export default function ProductConfigModal({
             </div>
           )}
 
-          {/* SELECTOR DE SUCURSAL DE ORIGEN (MULTISUCURSAL) */}
-          {!isService && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-black uppercase text-gray-600 flex items-center gap-1.5">
-                  <Building2 size={14} className="text-blue-600" />
-                  Sucursal de Despacho (Inventario)
-                </label>
-                <span className="text-[11px] text-gray-400 font-medium">
-                  Total disponible: {SUCURSALES.reduce((acc, s) => acc + (getStock ? getStock(product.id, s.id) : 0), 0)}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {SUCURSALES.map((suc) => {
-                  const stockSuc = getStock ? getStock(product.id, suc.id) : 0;
-                  const isSelected = selectedBranch === suc.id;
-                  const hasStock = stockSuc > 0;
-                  const isBranchLocked = !puedeFacturarMultisucursal && suc.id !== usuarioSucursal && suc.id !== selectedBranch;
-                  const isDisabled = isBranchLocked || (!hasStock && !allowNegative);
-
-                  return (
-                    <button
-                      key={suc.id}
-                      type="button"
-                      disabled={isDisabled}
-                      onClick={() => handleBranchChange(suc.id)}
-                      className={`p-3 rounded-2xl border text-left transition-all relative flex flex-col justify-between ${
-                        isSelected
-                          ? 'border-blue-600 bg-blue-50/80 ring-2 ring-blue-500 shadow-sm'
-                          : !isDisabled
-                            ? 'border-gray-200 bg-white hover:bg-gray-50'
-                            : 'border-gray-200 bg-gray-100 opacity-50 cursor-not-allowed'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-xs text-gray-800 flex items-center gap-1">
-                          {suc.short}
-                          {isBranchLocked && <Lock size={11} className="text-gray-400" title="Restringido por gerencia a tu sucursal asignada" />}
-                        </span>
-                        {isSelected && <span className="w-2 h-2 rounded-full bg-blue-600"></span>}
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        {isBranchLocked ? (
-                          <span className="text-[10px] font-bold text-gray-400">Bloqueado</span>
-                        ) : hasStock ? (
-                          <span className={`text-xs font-black ${stockSuc > 5 ? 'text-green-700' : 'text-amber-700'}`}>
-                            {stockSuc} disp.
-                          </span>
-                        ) : allowNegative ? (
-                          <span className="text-[10px] font-black text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
-                            ⚡ Negativo OK
-                          </span>
-                        ) : (
-                          <span className="text-xs font-black text-red-500">
-                            Agotado
-                          </span>
-                        )}
-                        <span className="text-[10px] text-gray-400 truncate max-w-[90px]">
-                          {suc.codigo_visible || suc.id}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* ALERTA DE STOCK SOLO SI ESTÁ BLOQUEADA LA VENTA EN NEGATIVO */}
-              {isStockDeficient && !allowNegative && (
-                <div className="flex items-center gap-1.5 p-2 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs">
-                  <AlertCircle size={14} className="shrink-0" />
-                  <span>Sin existencias en esta sucursal. La venta en negativo está bloqueada para este artículo.</span>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* PRECIO AJUSTABLE PARA VENTA A GRANEL (+/-) */}
           {isGranel && (
-            <div className="space-y-2.5 bg-indigo-50/70 p-4 rounded-2xl border border-indigo-200">
+            <div className="space-y-2.5 bg-indigo-50/70 p-3.5 rounded-2xl border border-indigo-200">
               <div className="flex items-center justify-between flex-wrap gap-1">
                 <label className="text-xs font-black uppercase text-indigo-950 tracking-wider">
                   Precio de Venta a Granel (Ajustable +/-)
@@ -748,6 +653,86 @@ export default function ProductConfigModal({
                   </button>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* SUCURSAL Y DESCUENTO EN 2 COLUMNAS EN ESCRITORIO */}
+          <div className={!isService ? 'grid grid-cols-1 md:grid-cols-2 gap-4 items-start' : 'space-y-3.5'}>
+          {/* SELECTOR DE SUCURSAL DE ORIGEN (MULTISUCURSAL) */}
+          {!isService && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-black uppercase text-gray-600 flex items-center gap-1.5">
+                  <Building2 size={14} className="text-blue-600" />
+                  Sucursal de Despacho
+                </label>
+                <span className="text-[11px] text-gray-400 font-medium">
+                  Total: {SUCURSALES.reduce((acc, s) => acc + (getStock ? getStock(product.id, s.id) : 0), 0)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {SUCURSALES.map((suc) => {
+                  const stockSuc = getStock ? getStock(product.id, suc.id) : 0;
+                  const isSelected = selectedBranch === suc.id;
+                  const hasStock = stockSuc > 0;
+                  const isBranchLocked = !puedeFacturarMultisucursal && suc.id !== usuarioSucursal && suc.id !== selectedBranch;
+                  const isDisabled = isBranchLocked || (!hasStock && !allowNegative);
+
+                  return (
+                    <button
+                      key={suc.id}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => handleBranchChange(suc.id)}
+                      className={`p-2.5 rounded-xl border text-left transition-all relative flex flex-col justify-between cursor-pointer ${
+                        isSelected
+                          ? 'border-blue-600 bg-blue-50/80 ring-2 ring-blue-500 shadow-sm'
+                          : !isDisabled
+                            ? 'border-gray-200 bg-white hover:bg-gray-50'
+                            : 'border-gray-200 bg-gray-100 opacity-50 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-bold text-xs text-gray-800 flex items-center gap-1 truncate">
+                          {suc.short}
+                          {isBranchLocked && <Lock size={11} className="text-gray-400 shrink-0" title="Restringido por gerencia a tu sucursal asignada" />}
+                        </span>
+                        {isSelected && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1">
+                        {isBranchLocked ? (
+                          <span className="text-[10px] font-bold text-gray-400">Bloqueado</span>
+                        ) : hasStock ? (
+                          <span className={`text-xs font-black ${stockSuc > 5 ? 'text-green-700' : 'text-amber-700'}`}>
+                            {stockSuc} disp.
+                          </span>
+                        ) : allowNegative ? (
+                          <span className="text-[10px] font-black text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded whitespace-nowrap">
+                            ⚡ Negativo OK
+                          </span>
+                        ) : (
+                          <span className="text-xs font-black text-red-500">
+                            Agotado
+                          </span>
+                        )}
+                        <span className="text-[10px] text-gray-400 truncate max-w-[60px]">
+                          {suc.codigo_visible || suc.id}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* ALERTA DE STOCK SOLO SI ESTÁ BLOQUEADA LA VENTA EN NEGATIVO */}
+              {isStockDeficient && !allowNegative && (
+                <div className="flex items-center gap-1.5 p-2 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>Sin existencias en esta sucursal. La venta en negativo está bloqueada para este artículo.</span>
+                </div>
+              )}
             </div>
           )}
 
@@ -860,46 +845,27 @@ export default function ProductConfigModal({
             )}
           </div>
 
-          {/* DESGLOSE FINAL DEL ARTÍCULO */}
-          <div className="bg-gray-900 text-white p-4 rounded-2xl space-y-2">
-            <div className="flex justify-between text-xs text-gray-400">
-              <span>
-                Subtotal ({numericQty} {isGranel ? unidadGranel : (unidadBase || (numericQty === 1 ? 'unidad' : 'unidades'))}):
-              </span>
-              <span className="font-semibold text-gray-200">C$ {subtotalBruto.toFixed(2)}</span>
-            </div>
-
-            {effectiveDiscount > 0 && (
-              <div className="flex justify-between text-xs text-red-400 font-bold">
-                <span>Descuento aplicado:</span>
-                <span>- C$ {effectiveDiscount.toFixed(2)}</span>
-              </div>
-            )}
-
-            <div className="flex justify-between items-center pt-2 border-t border-gray-800">
-              <span className="text-sm font-black text-gray-300 uppercase">Total a Cobrar:</span>
-              <span className="text-2xl font-black text-green-400">
-                C$ {subtotalNeto.toFixed(2)}
-              </span>
-            </div>
           </div>
 
           {/* BOTONES DE ACCIÓN */}
-          <div className="flex gap-3 pt-1 shrink-0">
+          <div className="flex gap-3 pt-2 border-t border-gray-100 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-3 px-4 rounded-2xl border border-gray-300 text-gray-700 font-bold text-sm hover:bg-gray-50 transition-colors"
+              className="flex-1 py-2.5 px-4 rounded-2xl border border-gray-300 text-gray-700 font-bold text-sm hover:bg-gray-50 transition-colors cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={!isService && !allowNegative && stockInSelected <= 0}
-              className="flex-2 py-3 px-6 rounded-2xl bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-green-100 transition-all active:scale-95"
+              className="flex-2 py-2.5 px-6 rounded-2xl bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-black text-sm flex items-center justify-center gap-2 shadow-md shadow-green-100 transition-all active:scale-95 cursor-pointer"
             >
               <Check size={18} />
-              {isEditing ? 'Actualizar Artículo' : 'Agregar a la Factura'}
+              <span>{isEditing ? 'Actualizar Artículo' : 'Agregar a la Factura'}</span>
+              <span className="font-mono text-xs bg-white/20 px-2 py-0.5 rounded-full">
+                C$ {subtotalNeto.toFixed(2)}
+              </span>
             </button>
           </div>
 
