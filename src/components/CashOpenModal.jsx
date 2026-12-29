@@ -109,14 +109,19 @@ export default function CashOpenModal({
 
     setLoading(true);
     try {
-      // Verificar que esta caja no tenga ya un turno abierto en RTDB
+      // Verificar que esta caja no tenga ya un turno abierto EN ESTA MISMA sucursal
+      const targetSuc = sucursal || 'SUC-01';
       const turnosSnap = await get(ref(rtdb, 'turnos_caja'));
       if (turnosSnap.exists()) {
         const dupOpen = Object.values(turnosSnap.val()).find(
-          (t) => t && t.estado === 'Abierta' && (t.id_caja === activeCaja.id || t.caja_id === activeCaja.id)
+          (t) =>
+            t &&
+            t.estado === 'Abierta' &&
+            (t.id_caja === activeCaja.id || t.caja_id === activeCaja.id) &&
+            (t.sucursal || 'SUC-01') === targetSuc
         );
         if (dupOpen) {
-          toast.error(`La caja ${activeCaja.codigo || activeCaja.id} ya tiene un turno abierto (${dupOpen.numero_turno || dupOpen.id}).`);
+          toast.error(`La caja ${activeCaja.codigo || activeCaja.id} ya tiene un turno abierto en esta sucursal (${dupOpen.numero_turno || dupOpen.id}).`);
           return;
         }
       }
@@ -164,6 +169,13 @@ export default function CashOpenModal({
       const nowOpenIso = new Date().toISOString();
       const openBatch = {
         [`turnos_caja/${turnoId}`]: newTurno,
+        [`configuracion/cajas/${activeCaja.id}/turnos_activos/${targetSuc}`]: {
+          turno_id: turnoId,
+          numero_turno: humanId,
+          cajero_nombre: cajeroName,
+          fecha_apertura: nowOpenIso,
+          sucursal: targetSuc
+        },
         [`configuracion/cajas/${activeCaja.id}/estado_turno`]: 'Abierto',
         [`configuracion/cajas/${activeCaja.id}/turno_actual_id`]: turnoId,
         [`configuracion/cajas/${activeCaja.id}/turno_actual_numero`]: humanId,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { ShoppingCart, Trash2, Search, Save, Loader, Printer, Plus, X, UserPlus, Minus, Percent, FileDown, ShieldAlert, Sparkles, RefreshCw, Gift, Lock, Camera, Maximize2, Package, ScanBarcode, LockOpen, ArrowUpRight, Calculator, CheckCircle2, AlertTriangle, Coins, DollarSign, User, Wrench, Phone, CreditCard, MapPin, Building, Layers, Store, Clock, Edit3, RotateCcw, HandCoins, ChevronDown, SlidersHorizontal, Banknote, Eye } from 'lucide-react';
 import { ref, onValue, push, set, update, remove, runTransaction, get } from 'firebase/database';
@@ -486,21 +486,24 @@ export default function POS() {
   // Solo puede operar POS si tiene una caja asignada a él o al menos una caja libre disponible
   const canOperatePOS = myOperableCajas.length > 0;
 
-  // 4. Computación reactiva del turno abierto para este usuario y su caja operable:
-  // NUNCA se asocia al turno de otro cajero.
+  // 4. Computación reactiva del turno abierto para este usuario, su caja operable Y la sucursal activa:
+  // Cada combinación (caja + sucursal) mantiene su propio turno y arqueo independiente.
   useEffect(() => {
     if (!turnosList || turnosList.length === 0 || myOperableCajas.length === 0) {
       setActiveTurno(null);
       return;
     }
+    const targetSuc = sucursal || 'SUC-01';
     const operableCajaIds = myOperableCajas.map(c => c.id);
     const abierto = turnosList.find(t => {
       if (t.estado !== 'Abierta') return false;
-      if (!operableCajaIds.includes(t.id_caja)) return false;
+      const tCajaId = t.id_caja || t.caja_id;
+      if (!operableCajaIds.includes(tCajaId)) return false;
+      if ((t.sucursal || 'SUC-01') !== targetSuc) return false;
 
       // Si el usuario tiene caja asignada directa, el turno debe pertenecer a su caja
       if (userAssignedCaja) {
-        return t.id_caja === userAssignedCaja.id;
+        return tCajaId === userAssignedCaja.id;
       }
 
       // Si es SuperAdmin en caja libre, el turno debe haber sido abierto por él mismo
@@ -508,7 +511,22 @@ export default function POS() {
     });
 
     setActiveTurno(abierto || null);
-  }, [turnosList, myOperableCajas, userAssignedCaja, currentUserId]);
+  }, [turnosList, myOperableCajas, userAssignedCaja, currentUserId, sucursal]);
+
+  // Turnos que el usuario tiene abiertos en OTRAS sucursales (aviso informativo en vista de Caja Cerrada)
+  const otherBranchOpenTurnos = useMemo(() => {
+    if (!turnosList || turnosList.length === 0 || myOperableCajas.length === 0) return [];
+    const targetSuc = sucursal || 'SUC-01';
+    const operableCajaIds = myOperableCajas.map(c => c.id);
+    return turnosList.filter(t => {
+      if (!t || t.estado !== 'Abierta') return false;
+      const tCajaId = t.id_caja || t.caja_id;
+      if (!operableCajaIds.includes(tCajaId)) return false;
+      if ((t.sucursal || 'SUC-01') === targetSuc) return false;
+      if (userAssignedCaja) return tCajaId === userAssignedCaja.id;
+      return t.cajero_id === currentUserId;
+    });
+  }, [turnosList, myOperableCajas, userAssignedCaja, currentUserId, sucursal]);
 
   useEffect(() => {
     const prodRef = ref(rtdb, 'productos');
@@ -1630,9 +1648,9 @@ export default function POS() {
       return toast.error('⛔ Acceso denegado: Tu usuario no tiene asignada una Caja Registradora por la administración. No puedes facturar en el POS.', { duration: 5500 });
     }
 
-    // Validar que la caja esté abierta para poder facturar
-    if (!activeTurno) {
-      toast.error('⚠️ La caja está cerrada. Debe abrir turno de caja para registrar el fondo inicial antes de facturar.', { duration: 4500 });
+    // Validar que la caja esté abierta en ESTA sucursal para poder facturar
+    if (!activeTurno || (activeTurno.sucursal || 'SUC-01') !== (sucursal || 'SUC-01')) {
+      toast.error('⚠️ La caja está cerrada en esta sucursal. Debe abrir turno de caja para registrar el fondo inicial antes de facturar.', { duration: 4500 });
       setIsCashOpenModalOpen(true);
       return;
     }
@@ -1666,9 +1684,9 @@ export default function POS() {
       return toast.error('⛔ Acceso denegado: Tu usuario no tiene asignada una Caja Registradora por la administración. No puedes facturar en el POS.', { duration: 5500 });
     }
 
-    // Validar que la caja esté abierta para poder facturar
-    if (!activeTurno) {
-      toast.error('⚠️ La caja está cerrada. Debe abrir turno de caja para registrar el fondo inicial antes de facturar.', { duration: 4500 });
+    // Validar que la caja esté abierta en ESTA sucursal para poder facturar
+    if (!activeTurno || (activeTurno.sucursal || 'SUC-01') !== (sucursal || 'SUC-01')) {
+      toast.error('⚠️ La caja está cerrada en esta sucursal. Debe abrir turno de caja para registrar el fondo inicial antes de facturar.', { duration: 4500 });
       setIsCashOpenModalOpen(true);
       return;
     }
@@ -2284,6 +2302,27 @@ export default function POS() {
                 </div>
               </div>
 
+              {otherBranchOpenTurnos.length > 0 && (
+                <div className="max-w-lg mx-auto bg-blue-50 border border-blue-200 rounded-2xl p-3 text-left text-xs text-blue-900 flex items-start gap-2.5">
+                  <Store size={16} className="text-blue-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-bold">
+                      Tienes {otherBranchOpenTurnos.length === 1 ? 'otro turno abierto' : `${otherBranchOpenTurnos.length} turnos abiertos`} en otra sucursal:
+                    </p>
+                    <ul className="space-y-0.5 font-mono text-[11px] text-blue-800">
+                      {otherBranchOpenTurnos.map((ot) => (
+                        <li key={ot.id}>
+                          • <strong>{ot.numero_turno || ot.id}</strong> — {getBranchName(ot.sucursal || 'SUC-01', sucursalesList)} ({ot.codigo_caja || ot.id_caja})
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-blue-700">
+                      Cada sucursal maneja su propio turno y arqueo independiente. Abrir aquí no afecta ni mezcla el efectivo de la otra sede.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Instrucción clara según rol */}
               <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-900 text-xs sm:text-sm text-left leading-relaxed">
                 {isSuperAdmin ? (
@@ -2347,6 +2386,27 @@ export default function POS() {
                   <span className="font-bold text-blue-700 block">{getBranchName(sucursal, sucursalesList)}</span>
                 </div>
               </div>
+
+              {otherBranchOpenTurnos.length > 0 && (
+                <div className="max-w-lg mx-auto bg-blue-50 border border-blue-200 rounded-2xl p-3 text-left text-xs text-blue-900 flex items-start gap-2.5">
+                  <Store size={16} className="text-blue-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-bold">
+                      Tienes {otherBranchOpenTurnos.length === 1 ? 'otro turno abierto' : `${otherBranchOpenTurnos.length} turnos abiertos`} en otra sucursal:
+                    </p>
+                    <ul className="space-y-0.5 font-mono text-[11px] text-blue-800">
+                      {otherBranchOpenTurnos.map((ot) => (
+                        <li key={ot.id}>
+                          • <strong>{ot.numero_turno || ot.id}</strong> — {getBranchName(ot.sucursal || 'SUC-01', sucursalesList)} ({ot.codigo_caja || ot.id_caja})
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-blue-700">
+                      Cada sucursal maneja su propio turno y arqueo independiente. Abrir aquí no afecta ni mezcla el efectivo de la otra sede.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Botones de Apertura y Arqueo Previo */}
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -2417,6 +2477,7 @@ export default function POS() {
                       </div>
                       <div className="space-y-1 text-gray-600">
                         <div className="flex justify-between gap-2"><span className="text-gray-400">Turno:</span><strong className="text-gray-800">{activeTurno.numero_turno}</strong></div>
+                        <div className="flex justify-between gap-2"><span className="text-gray-400">Sede:</span><strong className="text-blue-700 text-right">{getBranchName(activeTurno.sucursal || sucursal, sucursalesList)}</strong></div>
                         <div className="flex justify-between gap-2"><span className="text-gray-400">Terminal:</span><strong className="text-gray-800 text-right">{activeTurno.nombre_caja || userAssignedCaja?.nombre || 'Caja Principal'}</strong></div>
                         <div className="flex justify-between gap-2"><span className="text-gray-400">Cajero:</span><strong className="text-gray-800 text-right">{activeTurno.cajero_nombre}</strong></div>
                         <div className="flex justify-between gap-2"><span className="text-gray-400">Apertura:</span><strong className="text-gray-800">{formatTimeNI(activeTurno.fecha_apertura)}</strong></div>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Lock, Calculator, CheckCircle2, AlertTriangle, Printer, X, FileText, ArrowUpRight, ShieldCheck } from 'lucide-react';
-import { ref, onValue, update } from 'firebase/database';
+import { ref, onValue, update, get } from 'firebase/database';
 import { rtdb } from '../firebase';
 import toast from 'react-hot-toast';
 import { useReactToPrint } from 'react-to-print';
@@ -227,10 +227,40 @@ export default function CashCloseModal({
         closeBatch[`turnos_caja/${activeTurno.id}/${k}`] = val;
       });
       if (activeTurno.id_caja) {
-        closeBatch[`configuracion/cajas/${activeTurno.id_caja}/estado_turno`] = 'Cerrado';
-        closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_id`] = null;
-        closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_numero`] = null;
+        const closedSuc = activeTurno.sucursal || 'SUC-01';
+        closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turnos_activos/${closedSuc}`] = null;
         closeBatch[`configuracion/cajas/${activeTurno.id_caja}/ultimo_cierre`] = fechaCierre;
+
+        // Verificar si esta misma caja sigue teniendo otro turno abierto en otra sucursal
+        let remainingOpen = null;
+        try {
+          const tSnap = await get(ref(rtdb, 'turnos_caja'));
+          if (tSnap.exists()) {
+            const entries = Object.entries(tSnap.val());
+            const found = entries.find(
+              ([id, t]) =>
+                id !== activeTurno.id &&
+                t &&
+                t.estado === 'Abierta' &&
+                (t.id_caja === activeTurno.id_caja || t.caja_id === activeTurno.id_caja)
+            );
+            if (found) {
+              remainingOpen = { id: found[0], ...found[1] };
+            }
+          }
+        } catch {
+          remainingOpen = null;
+        }
+
+        if (remainingOpen) {
+          closeBatch[`configuracion/cajas/${activeTurno.id_caja}/estado_turno`] = 'Abierto';
+          closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_id`] = remainingOpen.id;
+          closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_numero`] = remainingOpen.numero_turno || remainingOpen.id;
+        } else {
+          closeBatch[`configuracion/cajas/${activeTurno.id_caja}/estado_turno`] = 'Cerrado';
+          closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_id`] = null;
+          closeBatch[`configuracion/cajas/${activeTurno.id_caja}/turno_actual_numero`] = null;
+        }
       }
       await update(ref(rtdb), closeBatch);
 

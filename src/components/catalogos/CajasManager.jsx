@@ -113,10 +113,11 @@ export default function CajasManager({ user }) {
       if (snap.exists()) {
         const val = snap.val();
         const map = {};
-        Object.values(val).forEach(t => {
-          if (t.estado === 'Abierta' && (t.id_caja || t.caja_id)) {
+        Object.entries(val).forEach(([id, t]) => {
+          if (t && t.estado === 'Abierta' && (t.id_caja || t.caja_id)) {
             const cid = t.id_caja || t.caja_id;
-            map[cid] = t;
+            if (!map[cid]) map[cid] = [];
+            map[cid].push({ id, ...t });
           }
         });
         setTurnosAbiertos(map);
@@ -450,7 +451,7 @@ export default function CajasManager({ user }) {
               ) : (
                 cajas.map(c => {
                   const isActiva = c.estado === 'Activa';
-                  const turnoActivo = turnosAbiertos[c.id];
+                  const turnosActivos = Array.isArray(turnosAbiertos[c.id]) ? turnosAbiertos[c.id] : [];
                   const sucObj = sucursales.find(s => s.id === c.sucursal);
 
                   return (
@@ -475,11 +476,20 @@ export default function CajasManager({ user }) {
                         </span>
                       </td>
                       <td className="px-2.5 py-1.5 whitespace-nowrap">
-                        {turnoActivo ? (
-                          <div className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                            <LockOpen size={11} className="text-emerald-600 shrink-0" />
-                            <span>{turnoActivo.numero_turno}</span>
-                            <span className="font-normal text-gray-600 hidden lg:inline">· {turnoActivo.cajero_nombre}</span>
+                        {turnosActivos.length > 0 ? (
+                          <div className="flex flex-col gap-1 items-start">
+                            {turnosActivos.map((ta) => {
+                              const taSuc = sucursales.find(s => s.id === (ta.sucursal || 'SUC-01'));
+                              const taSucLabel = taSuc ? (taSuc.codigo_visible || taSuc.short || taSuc.nombre) : (ta.sucursal || 'SUC-01');
+                              return (
+                                <div key={ta.id} className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                  <LockOpen size={11} className="text-emerald-600 shrink-0" />
+                                  <span>{ta.numero_turno || ta.id}</span>
+                                  <span className="text-blue-700 font-extrabold">· {taSucLabel}</span>
+                                  <span className="font-normal text-gray-600 hidden lg:inline">· {ta.cajero_nombre}</span>
+                                </div>
+                              );
+                            })}
                           </div>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
