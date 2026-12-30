@@ -211,6 +211,14 @@ export default function ReporteGerencialCajas({
 
       const efectivoTeoricoEnCaja = round2(montoApertura + efectivoCobrado + totalIngresosCaja - totalGastosSalidas);
       const isLive = turno.estado === 'Abierta';
+      const totalContado =
+        turno.total_contado_cordobas !== undefined && turno.total_contado_cordobas !== null
+          ? round2(Number(turno.total_contado_cordobas))
+          : null;
+      const diferencia =
+        totalContado !== null
+          ? round2(totalContado - efectivoTeoricoEnCaja)
+          : (turno.diferencia_cordobas !== undefined ? round2(Number(turno.diferencia_cordobas)) : null);
 
       return {
         caja: cajaObj,
@@ -237,8 +245,8 @@ export default function ReporteGerencialCajas({
         totalGastosSalidas,
         salidasList,
         efectivoTeoricoEnCaja,
-        totalContado: turno.total_contado_cordobas !== undefined ? Number(turno.total_contado_cordobas) : null,
-        diferencia: turno.diferencia_cordobas !== undefined ? Number(turno.diferencia_cordobas) : null
+        totalContado,
+        diferencia
       };
     });
   }, [turnosDelDia, cajas, ventas, movimientos, fechaSeleccionada]);

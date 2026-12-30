@@ -16,7 +16,6 @@ import { useConfirm } from '../context/ConfirmContext';
 import { getLocalDateKey, getOffsetDateKey, getDocBranch, matchesDateFilter, getPeriodLabel, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI, formatDateTimeNI } from '../utils/dateUtils';
 import { normalizePaymentMethod, recalculateTurnoTotals, mergeTurnoMovements } from '../utils/cashTurnoService';
 import ModuleStatusBar from '../components/ui/ModuleStatusBar';
-import { APP_FEATURE_FLAGS } from '../config/appConfig';
 import { can, canAny } from '../utils/routePermissions';
 
 const VALID_REPORTES_TABS = ['gerencial', 'ventas', 'cierres', 'empleados'];
@@ -862,7 +861,7 @@ export default function Reportes() {
                                 Acta
                               </button>
                             )}
-                            {isSuperAdmin && APP_FEATURE_FLAGS.SHOW_DEV_TOOLS && (
+                            {isSuperAdmin && (
                               <button
                                 type="button"
                                 onClick={async () => {
