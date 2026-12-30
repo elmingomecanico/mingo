@@ -136,13 +136,16 @@ export async function recalculateTurnoTotals(turnoId) {
     totalServiciosTaller += b.serviciosTaller;
     totalServiciosGenerales += b.serviciosGenerales;
 
-    const total = Math.max(0, round2(Number(v.total || 0) - Number(v.total_devuelto || 0)));
+    const totalBruto = round2(Number(v.total || 0));
+    const totalNeto = Math.max(0, round2(Number(v.total || 0) - Number(v.total_devuelto || 0)));
     const mp = normalizePaymentMethod(v.metodo_pago);
-    if (mp === 'Efectivo') totalVentasEfectivo += total;
-    else if (mp === 'Tarjeta') totalVentasTarjeta += total;
-    else if (mp === 'Transferencia') totalVentasTransferencia += total;
-    else if (mp === 'Cheque') totalVentasCheque += total;
-    else if (mp === 'Crédito' || mp === 'Crédito Empleado') totalVentasCredito += total;
+    // Para Efectivo se suma lo físicamente recibido en gaveta (bruto);
+    // las devoluciones en efectivo ya se restan en totalSalidasEfectivo vía movimientos_caja.
+    if (mp === 'Efectivo') totalVentasEfectivo += totalBruto;
+    else if (mp === 'Tarjeta') totalVentasTarjeta += totalNeto;
+    else if (mp === 'Transferencia') totalVentasTransferencia += totalNeto;
+    else if (mp === 'Cheque') totalVentasCheque += totalNeto;
+    else if (mp === 'Crédito' || mp === 'Crédito Empleado') totalVentasCredito += totalNeto;
   });
 
   const globalMovsVal = movCajaSnap.exists() ? movCajaSnap.val() : {};

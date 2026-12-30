@@ -4,10 +4,11 @@ import { rtdb } from '../../firebase';
 import {
   Store, Wrench, DollarSign, ArrowUpRight, TrendingUp,
   Package, Clock, User, RefreshCw, X, ExternalLink,
-  Building2, Users, Eye, FileText, ArrowDownRight
+  Building2, Eye, FileText, ArrowDownRight
 } from 'lucide-react';
-import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel, formatDateNI, formatTimeNI } from '../../utils/dateUtils';
+import { getLocalDateKey, getSaleBreakdown, formatSucursalLabel, formatSucursalShort, formatDateNI, formatTimeNI } from '../../utils/dateUtils';
 import { normalizePaymentMethod, mergeTurnoMovements } from '../../utils/cashTurnoService';
+import { round2 } from '../../utils/numberUtils';
 import ModuleStatusBar from '../ui/ModuleStatusBar';
 import CashShiftAuditModal from './CashShiftAuditModal';
 
@@ -193,7 +194,8 @@ export default function ReporteGerencialCajas({
         totalServiciosGenerales += b.serviciosGenerales;
 
         const mp = normalizePaymentMethod(v.metodo_pago);
-        if (mp === 'Efectivo') efectivoCobrado += b.total;
+        // Efectivo se suma bruto (recibido en gaveta): las devoluciones en efectivo ya se restan vía salidasList.
+        if (mp === 'Efectivo') efectivoCobrado += round2(Number(v.total || 0));
         else if (mp === 'Tarjeta') tarjetaCobrado += b.total;
         else if (mp === 'Transferencia') transferenciaCobrado += b.total;
         else if (mp === 'Crédito' || mp === 'Crédito Empleado') creditoCobrado += b.total;
@@ -207,7 +209,7 @@ export default function ReporteGerencialCajas({
         totalSalidasEfectivo: totalGastosSalidas
       } = mergeTurnoMovements(turno.movimientos, movimientos, turno.id);
 
-      const efectivoTeoricoEnCaja = montoApertura + efectivoCobrado + totalIngresosCaja - totalGastosSalidas;
+      const efectivoTeoricoEnCaja = round2(montoApertura + efectivoCobrado + totalIngresosCaja - totalGastosSalidas);
       const isLive = turno.estado === 'Abierta';
 
       return {
@@ -294,7 +296,7 @@ export default function ReporteGerencialCajas({
           productos += b.productos;
           serviciosTaller += b.serviciosTaller;
           serviciosGenerales += b.serviciosGenerales;
-          if (normalizePaymentMethod(v.metodo_pago) === 'Efectivo') efectivoPOS += b.total;
+          if (normalizePaymentMethod(v.metodo_pago) === 'Efectivo') efectivoPOS += round2(Number(v.total || 0));
         });
 
         const fondosIniciales = sucTurnos.reduce((s, t) => s + t.montoApertura, 0);
@@ -323,80 +325,43 @@ export default function ReporteGerencialCajas({
           salidasCaja,
           ingresosManuales,
           egresosContables,
-          efectivoTeoricoGaveta: fondosIniciales + efectivoPOS + ingresosCaja - salidasCaja,
+          efectivoTeoricoGaveta: round2(fondosIniciales + efectivoPOS + ingresosCaja - salidasCaja),
           movimientosContablesList: sucMovCont
         };
       });
   }, [sucursales, turnosReportData, ventasDelDia, movimientosContDelDia, filtroSucursal]);
 
-  // SECCIÓN B: Avance Detallado por Trabajador / Cajero y Sucursal
-  const workersSummary = useMemo(() => {
-    const map = new Map();
-
-    const getOrCreate = (cajero, sucId) => {
-      const key = `${cajero || 'Cajero'}__${sucId || 'SUC-01'}`;
-      if (!map.has(key)) {
-        map.set(key, {
-          key,
-          cajero: cajero || 'Cajero POS',
-          sucursalId: sucId || 'SUC-01',
-          sucursalLabel: formatSucursalLabel(sucId || 'SUC-01', sucursales),
-          turnos: [],
-          ventas: [],
-          salidas: [],
-          fondoInicial: 0,
-          productos: 0,
-          serviciosTaller: 0,
-          serviciosGenerales: 0,
-          totalVendido: 0,
-          efectivoVendido: 0,
-          totalIngresosCaja: 0,
-          totalSalidas: 0
-        });
-      }
-      return map.get(key);
-    };
-
-    turnosReportData.forEach((tr) => {
-      const row = getOrCreate(tr.cajero, tr.sucursalId);
-      row.turnos.push(tr);
-      row.fondoInicial += tr.montoApertura;
-      row.totalIngresosCaja += tr.totalIngresosCaja || 0;
-      row.totalSalidas += tr.totalGastosSalidas;
-      row.salidas.push(...tr.salidasList);
-      tr.ventasList.forEach((v) => {
-        row.ventas.push(v);
-        const b = getSaleBreakdown(v);
-        row.productos += b.productos;
-        row.serviciosTaller += b.serviciosTaller;
-        row.serviciosGenerales += b.serviciosGenerales;
-        row.totalVendido += b.total;
-        if (normalizePaymentMethod(v.metodo_pago) === 'Efectivo') {
-          row.efectivoVendido += b.total;
-        }
-      });
-    });
-
+  // Resumen agrupado solo para ventas sin turno en la fecha (respaldo si existiera alguna)
+  const orphanSalesSummary = useMemo(() => {
+    if (ventasSinTurnoEnFecha.length === 0) return null;
+    let productos = 0;
+    let serviciosTaller = 0;
+    let serviciosGenerales = 0;
+    let totalVendido = 0;
+    let efectivoVendido = 0;
     ventasSinTurnoEnFecha.forEach((v) => {
-      const row = getOrCreate(v.cajero || 'Cajero POS', v.sucursal || 'SUC-01');
-      row.ventas.push(v);
       const b = getSaleBreakdown(v);
-      row.productos += b.productos;
-      row.serviciosTaller += b.serviciosTaller;
-      row.serviciosGenerales += b.serviciosGenerales;
-      row.totalVendido += b.total;
+      productos += b.productos;
+      serviciosTaller += b.serviciosTaller;
+      serviciosGenerales += b.serviciosGenerales;
+      totalVendido += b.total;
       if (normalizePaymentMethod(v.metodo_pago) === 'Efectivo') {
-        row.efectivoVendido += b.total;
+        efectivoVendido += round2(Number(v.total || 0));
       }
     });
-
-    return Array.from(map.values())
-      .map((r) => ({
-        ...r,
-        efectivoGaveta: r.fondoInicial + r.efectivoVendido + r.totalIngresosCaja - r.totalSalidas
-      }))
-      .sort((a, b) => b.totalVendido - a.totalVendido);
-  }, [turnosReportData, ventasSinTurnoEnFecha, sucursales]);
+    return {
+      cajero: 'Ventas sin turno asignado',
+      sucursalLabel: filtroSucursal === 'Todas' ? 'Varias' : formatSucursalLabel(filtroSucursal, sucursales),
+      ventas: ventasSinTurnoEnFecha,
+      salidas: [],
+      fondoInicial: 0,
+      productos: round2(productos),
+      serviciosTaller: round2(serviciosTaller),
+      serviciosGenerales: round2(serviciosGenerales),
+      totalVendido: round2(totalVendido),
+      efectivoGaveta: round2(efectivoVendido)
+    };
+  }, [ventasSinTurnoEnFecha, filtroSucursal, sucursales]);
 
   // SECCIÓN D: Rendimiento de Mecánicos en el Día
   const mecanicosReport = useMemo(() => {
@@ -576,102 +541,19 @@ export default function ReporteGerencialCajas({
         </div>
       </div>
 
-      {/* SECCIÓN B: AVANCE DETALLADO POR TRABAJADOR / CAJERO Y SUCURSAL */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
-        <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="text-xs sm:text-sm font-black text-gray-800 flex items-center gap-1.5">
-            <Users className="text-indigo-600" size={15} />
-            Avance por Trabajador / Cajero
-          </h3>
-          <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
-            {workersSummary.length} con actividad
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
-              <tr>
-                <th className="px-2.5 py-2 whitespace-nowrap">Trabajador / Cajero</th>
-                <th className="px-2 py-2 whitespace-nowrap hidden md:table-cell">Sucursal</th>
-                <th className="px-2 py-2 whitespace-nowrap">Caja / Turno(s)</th>
-                <th className="px-2 py-2 text-right whitespace-nowrap">Fondo</th>
-                <th className="px-2 py-2 text-center whitespace-nowrap">Fact.</th>
-                <th className="px-2 py-2 text-right whitespace-nowrap">Repuestos</th>
-                <th className="px-2 py-2 text-right whitespace-nowrap hidden lg:table-cell">Taller</th>
-                <th className="px-2 py-2 text-right whitespace-nowrap hidden lg:table-cell">Otros</th>
-                <th className="px-2 py-2 text-right whitespace-nowrap">Vendido</th>
-                <th className="px-2 py-2 text-right whitespace-nowrap">Ef. Gaveta</th>
-                <th className="px-2.5 py-2 text-center whitespace-nowrap">Detalle</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {workersSummary.length === 0 ? (
-                <tr>
-                  <td colSpan="11" className="p-6 text-center text-gray-400">
-                    No hay movimientos de trabajadores registrados para esta fecha y filtro.
-                  </td>
-                </tr>
-              ) : (
-                workersSummary.map((w) => (
-                  <tr key={w.key} className="hover:bg-blue-50/40 transition-colors">
-                    <td className="px-2.5 py-1.5 font-bold text-gray-900 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-black text-[10px] shrink-0">
-                          {w.cajero.charAt(0)}
-                        </div>
-                        <span className="truncate max-w-[160px]" title={w.cajero}>{w.cajero}</span>
-                      </div>
-                    </td>
-                    <td className="px-2 py-1.5 text-[11px] font-semibold text-gray-600 hidden md:table-cell truncate max-w-[140px]">
-                      {w.sucursalLabel}
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <div className="flex flex-wrap gap-1">
-                        {w.turnos.length > 0 ? w.turnos.map((tr) => (
-                          <span key={tr.turno.id} className="font-mono text-[10px] font-bold bg-gray-100 text-gray-800 px-1.5 py-0.5 rounded border border-gray-200 whitespace-nowrap">
-                            {tr.caja.codigo} ({tr.turno.numero_turno})
-                          </span>
-                        )) : <span className="text-[11px] text-gray-400">—</span>}
-                      </div>
-                    </td>
-                    <td className="px-2 py-1.5 text-right font-mono text-gray-700 whitespace-nowrap">C$ {w.fondoInicial.toFixed(2)}</td>
-                    <td className="px-2 py-1.5 text-center font-black text-blue-700">{w.ventas.length}</td>
-                    <td className="px-2 py-1.5 text-right font-mono text-amber-800 font-bold whitespace-nowrap">C$ {w.productos.toFixed(2)}</td>
-                    <td className="px-2 py-1.5 text-right font-mono text-indigo-800 font-bold whitespace-nowrap hidden lg:table-cell">C$ {w.serviciosTaller.toFixed(2)}</td>
-                    <td className="px-2 py-1.5 text-right font-mono text-sky-800 font-bold whitespace-nowrap hidden lg:table-cell">C$ {w.serviciosGenerales.toFixed(2)}</td>
-                    <td className="px-2 py-1.5 text-right font-mono font-black text-gray-950 whitespace-nowrap">C$ {w.totalVendido.toFixed(2)}</td>
-                    <td className="px-2 py-1.5 text-right font-mono font-black text-emerald-700 whitespace-nowrap">C$ {w.efectivoGaveta.toFixed(2)}</td>
-                    <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedWorkerDetalle(w)}
-                        className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Eye size={12} /> Ver
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* SECCIÓN C: TURNOS DE CAJA REGISTRADORA (TABLA COMPACTA) */}
+      {/* SECCIÓN B+C UNIFICADA: TURNOS DE CAJA Y AVANCE POR CAJERO */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
         <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/70 flex justify-between items-center flex-wrap gap-2">
           <h3 className="text-xs sm:text-sm font-black text-gray-800 flex items-center gap-1.5">
             <Store className="text-blue-600" size={15} />
-            Turnos de Caja Registradora ({turnosReportData.length})
+            Turnos de Caja y Avance por Cajero ({turnosReportData.length})
           </h3>
           <span className="text-[11px] text-gray-500 font-medium">{formatDateNI(fechaSeleccionada)}</span>
         </div>
 
         {loading ? (
           <div className="text-center py-8 text-gray-400 text-xs">Cargando estado de cajas...</div>
-        ) : turnosReportData.length === 0 ? (
+        ) : turnosReportData.length === 0 && !orphanSalesSummary ? (
           <div className="text-center py-8 text-gray-400 text-xs">
             No se registraron turnos abiertos o cerrados en esta fecha para la sucursal seleccionada.
           </div>
@@ -680,17 +562,15 @@ export default function ReporteGerencialCajas({
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-800 text-white font-bold text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-2.5 py-2 whitespace-nowrap">Caja / Sede</th>
-                  <th className="px-2 py-2 whitespace-nowrap">Turno / Horario</th>
-                  <th className="px-2 py-2 whitespace-nowrap">Cajero</th>
-                  <th className="px-2 py-2 text-center whitespace-nowrap">Estado</th>
+                  <th className="px-2.5 py-2 whitespace-nowrap">Turno / Caja / Sede</th>
+                  <th className="px-2 py-2 whitespace-nowrap">Cajero / Estado</th>
                   <th className="px-2 py-2 text-right whitespace-nowrap">Fondo</th>
                   <th className="px-2 py-2 text-right whitespace-nowrap">Repuestos</th>
                   <th className="px-2 py-2 text-right whitespace-nowrap">Servicios</th>
                   <th className="px-2 py-2 text-right whitespace-nowrap">Facturado</th>
                   <th className="px-2 py-2 text-right whitespace-nowrap">Salidas</th>
                   <th className="px-2 py-2 text-right whitespace-nowrap">Ef. Teórico</th>
-                  <th className="px-2.5 py-2 text-right whitespace-nowrap">Cuadre</th>
+                  <th className="px-2.5 py-2 text-right whitespace-nowrap">Cuadre / Detalle</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -704,42 +584,56 @@ export default function ReporteGerencialCajas({
                   return (
                     <tr key={turno.id} className={`hover:bg-blue-50/40 transition-colors ${isLive ? 'bg-emerald-50/25' : ''}`}>
                       <td className="px-2.5 py-1.5 whitespace-nowrap">
-                        <div className="font-bold text-gray-900 leading-tight">{caja.codigo || caja.id} <span className="font-normal text-gray-500">· {formatSucursalLabel(sucursalId, sucursales)}</span></div>
-                        <span className="text-[10px] text-gray-400">{caja.nombre}</span>
-                      </td>
-                      <td className="px-2 py-1.5 whitespace-nowrap">
-                        <span className="font-mono font-bold text-blue-700 block leading-tight">{turno.numero_turno || turno.id}</span>
-                        <span className="text-[10px] text-gray-500">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-black text-blue-700 leading-tight">{turno.numero_turno || turno.id}</span>
+                          <span className="font-mono text-[10px] font-bold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded border border-gray-200">
+                            {caja.codigo || caja.id}
+                          </span>
+                          <span className="text-[10px] font-bold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200">
+                            {formatSucursalShort(sucursalId, sucursales)}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-gray-500 block mt-0.5">
                           {turno.fecha_apertura ? formatTimeNI(turno.fecha_apertura) : '-'}
                           {turno.fecha_cierre ? ` → ${formatTimeNI(turno.fecha_cierre)}` : ''}
+                          {' · '}{caja.nombre}
                         </span>
                       </td>
-                      <td className="px-2 py-1.5 font-semibold text-gray-800 whitespace-nowrap truncate max-w-[150px]" title={cajero}>
-                        {cajero}
-                      </td>
-                      <td className="px-2 py-1.5 text-center whitespace-nowrap">
-                        {isLive ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping inline-block"></span>
-                            ABIERTA
+                      <td className="px-2 py-1.5 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <div className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-black text-[10px] shrink-0">
+                            {cajero.charAt(0)}
+                          </div>
+                          <span className="font-bold text-gray-900 truncate max-w-[155px]" title={cajero}>
+                            {cajero}
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 border border-gray-200">
-                            <Clock size={10} /> CERRADA
-                          </span>
-                        )}
+                        </div>
+                        <div className="mt-0.5 pl-6">
+                          {isLive ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping inline-block"></span>
+                              ABIERTA
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[9px] font-bold bg-gray-100 text-gray-600 border border-gray-200">
+                              <Clock size={9} /> CERRADA
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-2 py-1.5 text-right font-mono font-bold text-blue-900 whitespace-nowrap" title={aperturaUsd > 0 ? `Incluye $${aperturaUsd.toFixed(2)} USD` : ''}>
                         C$ {montoApertura.toFixed(2)}
                       </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-amber-800 font-semibold whitespace-nowrap">
+                      <td className="px-2 py-1.5 text-right font-mono text-amber-800 font-bold whitespace-nowrap">
                         C$ {totalProductos.toFixed(2)}
                       </td>
-                      <td
-                        className="px-2 py-1.5 text-right font-mono text-indigo-800 font-semibold whitespace-nowrap"
-                        title={`Taller: C$ ${totalServiciosTaller.toFixed(2)} • Otros: C$ ${totalServiciosGenerales.toFixed(2)}`}
-                      >
-                        C$ {totalServ.toFixed(2)}
+                      <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                        <span className="font-mono font-bold text-indigo-800 block leading-tight">
+                          C$ {totalServ.toFixed(2)}
+                        </span>
+                        <span className="text-[10px] text-gray-500 font-mono">
+                          T: {totalServiciosTaller.toFixed(0)} · O: {totalServiciosGenerales.toFixed(0)}
+                        </span>
                       </td>
                       <td
                         className="px-2 py-1.5 text-right whitespace-nowrap"
@@ -755,7 +649,7 @@ export default function ReporteGerencialCajas({
                           type="button"
                           onClick={() => setSelectedCajaGastos({ caja, salidasList, totalGastosSalidas })}
                           className="font-mono font-bold text-rose-700 hover:underline cursor-pointer"
-                          title="Ver detalle de salidas / retiros de este turno"
+                          title="Ver detalle de salidas / devoluciones de este turno"
                         >
                           C$ {totalGastosSalidas.toFixed(2)} ({salidasList.length})
                         </button>
@@ -778,16 +672,55 @@ export default function ReporteGerencialCajas({
                           <button
                             type="button"
                             onClick={() => setAuditTurnoTarget(turno)}
-                            className="p-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-md cursor-pointer transition-colors"
+                            className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-md cursor-pointer transition-colors text-[11px] font-bold inline-flex items-center gap-1"
                             title="Auditar movimientos y facturas de este turno"
                           >
-                            <Eye size={13} />
+                            <Eye size={12} /> Ver
                           </button>
                         </div>
                       </td>
                     </tr>
                   );
                 })}
+                {orphanSalesSummary && (
+                  <tr className="bg-amber-50/50 hover:bg-amber-50 transition-colors">
+                    <td className="px-2.5 py-1.5 whitespace-nowrap">
+                      <span className="font-bold text-amber-800">Sin turno asignado</span>
+                    </td>
+                    <td className="px-2 py-1.5 text-gray-700 font-semibold whitespace-nowrap">
+                      {orphanSalesSummary.sucursalLabel}
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono text-gray-400">—</td>
+                    <td className="px-2 py-1.5 text-right font-mono text-amber-800 font-bold whitespace-nowrap">
+                      C$ {orphanSalesSummary.productos.toFixed(2)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                      <span className="font-mono font-bold text-indigo-800 block leading-tight">
+                        C$ {(orphanSalesSummary.serviciosTaller + orphanSalesSummary.serviciosGenerales).toFixed(2)}
+                      </span>
+                      <span className="text-[10px] text-gray-500 font-mono">
+                        T: {orphanSalesSummary.serviciosTaller.toFixed(0)} · O: {orphanSalesSummary.serviciosGenerales.toFixed(0)}
+                      </span>
+                    </td>
+                    <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                      <span className="font-mono font-black text-gray-900 block leading-tight">C$ {orphanSalesSummary.totalVendido.toFixed(2)}</span>
+                      <span className="text-[10px] text-gray-500">{orphanSalesSummary.ventas.length} fact.</span>
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono text-gray-400">—</td>
+                    <td className="px-2 py-1.5 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
+                      C$ {orphanSalesSummary.efectivoGaveta.toFixed(2)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedWorkerDetalle(orphanSalesSummary)}
+                        className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded-md cursor-pointer text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Eye size={12} /> Ver
+                      </button>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
